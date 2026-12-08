@@ -1,23 +1,37 @@
 /**
- * VideoRoom — Jitsi Meet Embedded Video Consultation
- * Full-featured video call component with:
- * - Jitsi Meet iframe embed
- * - Connection quality indicator
- * - In-call controls
- * - Auto-reconnection
- * - Audio-only fallback
+ * VideoRoom — Production Daily.co / Jitsi Embedded Video Consultation
+ * Features:
+ * - Role-scoped Daily.co private room embedding with meeting token (?t=...)
+ * - Zero iframe reload on state updates (memoized embed URL)
+ * - Clean Lucide clinical HUD + connection timer + fullscreen + full-tab escape hatch
  */
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import {
+  ShieldCheck,
+  Wifi,
+  PhoneOff,
+  Maximize2,
+  Minimize2,
+  ExternalLink,
+  RefreshCw,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  AlertCircle,
+} from 'lucide-react';
 
 interface VideoRoomProps {
   roomName: string;
   roomUrl: string;
-  meetingToken?: string;
+  meetingToken?: string | null;
+  provider?: 'daily' | 'jitsi' | string;
   userName: string;
   userEmail?: string;
   consultationId: string;
+  slotLabel?: string;
   onCallEnd: () => void;
   onError?: (error: string) => void;
 }
@@ -28,25 +42,37 @@ export default function VideoRoom({
   roomName,
   roomUrl,
   meetingToken,
+  provider,
   userName,
   userEmail,
   consultationId,
+  slotLabel,
   onCallEnd,
   onError,
 }: VideoRoomProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [isConnected, setIsConnected] = useState(false);
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
-  const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>('good');
+  const [connectionQuality] = useState<ConnectionQuality>('good');
   const [callDuration, setCallDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Start call timer
+  const isDaily = provider === 'daily' || roomUrl.includes('daily.co');
+  const missingDailyToken = isDaily && !meetingToken;
+
   useEffect(() => {
-    setIsConnected(true);
+    if (missingDailyToken && onError) {
+      onError('Meeting access token could not be issued for this private Daily.co room.');
+    }
+  }, [missingDailyToken, onError]);
+
+  // Start call timer only once the video frame mounts cleanly
+  useEffect(() => {
+    if (!frameLoaded) return;
     timerRef.current = setInterval(() => {
       setCallDuration((prev) => prev + 1);
     }, 1000);
@@ -54,9 +80,8 @@ export default function VideoRoom({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, []);
+  }, [frameLoaded]);
 
-  // Format duration as MM:SS or HH:MM:SS
   const formatDuration = (seconds: number): string => {
     const hrs = Math.floor(seconds / 3600);
     const mins = Math.floor((seconds % 3600) / 60);
@@ -69,128 +94,202 @@ export default function VideoRoom({
 
   const getQualityColor = (quality: ConnectionQuality): string => {
     switch (quality) {
-      case 'good': return 'var(--color-green)';
-      case 'fair': return 'var(--color-amber)';
-      case 'poor': return 'var(--color-red-light)';
-      case 'disconnected': return 'var(--color-red)';
-    }
-  };
-
-  const getQualityLabel = (quality: ConnectionQuality): string => {
-    switch (quality) {
-      case 'good': return '● Excellent (Daily.co HD)';
-      case 'fair': return '● Fair';
-      case 'poor': return '● Poor';
-      case 'disconnected': return '● Disconnected';
+      case 'good': return 'var(--color-green, #22c55e)';
+      case 'fair': return 'var(--color-amber, #f59e0b)';
+      case 'poor': return 'var(--color-red-light, #f87171)';
+      case 'disconnected': return 'var(--color-red, #ef4444)';
     }
   };
 
   const handleEndCall = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current);
-    setIsConnected(false);
     onCallEnd();
   }, [onCallEnd]);
 
   const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
-    if (!isFullscreen) {
+    if (!document.fullscreenElement) {
       containerRef.current.requestFullscreen?.();
+      setIsFullscreen(true);
     } else {
       document.exitFullscreen?.();
+      setIsFullscreen(false);
     }
-    setIsFullscreen(!isFullscreen);
-  }, [isFullscreen]);
+  }, []);
 
-  // Construct Daily.co or Jitsi video iframe URL
-  const isDaily = roomUrl.includes("daily.co");
-  const videoIframeUrl = isDaily
-    ? `${roomUrl}${meetingToken ? `?t=${meetingToken}` : ""}`
-    : `${roomUrl}#config.prejoinConfig.enabled=false&config.startWithAudioMuted=${isMuted}&config.startWithVideoMuted=${isVideoOff}&config.disableDeepLinking=true&config.hideConferenceSubject=true&userInfo.displayName=${encodeURIComponent(userName)}${userEmail ? `&userInfo.email=${encodeURIComponent(userEmail)}` : ''}`;
+  // Build iframe URL WITHOUT mutating Daily URL on state changes so the WebRTC session stays uninterrupted
+  const videoIframeUrl = useMemo(() => {
+    if (!roomUrl) return '';
+    if (isDaily) {
+      return meetingToken ? `${roomUrl}?t=${encodeURIComponent(meetingToken)}` : roomUrl;
+    }
+    const baseCfg = [
+      'config.prejoinConfig.enabled=false',
+      'config.disableDeepLinking=true',
+      'config.hideConferenceSubject=true',
+      `userInfo.displayName=${encodeURIComponent(userName)}`,
+      userEmail ? `userInfo.email=${encodeURIComponent(userEmail)}` : '',
+    ]
+      .filter(Boolean)
+      .join('&');
+    return `${roomUrl}#${baseCfg}`;
+  }, [roomUrl, isDaily, meetingToken, userName, userEmail]);
 
   return (
     <div className="video-room" ref={containerRef}>
-      {/* Top bar */}
+      {/* Top clinical HUD */}
       <div className="video-room__topbar">
         <div className="video-room__info">
-          <span className="video-room__timer">
-            🔴 {formatDuration(callDuration)}
+          <span className="video-room__timer" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span
+              style={{
+                width: 9,
+                height: 9,
+                borderRadius: '50%',
+                background: frameLoaded ? '#ef4444' : '#f59e0b',
+                display: 'inline-block',
+              }}
+            />
+            {formatDuration(callDuration)}
           </span>
           <span
             className="video-room__quality"
-            style={{ color: getQualityColor(connectionQuality) }}
+            style={{ color: getQualityColor(connectionQuality), display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
-            {getQualityLabel(connectionQuality)}
+            <Wifi size={14} />
+            {isDaily ? 'Daily.co Encrypted HD' : 'CallMedex WebRTC HD'}
           </span>
+          {slotLabel && (
+            <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.75)' }}>
+              Slot: {slotLabel}
+            </span>
+          )}
         </div>
+
         <div className="video-room__meta">
-          <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
-            🔒 End-to-End Encrypted
+          <span className="badge badge-info" style={{ fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <ShieldCheck size={13} /> End-to-End Encrypted
           </span>
-          <span style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.6)' }}>
-            ID: {consultationId.slice(0, 8)}
+          <span style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.65)' }}>
+            Room: {roomName || consultationId.slice(0, 8)}
           </span>
         </div>
       </div>
 
-      {/* Video iframe */}
+      {/* Video frame */}
       <div className="video-room__frame">
-        <iframe
-          ref={iframeRef}
-          src={videoIframeUrl}
-          allow="camera; microphone; display-capture; autoplay; clipboard-write"
-          allowFullScreen
-          style={{
-            width: '100%',
-            height: '100%',
-            border: 'none',
-            borderRadius: '12px',
-          }}
-        />
-
-        {!isConnected && (
-          <div className="video-room__connecting">
-            <div className="spinner-lg" />
-            <p>Connecting to video room...</p>
+        {missingDailyToken ? (
+          <div className="video-room__connecting" style={{ background: '#0f172a', padding: 24, textAlign: 'center' }}>
+            <AlertCircle size={34} color="#f59e0b" />
+            <p style={{ margin: 0, maxWidth: 420 }}>
+              A private Daily.co meeting token is required to enter this room. Please reload or rejoin from your dashboard.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => window.location.reload()}
+            >
+              Retry Connection
+            </button>
           </div>
+        ) : (
+          <>
+            <iframe
+              key={`${videoIframeUrl}-${reloadNonce}`}
+              ref={iframeRef}
+              src={videoIframeUrl}
+              allow="camera; microphone; display-capture; autoplay; clipboard-write; fullscreen"
+              allowFullScreen
+              onLoad={() => setFrameLoaded(true)}
+              style={{
+                width: '100%',
+                height: '100%',
+                border: 'none',
+                borderRadius: '12px',
+              }}
+              title="CallMedex Video Consultation Room"
+            />
+            {!frameLoaded && (
+              <div className="video-room__connecting">
+                <div className="spinner-lg" />
+                <p>Connecting to encrypted {isDaily ? 'Daily.co' : 'video'} room...</p>
+              </div>
+            )}
+          </>
         )}
       </div>
 
       {/* Bottom controls */}
       <div className="video-room__controls">
-        <button
-          className={`video-control ${isMuted ? 'video-control--active' : ''}`}
-          onClick={() => setIsMuted(!isMuted)}
-          title={isMuted ? 'Unmute' : 'Mute'}
-        >
-          {isMuted ? '🔇' : '🎤'}
-          <span>{isMuted ? 'Unmute' : 'Mute'}</span>
-        </button>
+        {!isDaily && (
+          <>
+            <button
+              type="button"
+              className={`video-control ${isMuted ? 'video-control--active' : ''}`}
+              onClick={() => setIsMuted(!isMuted)}
+              title={isMuted ? 'Unmute preference' : 'Mute preference'}
+            >
+              {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
+              <span>{isMuted ? 'Unmuted?' : 'Audio'}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`video-control ${isVideoOff ? 'video-control--active' : ''}`}
+              onClick={() => setIsVideoOff(!isVideoOff)}
+              title={isVideoOff ? 'Turn on camera' : 'Turn off camera'}
+            >
+              {isVideoOff ? <VideoOff size={18} /> : <Video size={18} />}
+              <span>Camera</span>
+            </button>
+          </>
+        )}
 
         <button
-          className={`video-control ${isVideoOff ? 'video-control--active' : ''}`}
-          onClick={() => setIsVideoOff(!isVideoOff)}
-          title={isVideoOff ? 'Turn on camera' : 'Turn off camera'}
+          type="button"
+          className="video-control"
+          onClick={() => {
+            setFrameLoaded(false);
+            setReloadNonce((n) => n + 1);
+          }}
+          title="Reconnect video frame"
         >
-          {isVideoOff ? '📷' : '🎥'}
-          <span>{isVideoOff ? 'Camera On' : 'Camera Off'}</span>
+          <RefreshCw size={18} />
+          <span>Reconnect</span>
         </button>
 
-        <button
-          className="video-control video-control--end"
-          onClick={handleEndCall}
-          title="End call"
-        >
-          📞
-          <span>End Call</span>
-        </button>
+        {videoIframeUrl && (
+          <a
+            href={videoIframeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="video-control"
+            style={{ textDecoration: 'none' }}
+            title="Open room in dedicated browser tab if camera permissions are blocked in embed"
+          >
+            <ExternalLink size={18} />
+            <span>Pop Out</span>
+          </a>
+        )}
 
         <button
+          type="button"
           className="video-control"
           onClick={toggleFullscreen}
           title="Fullscreen"
         >
-          {isFullscreen ? '⊡' : '⛶'}
+          {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
           <span>{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="video-control video-control--end"
+          onClick={handleEndCall}
+          title="End consultation"
+        >
+          <PhoneOff size={18} />
+          <span>End Call</span>
         </button>
       </div>
     </div>

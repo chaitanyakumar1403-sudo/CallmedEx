@@ -33,13 +33,6 @@ const DASHBOARD_SECTIONS: NavItem[] = [
     target: "#interactive-twin",
   },
   {
-    id: "medicine-cabinet",
-    label: "My Medicines",
-    icon: Pill,
-    type: "anchor",
-    target: "#medicine-cabinet",
-  },
-  {
     id: "family-circle",
     label: "Family",
     icon: Users,

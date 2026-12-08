@@ -562,7 +562,9 @@ function ConsultationContent() {
 
     if (consultMode === 'teleconsultation') {
       const fee = doctor.online_fee ?? doctor.fees?.online ?? doctor.consultation_fee;
-      router.push(`/consultation/${doctor.doctor_id}?name=${encodeURIComponent(doctor.name)}&spec=${encodeURIComponent(doctor.specialization)}&fee=${fee}`);
+      router.push(
+        `/booking?type=video_consult&doctor=${encodeURIComponent(doctor.doctor_id)}&name=${encodeURIComponent(doctor.name)}&spec=${encodeURIComponent(doctor.specialization)}&fee=${fee}`
+      );
     } else if (consultMode === 'home') {
       const fee = doctor.home_visit_fee ?? doctor.fees?.home_visit ?? 1000;
       router.push(`/booking?type=home_doctor&doctor=${doctor.doctor_id}&name=${encodeURIComponent(doctor.name)}&spec=${encodeURIComponent(doctor.specialization)}&fee=${fee}`);
@@ -1720,7 +1722,7 @@ function ConsultationContent() {
                             }}
                           >
                             {consultMode === 'teleconsultation'
-                              ? (doc.available ? 'Consult' : 'Unavailable')
+                              ? (doc.available ? 'Book Video Slot' : 'Unavailable')
                               : consultMode === 'home'
                                 ? (doc.available ? 'Book Home Visit' : 'Unavailable')
                                 : (doc.available ? 'Book Visit' : 'Unavailable')
@@ -2103,7 +2105,9 @@ function ConsultationContent() {
               setPresentationDoctor(null);
               if (mode === 'teleconsultation') {
                 const fee = doc.online_fee ?? doc.fees?.online ?? doc.consultation_fee;
-                router.push(`/consultation/${doc.doctor_id}?name=${encodeURIComponent(doc.name)}&spec=${encodeURIComponent(doc.specialization)}&fee=${fee}`);
+                router.push(
+                  `/booking?type=video_consult&doctor=${encodeURIComponent(doc.doctor_id)}&name=${encodeURIComponent(doc.name)}&spec=${encodeURIComponent(doc.specialization)}&fee=${fee}`
+                );
               } else if (mode === 'home') {
                 const fee = doc.home_visit_fee ?? doc.fees?.home_visit ?? 1000;
                 router.push(`/booking?type=home_doctor&doctor=${doc.doctor_id}&name=${encodeURIComponent(doc.name)}&spec=${encodeURIComponent(doc.specialization)}&fee=${fee}`);

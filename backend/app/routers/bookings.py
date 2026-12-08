@@ -1465,6 +1465,12 @@ async def create_booking(
                         data={
                             "booking_id": booking_id,
                             "type": "booking_confirmed",
+                            "service_type": booking_data.get("service_type", ""),
+                            "action_url": (
+                                f"/consultation/{resolved_provider_id or booking.provider_id}?booking_id={booking_id}"
+                                if booking_data.get("service_type") == "video_consult"
+                                else "/dashboard/patient"
+                            ),
                             "channel_id": CHANNEL_APPOINTMENTS,
                         },
                     )
@@ -1526,6 +1532,11 @@ async def create_booking(
                                 ),
                                 "amount": booking_data.get("total_price") or booking_data.get("final_amount") or 0,
                                 "provider_role": prov_row[0].get("role") or "doctor",
+                                "action_url": (
+                                    f"/dashboard/doctor/consult/{booking_id}"
+                                    if booking_data.get("service_type") == "video_consult"
+                                    else ""
+                                ),
                             }
                         )
 
@@ -1539,17 +1550,21 @@ async def create_booking(
                         from app.services.push import CHANNEL_APPOINTMENTS
 
                         slot_when = booking_data.get("slot_start", "")
+                        _svc_type = booking_data.get("service_type", "")
+                        _is_video = _svc_type == "video_consult"
                         await NotificationEngine.send_multi(
                             user_id=prov_user_id,
                             channels=["in_app", "push"],
                             title=(
                                 "New booking awaiting your slot"
                                 if _awaiting_review
+                                else "New Video Consultation Booked"
+                                if _is_video
                                 else "New booking assigned to you"
                             ),
                             body=(
                                 f"{p_name} booked "
-                                f"{(booking_data.get('service_type') or 'an appointment').replace('_', ' ')}"
+                                f"{(_svc_type or 'an appointment').replace('_', ' ')}"
                                 + (
                                     " and is waiting for you to allot a time slot."
                                     if _awaiting_review
@@ -1562,7 +1577,14 @@ async def create_booking(
                             ),
                             data={
                                 "booking_id": booking_id,
-                                "service_type": booking_data.get("service_type", ""),
+                                "service_type": _svc_type,
+                                "patient_name": p_name,
+                                "slot_time": slot_when,
+                                "action_url": (
+                                    f"/dashboard/doctor/consult/{booking_id}"
+                                    if _is_video
+                                    else ""
+                                ),
                                 "channel_id": CHANNEL_APPOINTMENTS,
                             },
                         )

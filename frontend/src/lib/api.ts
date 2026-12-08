@@ -230,12 +230,19 @@ export const telemedAPI = {
     return api.get(`/telemed/doctors${params}`);
   },
 
-  startConsultation: (doctorId: string, consentGiven: boolean, bookingId?: string) =>
+  startConsultation: (doctorId: string, consentGiven: boolean, bookingId?: string, patientId?: string) =>
     api.post('/telemed/start', {
       doctor_id: doctorId,
       consent_given: consentGiven,
       booking_id: bookingId,
+      patient_id: patientId,
     }),
+
+  getBookingContext: (bookingId: string) =>
+    api.get(`/telemed/booking/${bookingId}/context`),
+
+  notifyReady: (bookingId: string) =>
+    api.post(`/bookings/${bookingId}/notify-ready`),
 
   getRoomDetails: (consultationId: string) =>
     api.get(`/telemed/room/${consultationId}`),

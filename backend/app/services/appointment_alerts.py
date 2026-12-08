@@ -65,12 +65,54 @@ class AppointmentAlertService:
 
         return slot_date, slot_time
 
+    @staticmethod
+    def _resolve_slot_utc(booking: dict) -> Optional[datetime]:
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        slot_start = booking.get("slot_start") or ""
+        if slot_start:
+            try:
+                dt = datetime.fromisoformat(str(slot_start).replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=ist_tz)
+                return dt.astimezone(timezone.utc)
+            except Exception:
+                pass
+        slot_date, slot_time = AppointmentAlertService.resolve_slot_datetime_ist(booking)
+        if slot_date and slot_time:
+            try:
+                dt = datetime.fromisoformat(f"{slot_date}T{slot_time[:5]}:00")
+                return dt.replace(tzinfo=ist_tz).astimezone(timezone.utc)
+            except Exception:
+                pass
+        return None
+
+    @staticmethod
+    def _has_stage_notification(user_id: Optional[str], booking_id: str, stage: str) -> bool:
+        """Check idempotently whether a reminder stage was already delivered for this user + booking."""
+        if not supabase or not user_id or not booking_id:
+            return False
+        try:
+            res = (
+                supabase.table("notifications")
+                .select("id, data")
+                .eq("user_id", user_id)
+                .execute()
+            )
+            for row in (res.data or []):
+                payload = row.get("data") or {}
+                if payload.get("booking_id") == booking_id and payload.get("reminder_stage") == stage:
+                    return True
+        except Exception:
+            pass
+        return False
+
     @classmethod
     async def run_appointment_alerts_pass(cls, target_date_ist: Optional[str] = None) -> Dict[str, Any]:
         """
-        Scan for confirmed appointments scheduled for today (in IST) that have not
-        received their day-of reminder yet, and dispatch notifications to both
-        the patient and the assigned doctor.
+        Scan confirmed appointments scheduled for today (IST) and dispatch:
+          1. Day-of-appointment digest (`reminder_sent` flag) to patient & provider.
+          2. Time-to-time pre-consultation reminders (~60m before and ~15m before start)
+             idempotently tracked via notification metadata for teleconsultations.
         """
         if not supabase:
             return {"status": "skipped", "reason": "No database connection", "sent_count": 0}
@@ -81,12 +123,11 @@ class AppointmentAlertService:
         now_iso = now_utc.isoformat()
 
         try:
-            # Query confirmed bookings that haven't been reminded
+            # Query all confirmed bookings (filter today & pending stages in Python for mock + DB parity)
             res = (
                 supabase.table("bookings")
                 .select("*")
                 .eq("status", "confirmed")
-                .eq("reminder_sent", False)
                 .execute()
             )
             candidates = res.data or []
@@ -102,6 +143,31 @@ class AppointmentAlertService:
                 slot_date, slot_time = cls.resolve_slot_datetime_ist(b)
                 if not slot_date or slot_date != today_ist_str:
                     # Not scheduled for today
+                    continue
+
+                slot_utc = cls._resolve_slot_utc(b)
+                minutes_until = (
+                    int((slot_utc - now_utc).total_seconds() // 60)
+                    if slot_utc is not None
+                    else None
+                )
+                is_home_col = (b.get("booking_kind") == "home_collection") or (b.get("service_type") in ("lab_test", "home_collection"))
+                is_video = (b.get("service_type") == "video_consult") or (b.get("consultation_mode") == "video")
+                needs_day_of = not bool(b.get("reminder_sent"))
+
+                stage_60m = (
+                    is_video
+                    and not needs_day_of
+                    and minutes_until is not None
+                    and 16 < minutes_until <= 65
+                )
+                stage_15m = (
+                    is_video
+                    and minutes_until is not None
+                    and -5 <= minutes_until <= 16
+                )
+
+                if not (needs_day_of or stage_60m or stage_15m):
                     continue
 
                 display_time = f"{slot_time} IST" if slot_time else "today"
@@ -149,84 +215,138 @@ class AppointmentAlertService:
                 else:
                     display_doc_name = doctor_name
 
-                is_home_col = (b.get("booking_kind") == "home_collection") or (b.get("service_type") == "lab_test")
+                patient_action = "/dashboard/patient" if is_home_col else f"/consultation/{doctor_user_id or provider_id}?booking_id={b_id}&name={doctor_name}"
+                doctor_action = "/dashboard/phlebotomist" if is_home_col else f"/dashboard/doctor/consult/{b_id}"
+                booking_alerted = False
 
-                # 3. Dispatch Patient Alert (In-App & Push)
-                if patient_id:
-                    if is_home_col:
-                        p_title = f"🏠 Doorstep Sample Collection Today at {display_time}"
-                        p_body = (
-                            f"Your home sample collection is scheduled for today at {display_time}. "
-                            f"Our certified phlebotomist will arrive at your registered address. Please fast as instructed."
-                        )
-                    else:
-                        p_title = f"🗓️ Appointment Today: {display_doc_name} at {display_time}"
-                        p_body = (
-                            f"Your {service_title} with {display_doc_name} is scheduled for today at {display_time}. "
-                            f"Tap here to open your consultation room and join."
-                        )
+                # 3 & 4. Day-Of Alert (fires once per appointment day)
+                if needs_day_of:
+                    if patient_id:
+                        if is_home_col:
+                            p_title = f"Doorstep Sample Collection Today at {display_time}"
+                            p_body = (
+                                f"Your home sample collection is scheduled for today at {display_time}. "
+                                f"Our certified phlebotomist will arrive at your registered address. Please fast as instructed."
+                            )
+                        else:
+                            p_title = f"{'Video Consult' if is_video else 'Appointment'} Today: {display_doc_name} at {display_time}"
+                            p_body = (
+                                f"Your {service_title} with {display_doc_name} is scheduled for today at {display_time}. "
+                                f"Open your consultation room up to 15 minutes before the slot."
+                            )
+                        try:
+                            await NotificationEngine.send_multi(
+                                user_id=patient_id,
+                                channels=["in_app", "push"],
+                                title=p_title,
+                                body=p_body,
+                                data={
+                                    "booking_id": b_id,
+                                    "type": "appointment_day_alert",
+                                    "reminder_stage": "day_of",
+                                    "provider_id": doctor_user_id or provider_id,
+                                    "doctor_name": display_doc_name,
+                                    "slot_time": slot_time,
+                                    "action_url": patient_action,
+                                }
+                            )
+                            booking_alerted = True
+                        except Exception as p_notify_err:
+                            logger.warning(f"Failed to alert patient for booking {b_id}: {p_notify_err}")
+
+                    if doctor_user_id:
+                        if is_home_col:
+                            d_title = f"Doorstep Collection Today: {patient_name} at {display_time}"
+                            d_body = (
+                                f"Home sample collection scheduled for {patient_name} today at {display_time}. "
+                                f"Check your advance collection schedule for sample requirements."
+                            )
+                        else:
+                            d_title = f"{'Video Consult' if is_video else 'Appointment'} Today: {patient_name} at {display_time}"
+                            d_body = (
+                                f"{service_title} scheduled with {patient_name} today at {display_time}. "
+                                f"Open your video exam room and e-Prescription cockpit when ready."
+                            )
+                        try:
+                            await NotificationEngine.send_multi(
+                                user_id=doctor_user_id,
+                                channels=["in_app", "push"],
+                                title=d_title,
+                                body=d_body,
+                                data={
+                                    "booking_id": b_id,
+                                    "type": "provider_appointment_alert",
+                                    "reminder_stage": "day_of",
+                                    "patient_id": patient_id,
+                                    "patient_name": patient_name,
+                                    "slot_time": slot_time,
+                                    "action_url": doctor_action,
+                                }
+                            )
+                            booking_alerted = True
+                        except Exception as d_notify_err:
+                            logger.warning(f"Failed to alert provider for booking {b_id}: {d_notify_err}")
+
                     try:
-                        await NotificationEngine.send_multi(
-                            user_id=patient_id,
-                            channels=["in_app", "push"],
-                            title=p_title,
-                            body=p_body,
-                            data={
-                                "booking_id": b_id,
-                                "type": "appointment_day_alert",
-                                "provider_id": provider_id,
-                                "doctor_name": display_doc_name,
-                                "slot_time": slot_time,
-                                "action_url": "/dashboard/patient" if is_home_col else f"/consultation/{provider_id}?booking_id={b_id}&name={doctor_name}"
-                            }
-                        )
-                    except Exception as p_notify_err:
-                        logger.warning(f"Failed to alert patient for booking {b_id}: {p_notify_err}")
+                        supabase.table("bookings").update({
+                            "reminder_sent": True,
+                            "reminder_sent_at": now_iso,
+                            "updated_at": now_iso,
+                        }).eq("id", b_id).execute()
+                    except Exception as up_err:
+                        logger.warning(f"Could not update reminder_sent for {b_id}: {up_err}")
 
-                # 4. Dispatch Provider / Phlebotomist / Doctor Alert (In-App & Push)
-                if doctor_user_id:
-                    if is_home_col:
-                        d_title = f"🩸 Doorstep Collection Today: {patient_name} at {display_time}"
-                        d_body = (
-                            f"Home sample collection scheduled for {patient_name} today at {display_time}. "
-                            f"Check your advance collection schedule for sample requirements."
-                        )
-                        action_url = "/dashboard/phlebotomist"
-                    else:
-                        d_title = f"🩺 Appointment Today: {patient_name} at {display_time}"
-                        d_body = (
-                            f"Clinical {service_title} scheduled with patient {patient_name} today at {display_time}. "
-                            f"Your exam room and e-Prescription cockpit are ready."
-                        )
-                        action_url = f"/dashboard/doctor/consult/{b_id}"
-                    try:
-                        await NotificationEngine.send_multi(
-                            user_id=doctor_user_id,
-                            channels=["in_app", "push"],
-                            title=d_title,
-                            body=d_body,
-                            data={
-                                "booking_id": b_id,
-                                "type": "provider_appointment_alert",
-                                "patient_id": patient_id,
-                                "patient_name": patient_name,
-                                "slot_time": slot_time,
-                                "action_url": action_url,
-                            }
-                        )
-                    except Exception as d_notify_err:
-                        logger.warning(f"Failed to alert provider for booking {b_id}: {d_notify_err}")
+                # 5. Time-sensitive pre-consultation reminders (60m & 15m before slot)
+                for stage_name, active_flag, mins_label in (
+                    ("60m_before", stage_60m, f"in ~{minutes_until} mins" if minutes_until is not None else "in 1 hour"),
+                    ("15m_before", stage_15m, "starting now" if (minutes_until is not None and minutes_until <= 2) else f"in {minutes_until} mins"),
+                ):
+                    if not active_flag:
+                        continue
+                    channels = ["in_app", "push", "email"] if stage_name == "15m_before" else ["in_app", "push"]
 
-                # 5. Mark as reminded in bookings
-                try:
-                    supabase.table("bookings").update({
-                        "reminder_sent": True,
-                        "reminder_sent_at": now_iso,
-                        "updated_at": now_iso,
-                    }).eq("id", b_id).execute()
+                    if patient_id and not cls._has_stage_notification(patient_id, b_id, stage_name):
+                        try:
+                            await NotificationEngine.send_multi(
+                                user_id=patient_id,
+                                channels=channels,
+                                title=f"Reminder: Consultation {mins_label} ({display_time})",
+                                body=f"Your {'video consultation' if is_video else service_title} with {display_doc_name} is {mins_label}. Keep your mic & camera ready.",
+                                data={
+                                    "booking_id": b_id,
+                                    "type": f"telemed_reminder_{stage_name}",
+                                    "reminder_stage": stage_name,
+                                    "slot_time": slot_time,
+                                    "action_url": patient_action,
+                                },
+                            )
+                            booking_alerted = True
+                        except Exception as r_err:
+                            logger.warning(f"Patient {stage_name} reminder failed for {b_id}: {r_err}")
+
+                    if doctor_user_id and not cls._has_stage_notification(doctor_user_id, b_id, stage_name):
+                        try:
+                            await NotificationEngine.send_multi(
+                                user_id=doctor_user_id,
+                                channels=channels,
+                                title=f"Doctor Reminder: {patient_name} {mins_label} ({display_time})",
+                                body=f"Your scheduled {'video consultation' if is_video else service_title} with {patient_name} at {display_time} is {mins_label}. Open exam room to connect.",
+                                data={
+                                    "booking_id": b_id,
+                                    "type": f"provider_reminder_{stage_name}",
+                                    "reminder_stage": stage_name,
+                                    "patient_id": patient_id,
+                                    "patient_name": patient_name,
+                                    "slot_time": slot_time,
+                                    "action_url": doctor_action,
+                                },
+                            )
+                            booking_alerted = True
+                        except Exception as r_err:
+                            logger.warning(f"Doctor {stage_name} reminder failed for {b_id}: {r_err}")
+
+                if booking_alerted:
                     sent_count += 1
-                except Exception as up_err:
-                    logger.warning(f"Could not update reminder_sent for {b_id}: {up_err}")
 
             logger.info(f"Appointment alert pass completed for {today_ist_str}: {sent_count} booking(s) alerted.")
             return {"status": "success", "sent_count": sent_count, "date": today_ist_str}

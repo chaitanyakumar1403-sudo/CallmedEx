@@ -63,10 +63,118 @@ class TelemedicineService:
     # ──────────────────────────────────────────────────────────────────
 
     @staticmethod
-    async def generate_daily_room(consultation_id: str = None) -> dict:
+    def _clean_room_name(seed: Optional[str] = None) -> str:
+        raw = (seed or uuid.uuid4().hex).lower().replace("-", "")
+        safe = "".join(ch for ch in raw if ch.isalnum())[:16] or uuid.uuid4().hex[:12]
+        return f"cmx-{safe}"
+
+    @staticmethod
+    def _parse_slot_start(booking: dict) -> Optional[datetime]:
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        slot_start = booking.get("slot_start") or ""
+        if slot_start:
+            try:
+                clean_iso = str(slot_start).replace("Z", "+00:00")
+                dt = datetime.fromisoformat(clean_iso)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=ist_tz)
+                return dt.astimezone(timezone.utc)
+            except Exception:
+                pass
+        slot_id = str(booking.get("slot_id") or "")
+        if "|" in slot_id:
+            parts = slot_id.split("|")
+            if len(parts) >= 3 and len(parts[1]) == 10 and ":" in parts[2]:
+                try:
+                    dt = datetime.fromisoformat(f"{parts[1]}T{parts[2][:5]}:00")
+                    return dt.replace(tzinfo=ist_tz).astimezone(timezone.utc)
+                except Exception:
+                    pass
+        return None
+
+    @staticmethod
+    def get_booking_timing(
+        booking: Optional[dict],
+        testing_bypass_enabled: bool = False,
+        provider_present: bool = False,
+    ) -> dict:
+        """Compute consultation slot window and countdown details in IST."""
+        if not booking:
+            return {
+                "has_schedule": False,
+                "window_status": "open",
+                "can_join_now": True,
+                "seconds_until_open": 0,
+                "seconds_until_slot": 0,
+                "slot_display_ist": "Immediate Consultation",
+            }
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        now_utc = datetime.now(timezone.utc)
+        start_utc = TelemedicineService._parse_slot_start(booking)
+        if not start_utc:
+            return {
+                "has_schedule": False,
+                "window_status": "open",
+                "can_join_now": True,
+                "seconds_until_open": 0,
+                "seconds_until_slot": 0,
+                "slot_display_ist": str(booking.get("preferred_date") or booking.get("booking_date") or "Scheduled Slot"),
+            }
+        end_utc = start_utc + timedelta(minutes=30)
+        if booking.get("slot_end"):
+            try:
+                parsed_end = datetime.fromisoformat(str(booking["slot_end"]).replace("Z", "+00:00"))
+                if parsed_end.tzinfo is None:
+                    parsed_end = parsed_end.replace(tzinfo=ist_tz)
+                end_utc = parsed_end.astimezone(timezone.utc)
+            except Exception:
+                pass
+
+        opens_at = start_utc - timedelta(minutes=15)
+        closes_at = end_utc + timedelta(minutes=60)
+        if now_utc < opens_at:
+            window_status = "too_early"
+        elif now_utc > closes_at:
+            window_status = "expired"
+        else:
+            window_status = "open"
+
+        start_ist = start_utc.astimezone(ist_tz)
+        today_ist = now_utc.astimezone(ist_tz).date()
+        if start_ist.date() == today_ist:
+            day_prefix = "Today"
+        elif start_ist.date() == today_ist + timedelta(days=1):
+            day_prefix = "Tomorrow"
+        else:
+            day_prefix = start_ist.strftime("%d %b %Y")
+        slot_display = f"{day_prefix}, {start_ist.strftime('%I:%M %p')} IST"
+
+        can_join = (
+            window_status == "open"
+            or testing_bypass_enabled
+            or provider_present
+        )
+        return {
+            "has_schedule": True,
+            "slot_start": start_utc.isoformat(),
+            "slot_end": end_utc.isoformat(),
+            "opens_at": opens_at.isoformat(),
+            "slot_display_ist": slot_display,
+            "window_status": window_status,
+            "can_join_now": can_join,
+            "early_testing_override": bool(window_status != "open" and can_join),
+            "seconds_until_open": max(0, int((opens_at - now_utc).total_seconds())),
+            "seconds_until_slot": max(0, int((start_utc - now_utc).total_seconds())),
+        }
+
+    @staticmethod
+    async def generate_daily_room(
+        consultation_id: str = None,
+        room_name_override: Optional[str] = None,
+    ) -> dict:
         """
-        Creates a high-definition private video room using the Daily.co REST API.
-        Auto-expires after 45 minutes for security.
+        Creates (or idempotently fetches) a private video room using Daily.co REST API.
+        Auto-expires after consultation window for security.
         """
         if not getattr(settings, "DAILY_API_KEY", ""):
             if getattr(settings, "APP_ENV", "development") == "production":
@@ -74,12 +182,13 @@ class TelemedicineService:
             return TelemedicineService.generate_jitsi_room(consultation_id)
 
         import time
-        import json
-        import urllib.request
-        import urllib.error
 
-        room_name = f"cmx-{consultation_id[:12]}" if consultation_id else f"cmx-{uuid.uuid4().hex[:12]}"
-        exp_time = int(time.time()) + (CONSULTATION_TIMEOUT_MINUTES * 60)
+        room_name = (
+            room_name_override
+            if room_name_override and str(room_name_override).startswith("cmx-")
+            else TelemedicineService._clean_room_name(consultation_id)
+        )
+        exp_time = int(time.time()) + (max(CONSULTATION_TIMEOUT_MINUTES, 60) * 60)
 
         payload = {
             "name": room_name,
@@ -91,8 +200,13 @@ class TelemedicineService:
                 "enable_prejoin_ui": True,
                 "start_video_off": False,
                 "start_audio_off": False,
-                "lang": "en"
-            }
+                "lang": "en",
+            },
+        }
+        headers = {
+            "Authorization": f"Bearer {settings.DAILY_API_KEY}",
+            "Content-Type": "application/json",
+            "User-Agent": "CallMedex-Backend/1.0",
         }
 
         try:
@@ -101,22 +215,36 @@ class TelemedicineService:
                 resp = await client.post(
                     "https://api.daily.co/v1/rooms",
                     json=payload,
-                    headers={
-                        "Authorization": f"Bearer {settings.DAILY_API_KEY}",
-                        "Content-Type": "application/json",
-                        "User-Agent": "CallMedex-Backend/1.0"
-                    },
+                    headers=headers,
                 )
                 if resp.status_code in (200, 201):
                     data = resp.json()
                     return {
                         "room_url": data.get("url"),
-                        "room_name": data.get("name"),
+                        "room_name": data.get("name") or room_name,
                         "provider": "daily",
                     }
-                else:
-                    if getattr(settings, "APP_ENV", "development") == "production":
-                        raise RuntimeError(f"Daily.co API returned status {resp.status_code}: {resp.text}")
+                # Room already exists on Daily (idempotent retry / shared join): fetch & refresh expiry
+                if resp.status_code == 400 and "already exists" in resp.text.lower():
+                    existing = await client.get(
+                        f"https://api.daily.co/v1/rooms/{room_name}",
+                        headers=headers,
+                    )
+                    if existing.status_code == 200:
+                        await client.post(
+                            f"https://api.daily.co/v1/rooms/{room_name}",
+                            json={"properties": {"exp": exp_time}},
+                            headers=headers,
+                        )
+                        edata = existing.json()
+                        return {
+                            "room_url": edata.get("url"),
+                            "room_name": edata.get("name") or room_name,
+                            "provider": "daily",
+                        }
+                if getattr(settings, "APP_ENV", "development") == "production":
+                    raise RuntimeError(f"Daily.co API returned status {resp.status_code}: {resp.text}")
+                logger.warning(f"Daily.co returned {resp.status_code}; falling back in non-production: {resp.text}")
         except Exception as e:
             if getattr(settings, "APP_ENV", "development") == "production":
                 logger.error(f"Daily.co API room creation failed in production: {e}")
@@ -134,17 +262,15 @@ class TelemedicineService:
         if not getattr(settings, "DAILY_API_KEY", ""):
             return None
 
-        import json
-        import urllib.request
         import time
 
-        exp_time = int(time.time()) + (CONSULTATION_TIMEOUT_MINUTES * 60)
+        exp_time = int(time.time()) + (max(CONSULTATION_TIMEOUT_MINUTES, 60) * 60)
         payload = {
             "properties": {
                 "room_name": room_name,
                 "is_owner": is_doctor,
-                "user_name": user_name,
-                "exp": exp_time
+                "user_name": (user_name or ("Doctor" if is_doctor else "Patient"))[:80],
+                "exp": exp_time,
             }
         }
 
@@ -157,16 +283,62 @@ class TelemedicineService:
                     headers={
                         "Authorization": f"Bearer {settings.DAILY_API_KEY}",
                         "Content-Type": "application/json",
-                        "User-Agent": "CallMedex-Backend/1.0"
+                        "User-Agent": "CallMedex-Backend/1.0",
                     },
                 )
                 if resp.status_code in (200, 201):
                     data = resp.json()
                     return data.get("token")
+                logger.warning(f"Daily.co token endpoint returned {resp.status_code}: {resp.text}")
         except Exception as e:
             logger.error(f"Failed to generate Daily.co meeting token: {e}")
 
         return None
+
+    @staticmethod
+    async def ensure_room_active(consultation: dict) -> dict:
+        """Verify existing room is active (upgrading to Daily.co if configured)."""
+        room_url = consultation.get("video_room_url") or ""
+        room_name = consultation.get("video_room_name") or ""
+        cid = consultation.get("id") or ""
+        has_daily_key = bool(getattr(settings, "DAILY_API_KEY", ""))
+        provider = "daily" if "daily.co" in room_url else "jitsi"
+
+        if not has_daily_key:
+            return {"room_url": room_url, "room_name": room_name, "provider": provider}
+
+        # Upgrade Jitsi room created earlier (before DAILY_API_KEY was configured) OR verify Daily room still exists
+        needs_daily_create = provider != "daily"
+        if not needs_daily_create and room_name:
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    chk = await client.get(
+                        f"https://api.daily.co/v1/rooms/{room_name}",
+                        headers={"Authorization": f"Bearer {settings.DAILY_API_KEY}"},
+                    )
+                    if chk.status_code == 404:
+                        needs_daily_create = True
+            except Exception:
+                pass
+
+        if needs_daily_create:
+            room_info = await TelemedicineService.generate_daily_room(
+                consultation_id=cid or None,
+                room_name_override=TelemedicineService._clean_room_name(consultation.get("booking_id") or cid),
+            )
+            if room_info.get("provider") == "daily" and supabase and cid:
+                try:
+                    supabase.table("consultations").update({
+                        "video_room_url": room_info["room_url"],
+                        "video_room_name": room_info["room_name"],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }).eq("id", cid).execute()
+                except Exception as e:
+                    logger.warning(f"Failed to persist upgraded Daily room for {cid}: {e}")
+            return room_info
+
+        return {"room_url": room_url, "room_name": room_name, "provider": provider}
 
     @staticmethod
     def generate_jitsi_room(consultation_id: str = None) -> dict:
@@ -185,32 +357,103 @@ class TelemedicineService:
         }
 
     @staticmethod
-    async def generate_video_room(consultation_id: str = None) -> dict:
-        """Generates a video room (Daily.co with Jitsi fallback)."""
-        return await TelemedicineService.generate_daily_room(consultation_id)
+    async def generate_video_room(
+        consultation_id: str = None,
+        room_name_override: Optional[str] = None,
+    ) -> dict:
+        """Generates a video room (Daily.co with Jitsi fallback in non-production)."""
+        return await TelemedicineService.generate_daily_room(
+            consultation_id,
+            room_name_override=room_name_override,
+        )
 
     # ──────────────────────────────────────────────────────────────────
     # Consultation Lifecycle
     # ──────────────────────────────────────────────────────────────────
 
     @staticmethod
+    async def get_consultation_by_booking(booking_id: str) -> Optional[dict]:
+        """Find the latest active or waiting consultation for a booking_id."""
+        if not supabase or not booking_id:
+            return None
+        try:
+            res = (
+                supabase.table("consultations")
+                .select("*")
+                .eq("booking_id", booking_id)
+                .in_("status", ["waiting", "in_progress"])
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            return res.data[0] if res.data else None
+        except Exception as e:
+            logger.debug(f"get_consultation_by_booking lookup failed: {e}")
+            return None
+
+    @staticmethod
+    def _normalize_doctor_user_id(doctor_id: str) -> str:
+        """Normalize doctors.id -> users.id so doctor & patient always share the same doctor_id."""
+        if not supabase or not doctor_id:
+            return doctor_id
+        try:
+            u_res = supabase.table("users").select("id").eq("id", doctor_id).limit(1).execute()
+            if u_res.data:
+                return doctor_id
+            d_res = supabase.table("doctors").select("user_id").eq("id", doctor_id).limit(1).execute()
+            if d_res.data and d_res.data[0].get("user_id"):
+                return d_res.data[0]["user_id"]
+        except Exception:
+            pass
+        return doctor_id
+
+    @staticmethod
     async def create_consultation(
         patient_id: str,
         doctor_id: str,
         booking_id: Optional[str] = None,
+        notify_waiting: bool = True,
     ) -> dict:
         """
-        Create a new consultation session with video room.
+        Create or reuse a consultation session with video room.
+        Guarantees one shared room per booking_id so doctor and patient meet together.
         Records NMC 2026 digital consent timestamp.
         """
+        normalized_doctor_id = TelemedicineService._normalize_doctor_user_id(doctor_id)
+
+        # Reuse active room for the same booking_id so patient and doctor join the exact same Daily room
+        if booking_id and supabase:
+            existing = await TelemedicineService.get_consultation_by_booking(booking_id)
+            if existing:
+                room_info = await TelemedicineService.ensure_room_active(existing)
+                if notify_waiting:
+                    await TelemedicineService._notify_provider_waiting(
+                        doctor_id=existing.get("doctor_id") or normalized_doctor_id,
+                        patient_id=existing.get("patient_id") or patient_id,
+                        consultation_id=existing["id"],
+                        booking_id=booking_id,
+                    )
+                return {
+                    "consultation_id": existing["id"],
+                    "video_url": room_info["room_url"],
+                    "room_name": room_info["room_name"],
+                    "provider": room_info["provider"],
+                    "status": existing.get("status", "waiting"),
+                    "reused": True,
+                }
+
         consultation_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
-        room_info = await TelemedicineService.generate_video_room(consultation_id)
+        deterministic_name = TelemedicineService._clean_room_name(booking_id or consultation_id)
+        room_info = await TelemedicineService.generate_video_room(
+            consultation_id,
+            room_name_override=deterministic_name,
+        )
 
         consultation_data = {
             "id": consultation_id,
             "patient_id": patient_id,
-            "doctor_id": doctor_id,
+            "doctor_id": normalized_doctor_id,
             "booking_id": booking_id,
             "video_room_url": room_info["room_url"],
             "video_room_name": room_info["room_name"],
@@ -227,29 +470,32 @@ class TelemedicineService:
             try:
                 supabase.table("consultations").insert(consultation_data).execute()
             except Exception as e:
-                # Returning a room URL for a consultation that was never
-                # persisted hands both parties a link that dies on the next
-                # call (get_consultation -> None -> "Consultation not found").
                 logger.error(f"Failed to create consultation: {e}")
                 raise RuntimeError("Could not create the consultation record") from e
 
-        # Tell the provider someone is waiting in the room. Without this the
-        # consultation sat at status "waiting" with nothing anywhere telling
-        # the provider it existed, and the patient stared at an empty room.
-        await TelemedicineService._notify_provider_waiting(
-            doctor_id=doctor_id, patient_id=patient_id, consultation_id=consultation_id
-        )
+        if notify_waiting:
+            await TelemedicineService._notify_provider_waiting(
+                doctor_id=normalized_doctor_id,
+                patient_id=patient_id,
+                consultation_id=consultation_id,
+                booking_id=booking_id,
+            )
 
         return {
             "consultation_id": consultation_id,
             "video_url": room_info["room_url"],
             "room_name": room_info["room_name"],
+            "provider": room_info.get("provider", "daily" if "daily.co" in (room_info.get("room_url") or "") else "jitsi"),
             "status": "waiting",
+            "reused": False,
         }
 
     @staticmethod
     async def _notify_provider_waiting(
-        doctor_id: str, patient_id: str, consultation_id: str
+        doctor_id: str,
+        patient_id: str,
+        consultation_id: str,
+        booking_id: Optional[str] = None,
     ) -> None:
         """Tell the provider a patient is waiting in their consultation room.
 
@@ -273,11 +519,14 @@ class TelemedicineService:
             await NotificationEngine.send_multi(
                 user_id=doctor_id,
                 channels=["in_app", "push", "email"],
-                title="Patient waiting in consultation room",
-                body=f"{patient_name} has joined your CallMedex consultation room and is waiting for you.",
+                title="Patient waiting in video consultation room",
+                body=f"{patient_name} has joined your CallMedex video room and is waiting for you.",
                 data={
                     "consultation_id": consultation_id,
+                    "booking_id": booking_id or "",
                     "patient_id": patient_id,
+                    "type": "telemed_patient_waiting",
+                    "action_url": f"/dashboard/doctor/consult/{booking_id or consultation_id}",
                     "channel_id": CHANNEL_APPOINTMENTS,
                 },
             )
@@ -708,6 +957,20 @@ class TelemedicineService:
                 supabase.table("consultations").update(update_data).eq(
                     "id", consultation_id
                 ).execute()
+                # Also mark any linked video booking completed cleanly
+                c_row = (
+                    supabase.table("consultations")
+                    .select("booking_id")
+                    .eq("id", consultation_id)
+                    .limit(1)
+                    .execute()
+                )
+                bk_id = c_row.data[0].get("booking_id") if c_row.data else None
+                if bk_id:
+                    supabase.table("bookings").update({
+                        "status": "completed",
+                        "updated_at": now,
+                    }).eq("id", bk_id).execute()
             except Exception as e:
                 logger.error(f"Failed to finalize consultation in DB: {e}")
 

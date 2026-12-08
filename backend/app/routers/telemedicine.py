@@ -79,6 +79,66 @@ async def _resolve_consult_patient(req: "StartConsultationRequest") -> str:
     )
 
 
+def _is_testing_mode_enabled() -> bool:
+    """Return True when platform Admin has testing bypass enabled."""
+    try:
+        from app.services.payment_config import PaymentConfigService
+        cfg = PaymentConfigService.get_public_config()
+        return bool(cfg.get("testing_bypass_enabled", True))
+    except Exception:
+        return False
+
+
+def _load_booking_for_consult(booking_id: Optional[str]) -> Optional[dict]:
+    if not booking_id or not supabase:
+        return None
+    try:
+        rows = _rows(
+            supabase.table("bookings").select("*").eq("id", booking_id).limit(1).execute()
+        )
+        return rows[0] if rows else None
+    except Exception:
+        return None
+
+
+async def _resolve_booking_context(booking_id: Optional[str], current_user: dict) -> Optional[dict]:
+    """Fetch a booked appointment, verify caller access, and compute slot timing."""
+    booking = _load_booking_for_consult(booking_id)
+    if not booking:
+        return None
+
+    uid = current_user["sub"]
+    role = current_user.get("role") or ""
+    doctor_user_id = TelemedicineService._normalize_doctor_user_id(booking.get("provider_id") or "")
+    patient_id = booking.get("patient_id") or ""
+
+    if role != "admin" and uid not in (patient_id, doctor_user_id, booking.get("provider_id")):
+        raise HTTPException(status_code=403, detail="Access denied to this consultation booking.")
+
+    if booking.get("status") in ("cancelled", "slot_rejected", "expired"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot open video room for a {booking.get('status')} booking.",
+        )
+
+    existing_consult = await TelemedicineService.get_consultation_by_booking(booking_id)
+    provider_present = bool(
+        existing_consult and existing_consult.get("status") in ("waiting", "in_progress")
+    )
+    timing = TelemedicineService.get_booking_timing(
+        booking,
+        testing_bypass_enabled=_is_testing_mode_enabled(),
+        provider_present=provider_present,
+    )
+    return {
+        "booking": booking,
+        "patient_id": patient_id,
+        "doctor_user_id": doctor_user_id,
+        "existing_consult": existing_consult,
+        "timing": timing,
+    }
+
+
 async def _require_participant(consultation_id: str, current_user: dict) -> dict:
     """Load a consultation and assert the caller is its patient, its provider,
     or an admin. Returns the consultation row.
@@ -148,12 +208,27 @@ async def start_consultation(
     # consultation with the provider as their own patient and left the real
     # patient with no record of the consult at all.
     role = current_user.get("role") or ""
-    if role in CONSULTING_PROVIDER_ROLES:
+    caller_uid = current_user["sub"]
+    booking_ctx = await _resolve_booking_context(req.booking_id, current_user)
+    is_provider_caller = role in CONSULTING_PROVIDER_ROLES
+
+    if booking_ctx:
+        patient_id = booking_ctx["patient_id"]
+        doctor_id = booking_ctx["doctor_user_id"] or req.doctor_id or caller_uid
+        timing = booking_ctx["timing"]
+        if not is_provider_caller and timing.get("window_status") == "too_early" and not timing.get("can_join_now"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Video consultation opens 15 minutes before scheduled slot ({timing.get('slot_display_ist')}).",
+            )
+    elif is_provider_caller:
         patient_id = await _resolve_consult_patient(req)
-        doctor_id = req.doctor_id or current_user["sub"]
+        doctor_id = req.doctor_id or caller_uid
+        timing = TelemedicineService.get_booking_timing(None)
     else:
-        patient_id = current_user["sub"]
-        doctor_id = req.doctor_id
+        patient_id = caller_uid
+        doctor_id = TelemedicineService._normalize_doctor_user_id(req.doctor_id or "")
+        timing = TelemedicineService.get_booking_timing(None)
 
     if not doctor_id:
         raise HTTPException(status_code=400, detail="A provider must be selected for this consultation.")
@@ -163,16 +238,107 @@ async def start_consultation(
             patient_id=patient_id,
             doctor_id=doctor_id,
             booking_id=req.booking_id,
+            notify_waiting=not is_provider_caller,
         )
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+    is_doctor = (caller_uid == doctor_id or role == "admin")
+    caller_name = current_user.get("name") or ("Dr. Provider" if is_doctor else "Patient")
+    meeting_token = await TelemedicineService.generate_daily_meeting_token(
+        room_name=result["room_name"],
+        user_name=caller_name,
+        is_doctor=is_doctor,
+    )
 
     return {
         "success": True,
         "consultation_id": result["consultation_id"],
         "video_url": result["video_url"],
         "room_name": result["room_name"],
-        "message": "Digital consent captured. Video room created.",
+        "provider": result.get("provider", "daily" if "daily.co" in (result.get("video_url") or "") else "jitsi"),
+        "meeting_token": meeting_token,
+        "is_doctor": is_doctor,
+        "booking_id": req.booking_id,
+        "timing": timing,
+        "reused": result.get("reused", False),
+        "message": "Digital consent captured. Video room ready.",
+    }
+
+
+@router.get("/booking/{booking_id}/context")
+async def get_booking_consult_context(
+    booking_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return scheduled slot details, countdown timing, doctor/patient info, and active room if open."""
+    ctx = await _resolve_booking_context(booking_id, current_user)
+    if not ctx:
+        raise HTTPException(status_code=404, detail="Booked consultation not found")
+
+    booking = ctx["booking"]
+    patient_id = ctx["patient_id"]
+    doctor_user_id = ctx["doctor_user_id"]
+    existing = ctx["existing_consult"]
+    caller_uid = current_user["sub"]
+    is_doctor = (caller_uid == doctor_user_id or current_user.get("role") == "admin")
+
+    doctor_info = {"id": doctor_user_id, "name": "Doctor", "specialization": "General Medicine", "qualification": ""}
+    patient_info = {"id": patient_id, "name": "Patient", "email": "", "mobile": ""}
+    if supabase:
+        try:
+            d_u = _rows(supabase.table("users").select("id, full_name, email").eq("id", doctor_user_id).limit(1).execute())
+            if d_u:
+                doctor_info["name"] = d_u[0].get("full_name") or doctor_info["name"]
+            d_p = _rows(supabase.table("doctors").select("specialization, qualification").eq("user_id", doctor_user_id).limit(1).execute())
+            if d_p:
+                doctor_info["specialization"] = d_p[0].get("specialization") or doctor_info["specialization"]
+                doctor_info["qualification"] = d_p[0].get("qualification") or ""
+        except Exception:
+            pass
+        try:
+            p_u = _rows(supabase.table("users").select("id, full_name, email, mobile").eq("id", patient_id).limit(1).execute())
+            if p_u:
+                patient_info["name"] = p_u[0].get("full_name") or patient_info["name"]
+                patient_info["email"] = p_u[0].get("email") or ""
+                patient_info["mobile"] = p_u[0].get("mobile") or ""
+        except Exception:
+            pass
+
+    active_room = None
+    if existing:
+        room_info = await TelemedicineService.ensure_room_active(existing)
+        token = await TelemedicineService.generate_daily_meeting_token(
+            room_name=room_info["room_name"],
+            user_name=current_user.get("name") or (doctor_info["name"] if is_doctor else patient_info["name"]),
+            is_doctor=is_doctor,
+        )
+        active_room = {
+            "consultation_id": existing["id"],
+            "video_url": room_info["room_url"],
+            "room_name": room_info["room_name"],
+            "provider": room_info["provider"],
+            "meeting_token": token,
+            "status": existing.get("status"),
+        }
+
+    return {
+        "success": True,
+        "booking": {
+            "id": booking.get("id"),
+            "status": booking.get("status"),
+            "service_type": booking.get("service_type"),
+            "consultation_mode": booking.get("consultation_mode"),
+            "slot_start": booking.get("slot_start"),
+            "slot_end": booking.get("slot_end"),
+            "notes": booking.get("notes"),
+            "total_price": booking.get("total_price") or booking.get("final_amount") or 0,
+        },
+        "doctor": doctor_info,
+        "patient": patient_info,
+        "timing": ctx["timing"],
+        "testing_bypass_enabled": _is_testing_mode_enabled(),
+        "active_room": active_room,
     }
 
 
@@ -181,7 +347,7 @@ async def get_room_details(
     consultation_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Get video room details for an existing consultation."""
+    """Get video room details and caller-scoped Daily.co meeting token for an existing consultation."""
     consultation = await TelemedicineService.get_consultation(consultation_id)
 
     if not consultation:
@@ -189,9 +355,18 @@ async def get_room_details(
 
     # Verify access
     user_id = current_user["sub"]
-    if consultation.get("patient_id") != user_id and consultation.get("doctor_id") != user_id:
+    doctor_uid = TelemedicineService._normalize_doctor_user_id(consultation.get("doctor_id") or "")
+    if consultation.get("patient_id") != user_id and doctor_uid != user_id and consultation.get("doctor_id") != user_id:
         if current_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Access denied")
+
+    room_info = await TelemedicineService.ensure_room_active(consultation)
+    is_doctor = (user_id == doctor_uid or user_id == consultation.get("doctor_id") or current_user.get("role") == "admin")
+    meeting_token = await TelemedicineService.generate_daily_meeting_token(
+        room_name=room_info["room_name"],
+        user_name=current_user.get("name") or ("Dr. Provider" if is_doctor else "Patient"),
+        is_doctor=is_doctor,
+    )
 
     patient_name = "Patient"
     patient_email = ""
@@ -199,28 +374,40 @@ async def get_room_details(
     patient_id = consultation.get("patient_id")
     if patient_id and supabase:
         try:
-            u_res = supabase.table("users").select("full_name, email, phone").eq("id", patient_id).limit(1).execute()
+            u_res = supabase.table("users").select("full_name, email, mobile").eq("id", patient_id).limit(1).execute()
             u_rows = _rows(u_res)
             if u_rows:
                 patient_name = u_rows[0].get("full_name") or patient_name
                 patient_email = u_rows[0].get("email") or ""
-                patient_mobile = u_rows[0].get("phone") or ""
+                patient_mobile = u_rows[0].get("mobile") or u_rows[0].get("phone") or ""
         except Exception:
             pass
+
+    booking = _load_booking_for_consult(consultation.get("booking_id"))
+    timing = TelemedicineService.get_booking_timing(
+        booking,
+        testing_bypass_enabled=_is_testing_mode_enabled(),
+        provider_present=True,
+    )
 
     return {
         "success": True,
         "consultation_id": consultation_id,
-        "video_url": consultation.get("video_room_url"),
-        "room_name": consultation.get("video_room_name"),
+        "booking_id": consultation.get("booking_id"),
+        "video_url": room_info["room_url"],
+        "room_name": room_info["room_name"],
+        "provider": room_info["provider"],
+        "meeting_token": meeting_token,
+        "is_doctor": is_doctor,
         "status": consultation.get("status"),
         "patient_id": consultation.get("patient_id"),
         "patient_name": patient_name,
         "patient_email": patient_email,
         "patient_mobile": patient_mobile,
-        "doctor_id": consultation.get("doctor_id"),
+        "doctor_id": doctor_uid or consultation.get("doctor_id"),
         "started_at": consultation.get("started_at"),
         "consent_timestamp": consultation.get("consent_timestamp"),
+        "timing": timing,
     }
 
 

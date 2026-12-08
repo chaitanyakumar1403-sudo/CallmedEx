@@ -15,9 +15,7 @@ import FamilyMembersPanel from "../components/FamilyMembersPanel";
 import PatientAppointmentAlertWidget from "../components/PatientAppointmentAlertWidget";
 import { bookingsAPI, dispatchAPI, patientSamplesAPI } from "@/lib/api";
 import { FEATURE_FLAGS } from "@/config/featureFlags";
-import { BiomarkerMatrix } from "../components/BiomarkerMatrix";
 import { DoctorBriefingModal } from "../components/DoctorBriefingModal";
-import { MedicineCabinetGrid } from "../components/MedicineCabinetGrid";
 import { PhlebotomistRadar } from "../components/PhlebotomistRadar";
 import { PATIENT_TRANSLATIONS, PatientLang } from "./patientTranslations";
 import { useFamilyHubStore } from "@/store/useFamilyHubStore";
@@ -41,7 +39,6 @@ import {
   XCircle,
   Activity,
   Calendar,
-  Pill,
   BarChart3,
   Bell,
   RefreshCw,
@@ -156,7 +153,7 @@ export default function PatientDashboard() {
   const [simStage, setSimStage] = useState<"searching" | "en_route" | "arrived">("en_route");
 
   // KPI Interactive Modals
-  const [activeKpiModal, setActiveKpiModal] = useState<'upcoming' | 'completed' | 'prescriptions' | 'records' | null>(null);
+  const [activeKpiModal, setActiveKpiModal] = useState<'upcoming' | 'completed' | 'records' | null>(null);
   const [highlightedBookingId, setHighlightedBookingId] = useState<string | null>(null);
   const [recordsTab, setRecordsTab] = useState<"self" | "family">("self");
   const [selectedFamilyMemberId, setSelectedFamilyMemberId] = useState<string>("all");
@@ -342,76 +339,7 @@ export default function PatientDashboard() {
         console.error("Family members fetch error:", e);
       }
 
-      // 2. Fetch real Biomarkers & Risk Score
-      try {
-        const bioRes = await fetch(`${apiBase}/api/v1/patient/biomarkers/matrix`, { headers });
-        if (bioRes.ok) {
-          const bioData = await bioRes.json();
-          const { healthMatrixStore } = await import('@/store/useHealthMatrixStore');
-          if (bioData.biomarkers) {
-            const mappedPoints = bioData.biomarkers.map((b: any) => ({
-              recordedAt: b.recorded_at ? b.recorded_at.split('T')[0] : '',
-              observationCode: b.observation_code,
-              observationName: b.observation_name,
-              valueNumber: b.value_number,
-              unit: b.unit,
-            }));
-            healthMatrixStore.setBiomarkers(mappedPoints);
-            if (mappedPoints.length > 0 && !healthMatrixStore.getState().selectedCode) {
-              healthMatrixStore.setSelectedCode(mappedPoints[0].observationCode);
-            }
-          }
-          if (bioData.risk_compass) {
-            healthMatrixStore.setRiskScore({
-              totalReadings: bioData.risk_compass.total_readings,
-              distinctBiomarkers: bioData.risk_compass.distinct_biomarkers,
-              latestRecordedAt: bioData.risk_compass.latest_recorded_at,
-              trends: (bioData.risk_compass.trends || []).map((t: any) => ({
-                observationCode: t.observation_code,
-                observationName: t.observation_name,
-                latestValue: t.latest_value,
-                unit: t.unit,
-                direction: t.direction,
-              })),
-              summaryText: bioData.risk_compass.summary_text,
-            });
-          }
-        }
-      } catch (e) {
-        console.error("Biomarkers fetch error:", e);
-      }
-
-      // 3. Fetch real Medications
-      try {
-        const medRes = await fetch(`${apiBase}/api/v1/patient/medications`, { headers });
-        if (medRes.ok) {
-          const medData = await medRes.json();
-          if (medData.medications) {
-            const mappedMeds = medData.medications.map((m: any) => ({
-              id: m.id,
-              medicineName: m.medicine_name,
-              dosage: m.dosage,
-              totalPills: m.total_pills,
-              remainingPills: m.remaining_pills,
-              pillsPerDay: m.pills_per_day,
-              refillDate: m.refill_date,
-              daysLeft: m.days_left,
-              needsRefill: m.needs_refill,
-              outOfStock: m.out_of_stock,
-              // Dropping these made every card fall back to "N pill/day"
-              // even for a twice-daily schedule.
-              reminderFrequency: m.reminder_frequency,
-              reminderTimes: m.reminder_times,
-            }));
-            const { familyHubStore } = await import('@/store/useFamilyHubStore');
-            familyHubStore.setMedications(mappedMeds);
-          }
-        }
-      } catch (e) {
-        console.error("Medications fetch error:", e);
-      }
-
-      // 4. Fetch real Emergency Contacts
+      // 2. Fetch real Emergency Contacts
       try {
         const sosRes = await fetch(`${apiBase}/api/v1/patient/sos/contacts`, { headers });
         if (sosRes.ok) {
@@ -839,7 +767,6 @@ export default function PatientDashboard() {
     && trackingData.assignment_mode === "advance" && trackingData.status === "provider_accepted";
   const completedBookings = bookings.filter(b => b.status === "completed");
   const completedCount = completedBookings.length;
-  const prescriptionsCount = familyState.medications?.length || 0;
   // A record is a visit or test that finished or has a report. Every lab
   // booking used to count, so cancelled tests showed up as "4 reports".
   const conductedRecords = bookings.filter(b => b.status === "completed" || Boolean(b.report_url));
@@ -1005,25 +932,6 @@ export default function PatientDashboard() {
 
             <div
               className="cm-kpi-card"
-              onClick={() => setActiveKpiModal("prescriptions")}
-              style={{ cursor: "pointer" }}
-              role="button"
-              tabIndex={0}
-              title="Click to view active prescriptions & refills"
-            >
-              <div className="cm-kpi-card__accent" />
-              <div>
-                <div className="cm-kpi-card__label">{t.kpi.prescriptions}</div>
-                <div className="cm-kpi-card__value">{prescriptionsCount}</div>
-                <div className="cm-kpi-card__subtitle">{t.kpi.prescriptionsSub}</div>
-              </div>
-              <div className="cm-kpi-card__icon cm-icon3d" aria-hidden>
-                <Pill size={20} />
-              </div>
-            </div>
-
-            <div
-              className="cm-kpi-card"
               onClick={() => setActiveKpiModal("records")}
               style={{ cursor: "pointer" }}
               role="button"
@@ -1047,7 +955,6 @@ export default function PatientDashboard() {
             const KPI_HEAD = {
               upcoming: { icon: <Calendar size={20} />, title: "Upcoming appointments", sub: upcomingCount === 0 ? "Nothing scheduled" : `${upcomingCount} scheduled` },
               completed: { icon: <CheckCircle2 size={20} />, title: "Completed visits", sub: completedCount === 0 ? "None yet" : `${completedCount} completed` },
-              prescriptions: { icon: <Pill size={20} />, title: "Your medicines", sub: prescriptionsCount === 0 ? "None added" : `${prescriptionsCount} being tracked` },
               records: { icon: <FileText size={20} />, title: "Health records", sub: recordsCount === 0 ? "No reports yet" : `${recordsCount} on file` },
             } as const;
             const head = KPI_HEAD[activeKpiModal];
@@ -1089,11 +996,6 @@ export default function PatientDashboard() {
               setTimeout(() => {
                 setHighlightedBookingId(null);
               }, 3200);
-            };
-
-            const closeTo = (id: string) => {
-              setActiveKpiModal(null);
-              setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
             };
 
             return (
@@ -1242,55 +1144,6 @@ export default function PatientDashboard() {
                       </div>
                     ))}
 
-                    {/* Medicines */}
-                    {activeKpiModal === "prescriptions" && (familyState.medications?.length > 0 ? (
-                      <>
-                        <ul className="cm-kpim__list">
-                          {familyState.medications.map((m) => (
-                            <li key={m.id} className="cm-kpim-row">
-                              <div className="cm-kpim-row__main">
-                                <div className="cm-kpim-row__title">{m.medicineName}</div>
-                                <div className="cm-kpim-row__meta">
-                                  {[m.dosage, `${m.remainingPills} of ${m.totalPills} left`,
-                                    m.daysLeft != null ? `${m.daysLeft} day${m.daysLeft === 1 ? "" : "s"} of supply` : ""]
-                                    .filter(Boolean).join(" · ")}
-                                </div>
-                              </div>
-                              <div className="cm-kpim-row__side">
-                                {(m.needsRefill || m.outOfStock) && (
-                                  <span className={`cm-pill ${m.outOfStock ? "cm-pill--urgent" : "cm-pill--waiting"}`}>
-                                    {m.outOfStock ? "Supply finished" : "Refill soon"}
-                                  </span>
-                                )}
-                                <a href="/dashboard/patient/pharmacy" className="cm-btn cm-btn--secondary cm-btn--sm">
-                                  <Pill size={14} /> Order refill
-                                </a>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="cm-kpim__foot">
-                          <button type="button" className="cm-btn cm-btn--ghost cm-btn--sm" onClick={() => closeTo("medicine-cabinet")}>
-                            Edit or remove medicines <ArrowRight size={14} />
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="cm-empty">
-                        <span className="cm-empty__icon"><Pill size={26} /></span>
-                        <p className="cm-empty__title">No medicines added</p>
-                        <p className="cm-empty__body">Add what you take to get dose reminders and a heads-up before you run out.</p>
-                        <div className="cm-empty__action" style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-                          <button type="button" className="cm-btn cm-btn--primary cm-btn--sm" onClick={() => closeTo("medicine-cabinet")}>
-                            Add a medicine
-                          </button>
-                          <button type="button" className="cm-btn cm-btn--secondary cm-btn--sm" onClick={() => { setActiveKpiModal(null); setShowDrugShieldModal(true); }}>
-                            Check a medicine
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-
                     {/* Records */}
                     {activeKpiModal === "records" && (() => {
                       const selfRecords = conductedRecords.filter(b => b.is_self !== false && !b.family_member_id);
@@ -1433,19 +1286,9 @@ export default function PatientDashboard() {
           {/* ── AI Preventive Care Advisor (OpenRouter AI) ────── */}
           <PatientAIAdvisor />
 
-          {/* ── Body Explorer → My Medicines → Biomarker Matrix ── */}
+          {/* ── Body Explorer ── */}
           <div style={{ display: "flex", flexDirection: "column", gap: 20, marginBottom: 24 }}>
             <InteractiveBodyMap />
-            {FEATURE_FLAGS.ENABLE_SMART_MEDICINE_CABINET && (
-              <div id="medicine-cabinet">
-                <MedicineCabinetGrid lang={lang} />
-              </div>
-            )}
-            {FEATURE_FLAGS.ENABLE_PREVENTIVE_BIOMARKERS && (
-              <div id="biomarkers">
-                <BiomarkerMatrix lang={lang} />
-              </div>
-            )}
           </div>
 
         {/* Doctor Briefing Modal */}

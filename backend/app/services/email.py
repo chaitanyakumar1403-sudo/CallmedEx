@@ -624,7 +624,12 @@ If you didn't request this, please ignore this email.
                 "staff": "staff",
             }
             subpath = role_to_path.get(provider_role, "doctor")
-            dashboard_url = f"{settings.FRONTEND_URL}/dashboard/{subpath}"
+            custom_action = booking_details.get("action_url") or ""
+            dashboard_url = (
+                f"{settings.FRONTEND_URL}{custom_action}"
+                if custom_action.startswith("/")
+                else f"{settings.FRONTEND_URL}/dashboard/{subpath}"
+            )
             patient_name = booking_details.get("patient_name", "Patient")
             patient_notes = booking_details.get("notes", "General consultation")
 

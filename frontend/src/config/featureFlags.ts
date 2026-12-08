@@ -1,9 +1,9 @@
 export const FEATURE_FLAGS = {
-  ENABLE_PREVENTIVE_BIOMARKERS: true,
+  ENABLE_PREVENTIVE_BIOMARKERS: false,
   ENABLE_DOCTOR_BRIEFING: true,
   ENABLE_FAMILY_SWIPER: true,
   ENABLE_EMERGENCY_SOS: true,
-  ENABLE_SMART_MEDICINE_CABINET: true,
+  ENABLE_SMART_MEDICINE_CABINET: false,
   ENABLE_PHLEBO_RADAR: true,
 
   // Demo-only. Renders a fictional phlebotomist ("Ramesh Kumar") and a fixed

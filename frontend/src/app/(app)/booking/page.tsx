@@ -366,7 +366,8 @@ function BookingPageContent() {
         setBookingType(targetType);
         if (doctorParam) {
           const isHomeDoc = targetType === "home_doctor";
-          const initFee = Number(doctorFeeParam) || (isHomeDoc ? 1000 : 500);
+          const isVideoDoc = targetType === "video_consult";
+          const initFee = Number(doctorFeeParam) || (isHomeDoc ? 1000 : isVideoDoc ? 499 : 500);
           const docObj = {
             id: doctorParam,
             doctor_id: doctorParam,
@@ -387,6 +388,8 @@ function BookingPageContent() {
                 const doc = data.doctor;
                 const resolvedFee = Number(doctorFeeParam) || (isHomeDoc
                   ? (doc.home_visit_fee || doc.fees?.home_visit || 1000)
+                  : isVideoDoc
+                  ? (doc.online_fee || doc.fees?.online || doc.fees?.video || doc.consultation_fee || 499)
                   : (doc.in_person_fee || doc.fees?.in_person || doc.consultation_fee || 500));
 
                 setSelectedDoctor((prev: any) => ({
@@ -2822,7 +2825,16 @@ function BookingPageContent() {
               </div>
             )}
 
-            <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+            <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+              {bookingType === "video_consult" && bookingResult?.id && (
+                <a
+                  href={`/consultation/${encodeURIComponent(selectedDoctor?.doctor_user_id || selectedDoctor?.id || bookingResult.provider_id || "doc")}?booking_id=${encodeURIComponent(bookingResult.id)}&name=${encodeURIComponent(selectedDoctor?.name || "Doctor")}&spec=${encodeURIComponent(selectedDoctor?.specialization || "")}&fee=${fee}`}
+                  className="btn btn-primary"
+                  style={{ borderRadius: 10, backgroundColor: "#059669" }}
+                >
+                  Open Video Consultation Room →
+                </a>
+              )}
               <a href="/dashboard/patient" className="btn btn-primary" style={{ borderRadius: 10, backgroundColor: "#0284c7" }}>
                 Go to My Dashboard
               </a>
