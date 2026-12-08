@@ -182,6 +182,23 @@ interface RosterEntry {
   shift_window?: string;
 }
 
+interface NurseProfile {
+  id?: string;
+  full_name?: string;
+  role?: string;
+  nurse_type?: string;
+  is_online?: boolean;
+  qualification?: string;
+  nursing_license_number?: string;
+  license_number?: string;
+  registration_number?: string;
+  service_radius_km?: number;
+  city?: string;
+  district?: string;
+  verification_status?: string;
+  [key: string]: unknown;
+}
+
 function getISTDateString(offsetDays = 0): string {
   const now = new Date();
   const utc = now.getTime() + now.getTimezoneOffset() * 60000;
@@ -195,7 +212,7 @@ function getISTDateString(offsetDays = 0): string {
 export default function NurseDashboard() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("dispatch");
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<NurseProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [showToolsModal, setShowToolsModal] = useState(false);
   const [onDuty, setOnDuty] = useState(false);

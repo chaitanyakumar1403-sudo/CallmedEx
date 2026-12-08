@@ -80,6 +80,41 @@ interface FamilyMember {
   is_self?: boolean;
 }
 
+interface BookingDispatchItem {
+  booking_id?: string;
+  dispatch_id?: string;
+  day?: number;
+  scheduled_for: string;
+  slot_time?: string;
+  assigned_nurse_name?: string | null;
+}
+
+interface NurseBookingResult {
+  success?: boolean;
+  booking_id?: string;
+  dispatch_id?: string;
+  dispatch_mode?: string;
+  assigned_nurse_name?: string | null;
+  all_candidates?: number | NearbyNursePreview[];
+  days_count: number;
+  dispatches?: BookingDispatchItem[];
+  message?: string;
+}
+
+interface TrackingPayload {
+  status?: string;
+  scheduled_for?: string | null;
+  slot_time?: string | null;
+  searching_candidates?: NearbyNursePreview[];
+  provider?: {
+    name?: string | null;
+    eta_minutes?: number | null;
+    distance_km?: number | null;
+    speed_kmh?: number | null;
+    location_source?: string;
+  };
+}
+
 const FALLBACK_SERVICES: NursingService[] = [
   {
     id: "nurse_injection",
@@ -250,8 +285,8 @@ export default function NurseBookingPage() {
   const [error, setError] = useState("");
 
   // Step 5: Live Radar & Tracking Result
-  const [bookingResult, setBookingResult] = useState<Record<string, any> | null>(null);
-  const [trackingData, setTrackingData] = useState<Record<string, any> | null>(null);
+  const [bookingResult, setBookingResult] = useState<NurseBookingResult | null>(null);
+  const [trackingData, setTrackingData] = useState<TrackingPayload | null>(null);
   const [patientOtp, setPatientOtp] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1146,7 +1181,7 @@ export default function NurseBookingPage() {
                   <div className="cm-nb-series-box">
                     <strong>Multi-Day Nursing Care Series ({bookingResult.days_count} visits)</strong>
                     <div className="cm-nb-coverage__grid">
-                      {bookingResult.dispatches.map((d: Record<string, any>, idx: number) => (
+                      {bookingResult.dispatches.map((d: BookingDispatchItem, idx: number) => (
                         <div key={d.booking_id || idx} className="cm-nb-nurse-mini">
                           <div className="cm-nb-nurse-mini__top">
                             <span>Day {d.day}</span>
