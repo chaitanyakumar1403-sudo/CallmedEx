@@ -546,6 +546,7 @@ class BookingCreate(BaseModel):
     branch_name: Optional[str] = None
     branch_address: Optional[str] = None
     facility_id: Optional[str] = None
+    payment_method: Optional[str] = None
 
 
 class SlotAllotment(BaseModel):

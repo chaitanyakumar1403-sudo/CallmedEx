@@ -9179,6 +9179,10 @@ input[type="radio"] {
   background: var(--cm-navy);
   color: #ffffff;
 }
+.cm-nb-page .cm-btn {
+  white-space: normal;
+  text-align: center;
+}
 .cm-nb-page .cm-btn--primary:hover:not(:disabled) {
   background: var(--cm-navy-deep);
 }

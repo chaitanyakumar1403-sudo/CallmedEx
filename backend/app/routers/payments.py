@@ -4,11 +4,15 @@ Patient payment flow: create order → Razorpay checkout → verify → confirm 
 Provider earnings dashboard endpoint.
 """
 import logging
+import uuid
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from typing import Optional
+from app.database import supabase
 from app.middleware.auth import get_current_user
 from app.services.payment import PaymentService
+from app.services.payment_controls import PaymentControlsService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/payments", tags=["Payments"])
@@ -30,6 +34,113 @@ class VerifyPaymentRequest(BaseModel):
     razorpay_signature: str
 
 
+class BypassConfirmRequest(BaseModel):
+    booking_id: str
+
+
+@router.get("/config")
+async def get_payment_config():
+    """Public runtime payment controls (set by Platform Admin in Dashboard)."""
+    return {
+        "success": True,
+        **PaymentControlsService.get_public_config(),
+    }
+
+
+@router.post("/test-confirm")
+async def bypass_confirm_payment(
+    body: BypassConfirmRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Confirm a booking via Testing Bypass (or when payments are waived by Admin).
+    Strictly rejects with 403 when live payment mode is enforced (`testing_bypass_enabled=False`).
+    """
+    controls = PaymentControlsService.get_controls()
+    if controls["payments_enabled"] and not controls["testing_bypass_enabled"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Test payment bypass is disabled by Platform Admin. Please complete online payment.",
+        )
+
+    patient_id = current_user["sub"]
+    try:
+        amount = PaymentService.resolve_booking_amount(booking_id=body.booking_id, patient_id=patient_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="This booking is not yours.")
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    pay_status = "waived" if not controls["payments_enabled"] else "test_bypass"
+    test_payment_id = str(uuid.uuid4())
+    test_order_id = f"test_bypass_{test_payment_id[:12]}"
+
+    if supabase:
+        # Update booking & multi-day series if applicable
+        b_rows = (
+            supabase.table("bookings")
+            .select("id, service_type, series_id")
+            .eq("id", body.booking_id)
+            .limit(1)
+            .execute()
+        ).data or []
+
+        if b_rows:
+            b = b_rows[0]
+            try:
+                supabase.table("payments").insert({
+                    "id": test_payment_id,
+                    "booking_id": body.booking_id,
+                    "patient_id": patient_id,
+                    "provider_id": PaymentService.resolve_booking_payee(body.booking_id),
+                    "amount": amount,
+                    "platform_fee": round(amount * (float(controls.get("platform_fee_percent", 20)) / 100.0), 2),
+                    "provider_payout": round(amount * (1.0 - float(controls.get("platform_fee_percent", 20)) / 100.0), 2),
+                    "currency": "INR",
+                    "razorpay_order_id": test_order_id,
+                    "razorpay_payment_id": f"pay_test_{test_payment_id[:10]}",
+                    "payment_method": pay_status,
+                    "status": "captured",
+                    "captured_at": now_iso,
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }).execute()
+            except Exception as exc:
+                logger.warning(f"Test bypass payment ledger insert skipped: {exc}")
+
+            if b.get("series_id"):
+                supabase.table("bookings").update({
+                    "status": "confirmed",
+                    "payment_status": pay_status,
+                    "payment_method": pay_status,
+                    "updated_at": now_iso,
+                }).eq("series_id", b["series_id"]).execute()
+            else:
+                supabase.table("bookings").update({
+                    "status": "confirmed",
+                    "payment_status": pay_status,
+                    "payment_method": pay_status,
+                    "updated_at": now_iso,
+                }).eq("id", body.booking_id).execute()
+
+            if b.get("service_type") == "nurse_visit":
+                from app.services.nurse_dispatch import NurseDispatchService
+                await NurseDispatchService.activate_paid_nurse_bookings(body.booking_id)
+
+    return {
+        "success": True,
+        "data": {
+            "verified": True,
+            "payment_id": test_payment_id,
+            "booking_id": body.booking_id,
+            "amount": amount,
+            "status": pay_status,
+        },
+        "message": "Booking confirmed in Testing Mode and provider dispatched.",
+    }
+
+
 @router.post("/create-order")
 async def create_order(
     body: CreateOrderRequest,
@@ -39,6 +150,18 @@ async def create_order(
     Patient creates a payment order for a booking.
     Returns Razorpay order_id and key_id for the frontend checkout widget.
     """
+    controls = PaymentControlsService.get_controls()
+    if not controls["payments_enabled"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Payments are currently waived by Platform Admin.",
+        )
+    if not controls["online_razorpay_enabled"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Online payment is currently disabled by Platform Admin.",
+        )
+
     # The amount is resolved from the booking, never taken from the request.
     # Billing the client's own figure meant a patient could open an order for
     # any rupee value they liked — and verify_payment, which compares the

@@ -52,7 +52,7 @@ class NurseBookingRequest(BaseModel):
     repeat_frequency: str = "daily"          # "daily" | "alternate_days"
     family_member_id: Optional[str] = None
     notes: str = ""
-    payment_method: str = "online"           # "online" | "cash_on_visit"
+    payment_method: str = "online"           # "online" | "cash_on_visit" | "test_bypass"
 
 
 class NurseCancelRequest(BaseModel):
@@ -110,7 +110,7 @@ async def create_nurse_booking(
     if current_user.get("role") != "patient":
         raise HTTPException(status_code=403, detail="Only patients can book nursing visits.")
 
-    if req.payment_method not in ("online", "cash_on_visit"):
+    if req.payment_method not in ("online", "cash_on_visit", "test_bypass"):
         raise HTTPException(status_code=400, detail="Invalid payment method.")
 
     try:

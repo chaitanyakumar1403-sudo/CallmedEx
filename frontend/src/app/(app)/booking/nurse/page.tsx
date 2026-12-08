@@ -80,6 +80,19 @@ interface FamilyMember {
   is_self?: boolean;
 }
 
+interface PaymentConfig {
+  payments_enabled: boolean;
+  testing_bypass_enabled: boolean;
+  online_razorpay_enabled: boolean;
+  cash_on_visit_enabled: boolean;
+  show_payment_options: boolean;
+  show_price_breakdown: boolean;
+  razorpay_configured?: boolean;
+  require_upfront_payment?: {
+    nurse_visit?: boolean;
+  };
+}
+
 interface BookingDispatchItem {
   booking_id?: string;
   dispatch_id?: string;
@@ -280,7 +293,15 @@ export default function NurseBookingPage() {
   const [notes, setNotes] = useState("");
 
   // Step 4: Payment & Submission
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cash">("razorpay");
+  const [payConfig, setPayConfig] = useState<PaymentConfig>({
+    payments_enabled: true,
+    testing_bypass_enabled: true,
+    online_razorpay_enabled: true,
+    cash_on_visit_enabled: true,
+    show_payment_options: true,
+    show_price_breakdown: true,
+  });
+  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cash" | "test_bypass">("razorpay");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -296,6 +317,20 @@ export default function NurseBookingPage() {
       .then((data) => {
         if (data?.success && Array.isArray(data.services) && data.services.length > 0) {
           setServices(data.services);
+        }
+      })
+      .catch(() => {});
+
+    fetch(`${API_BASE}/api/payments/config`)
+      .then((r) => r.json())
+      .then((cfg) => {
+        if (cfg?.success) {
+          setPayConfig(cfg);
+          if (!cfg.payments_enabled || cfg.testing_bypass_enabled) {
+            setPaymentMethod(cfg.testing_bypass_enabled && !cfg.razorpay_configured ? "test_bypass" : "razorpay");
+          } else if (!cfg.online_razorpay_enabled && cfg.cash_on_visit_enabled) {
+            setPaymentMethod("cash");
+          }
         }
       })
       .catch(() => {});
@@ -461,7 +496,12 @@ export default function NurseBookingPage() {
         urgency: computedDispatchMode === "urgent_radar" ? "urgent" : "scheduled",
         repeat_days: totalDays,
         repeat_frequency: seriesFrequency === "alternate_days" ? "alternate_days" : "daily",
-        payment_method: paymentMethod === "cash" ? "cash_on_visit" : "online",
+        payment_method:
+          !payConfig.payments_enabled || paymentMethod === "test_bypass"
+            ? "test_bypass"
+            : paymentMethod === "cash"
+            ? "cash_on_visit"
+            : "online",
         notes,
       };
 
@@ -481,6 +521,42 @@ export default function NurseBookingPage() {
       }
 
       if (data.requires_payment && paymentMethod === "razorpay") {
+        // In Testing Mode without live Razorpay keys, cleanly complete via server-verified test bypass
+        if (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured) {
+          const testRes = await fetch(`${API_BASE}/api/payments/test-confirm`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ booking_id: data.booking_id }),
+          });
+          const testData = await testRes.json();
+          if (testRes.ok && testData?.data?.verified) {
+            try {
+              const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              if (fbRes.ok) {
+                const fbData = await fbRes.json();
+                if (fbData?.dispatch_id) {
+                  data.dispatch_id = fbData.dispatch_id;
+                  data.dispatch_mode = fbData.assignment_mode === "advance" ? "advance_assign" : "urgent_radar";
+                }
+              }
+            } catch {
+              // Fallback cleanly
+            }
+            if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
+            if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
+            setBookingResult(data);
+            setStep(5);
+            return;
+          }
+          setError(testData?.detail || "Test payment confirmation failed.");
+          setSubmitting(false);
+          return;
+        }
         const orderRes = await fetch(`${API_BASE}/api/payments/create-order`, {
           method: "POST",
           headers: {
@@ -1078,33 +1154,72 @@ export default function NurseBookingPage() {
                   </div>
                 </div>
 
-                <div className="cm-nb-pay-grid">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod("razorpay")}
-                    className={paymentMethod === "razorpay" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
-                  >
-                    <strong>
-                      <CreditCard size={16} /> Pay Online (Razorpay)
-                    </strong>
-                    <p className="cm-nb-card__sub">
-                      UPI, Card, NetBanking · Dispatches nearby nurse immediately after verification
-                    </p>
-                  </button>
+                {(payConfig.testing_bypass_enabled || !payConfig.payments_enabled) && (
+                  <div className="cm-nb-coverage">
+                    <div className="cm-nb-coverage__head">
+                      <strong>
+                        {!payConfig.payments_enabled
+                          ? "Payments Waived by Platform Admin (Pilot / Testing Mode)"
+                          : "Testing Mode Active — Payment Options Displayed Without Real Charge"}
+                      </strong>
+                      <span className="cm-nurse-series-tag">
+                        {payConfig.razorpay_configured ? "Razorpay Test/Live Ready" : "Simulated Checkout Active"}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod("cash")}
-                    className={paymentMethod === "cash" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
-                  >
-                    <strong>
-                      <Wallet size={16} /> Pay After Visit (Cash / UPI)
-                    </strong>
-                    <p className="cm-nb-card__sub">
-                      Dispatches nearby nurse now · Pay directly at your doorstep after completion
-                    </p>
-                  </button>
-                </div>
+                {payConfig.show_payment_options && payConfig.payments_enabled && (
+                  <div className="cm-nb-pay-grid">
+                    {payConfig.online_razorpay_enabled && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod("razorpay")}
+                        className={paymentMethod === "razorpay" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                      >
+                        <strong>
+                          <CreditCard size={16} /> Pay Online (Razorpay)
+                        </strong>
+                        <p className="cm-nb-card__sub">
+                          {payConfig.testing_bypass_enabled && !payConfig.razorpay_configured
+                            ? "UPI, Card, NetBanking · Simulates instant checkout while in Testing Mode"
+                            : "UPI, Card, NetBanking · Dispatches nearby nurse immediately after verification"}
+                        </p>
+                      </button>
+                    )}
+
+                    {payConfig.cash_on_visit_enabled &&
+                      (!payConfig.require_upfront_payment?.nurse_visit || payConfig.testing_bypass_enabled) && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod("cash")}
+                        className={paymentMethod === "cash" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                      >
+                        <strong>
+                          <Wallet size={16} /> Pay After Visit (Cash / UPI)
+                        </strong>
+                        <p className="cm-nb-card__sub">
+                          Dispatches nearby nurse now · Pay directly at your doorstep after completion
+                        </p>
+                      </button>
+                    )}
+
+                    {payConfig.testing_bypass_enabled && (
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod("test_bypass")}
+                        className={paymentMethod === "test_bypass" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                      >
+                        <strong>
+                          <CheckCircle2 size={16} /> Test Mode Confirm (Zero Charge)
+                        </strong>
+                        <p className="cm-nb-card__sub">
+                          Admin Testing Bypass ON · Marks test_bypass paid and triggers full dispatch immediately
+                        </p>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="cm-nb-actions">
                   <button
@@ -1123,8 +1238,12 @@ export default function NurseBookingPage() {
                     <Bell size={16} />
                     {submitting
                       ? "Confirming & Dispatching…"
+                      : !payConfig.payments_enabled || paymentMethod === "test_bypass"
+                      ? "Confirm Test Booking & Dispatch Nurse"
                       : paymentMethod === "razorpay"
-                      ? `Pay ₹${totalAmount} & Dispatch Nurse`
+                      ? payConfig.testing_bypass_enabled && !payConfig.razorpay_configured
+                        ? `Simulate ₹${totalAmount} Payment & Dispatch Nurse`
+                        : `Pay ₹${totalAmount} & Dispatch Nurse`
                       : "Confirm & Dispatch Nurse"}
                   </button>
                 </div>

@@ -4,6 +4,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import LocationPicker from "../../../components/LocationPicker";
 import StateDistrictPicker from "@/components/StateDistrictPicker";
+import {
+  PaymentModeSelector,
+  SelectedPaymentMethod,
+  settleBookingPayment,
+  usePaymentConfig,
+} from "@/components/PaymentModeSelector";
 import labTestCatalog from "@/data/lab-test-prices.json";
 import healthPackagesCatalog from "@/data/health-packages.json";
 import masterCatalog from "@/data/callmedex_master_catalog.json";
@@ -232,6 +238,16 @@ function BookingPageContent() {
   // /api/providers/{id}/catalog when an org is selected.
   const [orgCatalog, setOrgCatalog] = useState<any>(null);
   const [orgCatalogLoading, setOrgCatalogLoading] = useState(false);
+  const payConfig = usePaymentConfig();
+  const [paymentMethod, setPaymentMethod] = useState<SelectedPaymentMethod>("test_bypass");
+
+  useEffect(() => {
+    if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
+      setPaymentMethod(payConfig.online_razorpay_enabled ? "razorpay" : "cash");
+    } else if (payConfig.testing_bypass_enabled) {
+      setPaymentMethod("test_bypass");
+    }
+  }, [payConfig.payments_enabled, payConfig.testing_bypass_enabled, payConfig.online_razorpay_enabled]);
 
   // Multi-test toggle helper
   const toggleTest = (test: any) => {
@@ -844,6 +860,7 @@ function BookingPageContent() {
           // provider_id + slot_id (not PENDING_REVIEW).
           // Family member booking: if selected, use their address for dispatch
           family_member_id: selectedFamilyMember?.id || undefined,
+          payment_method: !payConfig.payments_enabled || paymentMethod === "test_bypass" ? "test_bypass" : paymentMethod === "cash" ? "cash_on_visit" : "online",
           // Collection coordinates for phlebotomist dispatch (home collection)
           collection_lat: (coords?.lat && coords.lat !== 0) ? coords.lat : undefined,
           collection_lng: (coords?.lng && coords.lng !== 0) ? coords.lng : undefined,
@@ -865,6 +882,24 @@ function BookingPageContent() {
         setError(data.detail || "Booking failed. Please try again.");
         setLoading(false);
         return;
+      }
+
+      const bookingId = data?.data?.id || data?.data?.booking?.id;
+      const payableAmt = selectedTests.length > 0 ? multiTestTotal : (packageParam ? (Number(priceParam) || 0) : selectedTest?.price || selectedDoctor?.fee || 0);
+      if (bookingId && payableAmt > 0 && paymentMethod !== "cash" && payConfig.payments_enabled) {
+        const payRes = await settleBookingPayment({
+          bookingId,
+          amount: payableAmt,
+          description: `CallMedex Booking (${serviceType})`,
+          method: paymentMethod,
+          payConfig,
+          token,
+        });
+        if (!payRes.ok) {
+          setError(payRes.error || "Payment step did not complete.");
+          setLoading(false);
+          return;
+        }
       }
 
       setBookingResult(data.data);
@@ -2687,6 +2722,14 @@ function BookingPageContent() {
               </div>
             )}
 
+            <PaymentModeSelector
+              serviceKey={bookingType === "doctor" || bookingType === "video_consult" || bookingType === "home_doctor" ? "consultation" : "lab_test"}
+              amount={fee}
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              config={payConfig}
+            />
+
             <div style={{ display: "flex", gap: 12 }}>
               {/* Lab's step 2 is "Choose Tests" (no centre step); every other
                   flow that reaches this date step still has a step 3. */}
@@ -2697,7 +2740,13 @@ function BookingPageContent() {
                 disabled={!selectedDate || !selectedSlot || isDayClosed(selectedDate) || loading}
                 onClick={handleConfirm}
               >
-                {loading ? "Confirming..." : `Confirm Booking · ₹${fee}`}
+                {loading
+                  ? "Confirming..."
+                  : !payConfig.payments_enabled || paymentMethod === "test_bypass"
+                  ? "Confirm Test Booking"
+                  : payConfig.show_price_breakdown
+                  ? `Confirm Booking · ₹${fee}`
+                  : "Confirm Booking"}
               </button>
             </div>
           </div>
@@ -2711,10 +2760,20 @@ function BookingPageContent() {
             </h3>
             <p style={{ fontSize: "0.85rem", color: "#64748b", marginBottom: 20 }}>A verified healthcare provider will be dispatched to your location.</p>
 
-            <div style={{ padding: 16, backgroundColor: "#f8fafc", borderRadius: 10, border: "1px solid #cbd5e1", marginBottom: 20 }}>
+            <div style={{ padding: 16, backgroundColor: "#f8fafc", borderRadius: 10, border: "1px solid #cbd5e1", marginBottom: 14 }}>
               <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 6 }}>📍 Location: {dispatchAddress}</div>
-              <div style={{ fontWeight: 800, color: "#059669", fontSize: "1.1rem" }}>Total: ₹{fee}</div>
+              {payConfig.show_price_breakdown && (
+                <div style={{ fontWeight: 800, color: "#059669", fontSize: "1.1rem" }}>Total: ₹{fee}</div>
+              )}
             </div>
+
+            <PaymentModeSelector
+              serviceKey="lab_test"
+              amount={fee}
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              config={payConfig}
+            />
 
             <div style={{ display: "flex", gap: 12 }}>
               <button className="btn btn-secondary" onClick={() => setStep(2)}>← Back</button>

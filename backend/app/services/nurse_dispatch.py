@@ -753,10 +753,42 @@ class NurseDispatchService:
                 "booking_ids": [],
             }
 
-        # Pay-on-visit confirms immediately; Razorpay waits in 'pending' until /payments/verify
-        is_pay_now = (payment_method == "online")
-        initial_booking_status = "pending" if is_pay_now else "confirmed"
-        pay_status = "pending" if is_pay_now else "pay_on_visit"
+        # Enforce Platform Admin payment & testing bypass toggles from platform_settings
+        from app.services.payment_controls import PaymentControlsService
+
+        pay_controls = PaymentControlsService.get_controls()
+        payments_on = bool(pay_controls.get("payments_enabled", True))
+        bypass_on = bool(pay_controls.get("testing_bypass_enabled", False))
+        online_on = bool(pay_controls.get("online_razorpay_enabled", True))
+        cash_on = bool(pay_controls.get("cash_on_visit_enabled", True))
+        upfront_required = bool(
+            (pay_controls.get("require_upfront_payment") or {}).get("nurse_visit", False)
+        )
+
+        if not payments_on:
+            is_pay_now = False
+            initial_booking_status = "confirmed"
+            pay_status = "waived"
+        elif payment_method == "test_bypass":
+            if not bypass_on:
+                raise ValueError("Test payment bypass is disabled by Platform Admin.")
+            is_pay_now = False
+            initial_booking_status = "confirmed"
+            pay_status = "test_bypass"
+        elif payment_method == "online":
+            if not online_on:
+                raise ValueError("Online payment is currently disabled by Platform Admin.")
+            is_pay_now = True
+            initial_booking_status = "pending"
+            pay_status = "pending"
+        else:
+            if not cash_on:
+                raise ValueError("Pay After Visit (Cash/UPI) is currently disabled by Platform Admin.")
+            if upfront_required and not bypass_on:
+                raise ValueError("Upfront online payment is required for Home Nursing visits.")
+            is_pay_now = False
+            initial_booking_status = "confirmed"
+            pay_status = "pay_on_visit"
 
         created_bookings: List[dict] = []
         created_dispatches: List[dict] = []

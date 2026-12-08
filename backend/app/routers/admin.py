@@ -600,3 +600,61 @@ async def admin_batch_retry_failed_report_jobs(
     }
 
 
+# ─── Platform Payment Controls & Testing Mode Toggle ────────────────────────
+
+class UpfrontPaymentRules(BaseModel):
+    nurse_visit: Optional[bool] = None
+    lab_test: Optional[bool] = None
+    consultation: Optional[bool] = None
+    therapy: Optional[bool] = None
+    pharmacy: Optional[bool] = None
+
+
+class PaymentControlsUpdate(BaseModel):
+    payments_enabled: Optional[bool] = None
+    testing_bypass_enabled: Optional[bool] = None
+    online_razorpay_enabled: Optional[bool] = None
+    cash_on_visit_enabled: Optional[bool] = None
+    show_payment_options: Optional[bool] = None
+    show_price_breakdown: Optional[bool] = None
+    platform_fee_percent: Optional[float] = None
+    require_upfront_payment: Optional[UpfrontPaymentRules] = None
+
+
+@router.get("/payment-settings")
+async def get_admin_payment_settings(current_user: dict = Depends(get_current_user)):
+    """Return platform-wide payment and testing bypass switches (Admin only)."""
+    check_admin_access(current_user)
+    from app.services.payment_controls import PaymentControlsService
+
+    return {
+        "success": True,
+        **PaymentControlsService.get_public_config(),
+    }
+
+
+@router.put("/payment-settings")
+async def update_admin_payment_settings(
+    body: PaymentControlsUpdate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Persist platform-wide payment and testing switches into platform_settings (Admin only)."""
+    check_admin_access(current_user)
+    from app.services.payment_controls import PaymentControlsService
+
+    payload = body.model_dump(exclude_none=True)
+    if "require_upfront_payment" in payload and body.require_upfront_payment:
+        payload["require_upfront_payment"] = body.require_upfront_payment.model_dump(exclude_none=True)
+    try:
+        updated = PaymentControlsService.update_controls(payload, admin_id=current_user.get("sub"))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    return {
+        "success": True,
+        **PaymentControlsService.get_public_config(),
+        "controls": updated,
+    }
+
+
+

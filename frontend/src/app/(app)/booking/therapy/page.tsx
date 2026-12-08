@@ -22,6 +22,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import StateDistrictPicker from "@/components/StateDistrictPicker";
 import LocationPicker from "@/components/LocationPicker";
 import {
+  PaymentModeSelector,
+  SelectedPaymentMethod,
+  settleBookingPayment,
+  usePaymentConfig,
+} from "@/components/PaymentModeSelector";
+import {
   Video,
   Home,
   Building2,
@@ -113,6 +119,16 @@ function TherapyBookingInner() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<any>(null);
+  const payConfig = usePaymentConfig();
+  const [paymentMethod, setPaymentMethod] = useState<SelectedPaymentMethod>("test_bypass");
+
+  useEffect(() => {
+    if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
+      setPaymentMethod(payConfig.online_razorpay_enabled ? "razorpay" : "cash");
+    } else if (payConfig.testing_bypass_enabled) {
+      setPaymentMethod("test_bypass");
+    }
+  }, [payConfig.payments_enabled, payConfig.testing_bypass_enabled, payConfig.online_razorpay_enabled]);
 
   const roleMeta = ROLES.find((r) => r.value === role) || ROLES[0];
 
@@ -204,6 +220,7 @@ function TherapyBookingInner() {
         notes,
         total_price: feeFor(selected) ?? 0,
         preferred_date: date,
+        payment_method: !payConfig.payments_enabled || paymentMethod === "test_bypass" ? "test_bypass" : paymentMethod === "cash" ? "cash_on_visit" : "online",
       };
       if (mode === "home_visit" && coords) {
         body.collection_lat = coords.lat;
@@ -221,6 +238,25 @@ function TherapyBookingInner() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        const bookingId = data.data?.id || data.data?.booking?.id;
+        const feeVal = feeFor(selected) ?? 0;
+        const tok = getToken() || "";
+        if (bookingId && feeVal > 0 && paymentMethod !== "cash" && payConfig.payments_enabled && tok) {
+          const payRes = await settleBookingPayment({
+            bookingId,
+            amount: feeVal,
+            description: `CallMedex ${roleMeta.label}`,
+            method: paymentMethod,
+            payConfig,
+            token: tok,
+          });
+          if (!payRes.ok) {
+            setError(payRes.error || "Payment verification failed.");
+            setSubmitting(false);
+            return;
+          }
+        }
+
         // A home visit also raises a dispatch to the chosen therapist. Carry
         // it into the dashboard tracker so the patient can follow it.
         const dispatchId = data.data?.dispatch?.dispatch_id;
@@ -587,6 +623,14 @@ function TherapyBookingInner() {
                 {error}
               </div>
             )}
+
+            <PaymentModeSelector
+              serviceKey="therapy"
+              amount={feeFor(selected) ?? 0}
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              config={payConfig}
+            />
 
             <button
               onClick={book}

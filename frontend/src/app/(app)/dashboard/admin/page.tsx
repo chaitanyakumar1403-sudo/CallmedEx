@@ -43,6 +43,8 @@ import {
   Check,
   KeyRound,
   Copy,
+  CreditCard,
+  Wallet,
 } from 'lucide-react';
 import Clinical3DIcon, { Clinical3DIconName } from '@/components/ui/Clinical3DIcon';
 
@@ -145,6 +147,41 @@ export default function AdminDashboard() {
   const [providers, setProviders] = useState<any[]>([]);
   const [registrationTrends, setRegistrationTrends] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [paymentControls, setPaymentControls] = useState<{
+    payments_enabled: boolean;
+    testing_bypass_enabled: boolean;
+    online_razorpay_enabled: boolean;
+    cash_on_visit_enabled: boolean;
+    show_payment_options: boolean;
+    show_price_breakdown: boolean;
+    platform_fee_percent: number;
+    razorpay_configured?: boolean;
+    app_env?: string;
+    require_upfront_payment: {
+      nurse_visit: boolean;
+      lab_test: boolean;
+      consultation: boolean;
+      therapy: boolean;
+      pharmacy: boolean;
+    };
+  }>({
+    payments_enabled: true,
+    testing_bypass_enabled: true,
+    online_razorpay_enabled: true,
+    cash_on_visit_enabled: true,
+    show_payment_options: true,
+    show_price_breakdown: true,
+    platform_fee_percent: 20,
+    require_upfront_payment: {
+      nurse_visit: false,
+      lab_test: false,
+      consultation: false,
+      therapy: false,
+      pharmacy: false,
+    },
+  });
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [commissionDraft, setCommissionDraft] = useState('20');
   const [showCreateSupervisor, setShowCreateSupervisor] = useState(false);
   const [supervisorForm, setSupervisorForm] = useState({ full_name: '', email: '', mobile: '', password: '', managed_city: '' });
   const [formMsg, setFormMsg] = useState('');
@@ -223,13 +260,14 @@ export default function AdminDashboard() {
     const headers = { 'Authorization': `Bearer ${token}` };
 
     try {
-      const [metricsRes, liveRes, usersRes, bookingsRes, providersRes, trendsRes] = await Promise.allSettled([
+      const [metricsRes, liveRes, usersRes, bookingsRes, providersRes, trendsRes, payRes] = await Promise.allSettled([
         fetch(`${apiBase}/api/admin/analytics/executive`, { headers }),
         fetch(`${apiBase}/api/admin/analytics/live`, { headers }),
         fetch(`${apiBase}/api/admin/users`, { headers }),
         fetch(`${apiBase}/api/admin/analytics/appointments`, { headers }),
         fetch(`${apiBase}/api/admin/analytics/providers`, { headers }),
         fetch(`${apiBase}/api/admin/analytics/registrations?days=14`, { headers }),
+        fetch(`${apiBase}/api/admin/payment-settings`, { headers }),
       ]);
 
       if (metricsRes.status === 'fulfilled' && metricsRes.value.ok) {
@@ -255,6 +293,27 @@ export default function AdminDashboard() {
       if (trendsRes.status === 'fulfilled' && trendsRes.value.ok) {
         const d = await trendsRes.value.json();
         setRegistrationTrends(d.trends || []);
+      }
+      if (payRes.status === 'fulfilled' && payRes.value.ok) {
+        const d = await payRes.value.json();
+        if (d.success) {
+          setPaymentControls((prev) => ({
+            ...prev,
+            payments_enabled: d.payments_enabled ?? prev.payments_enabled,
+            testing_bypass_enabled: d.testing_bypass_enabled ?? prev.testing_bypass_enabled,
+            online_razorpay_enabled: d.online_razorpay_enabled ?? prev.online_razorpay_enabled,
+            cash_on_visit_enabled: d.cash_on_visit_enabled ?? prev.cash_on_visit_enabled,
+            show_payment_options: d.show_payment_options ?? prev.show_payment_options,
+            show_price_breakdown: d.show_price_breakdown ?? prev.show_price_breakdown,
+            platform_fee_percent: d.platform_fee_percent ?? prev.platform_fee_percent,
+            razorpay_configured: d.razorpay_configured,
+            app_env: d.app_env,
+            require_upfront_payment: d.require_upfront_payment || prev.require_upfront_payment,
+          }));
+          if (d.platform_fee_percent !== undefined) {
+            setCommissionDraft(String(d.platform_fee_percent));
+          }
+        }
       }
     } catch (err) {
       console.error('Dashboard fetch error:', err);
@@ -750,6 +809,42 @@ export default function AdminDashboard() {
 
   const m = metrics || {} as Metrics;
 
+  const updatePaymentControl = async (patch: Record<string, any>, label: string) => {
+    const token = getToken();
+    if (!token) return;
+    setPaymentSaving(true);
+    try {
+      const res = await fetch(`${apiBase}/api/admin/payment-settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(patch),
+      });
+      const d = await res.json();
+      if (res.ok && d.success) {
+        setPaymentControls((prev) => ({
+          ...prev,
+          payments_enabled: d.payments_enabled ?? prev.payments_enabled,
+          testing_bypass_enabled: d.testing_bypass_enabled ?? prev.testing_bypass_enabled,
+          online_razorpay_enabled: d.online_razorpay_enabled ?? prev.online_razorpay_enabled,
+          cash_on_visit_enabled: d.cash_on_visit_enabled ?? prev.cash_on_visit_enabled,
+          show_payment_options: d.show_payment_options ?? prev.show_payment_options,
+          show_price_breakdown: d.show_price_breakdown ?? prev.show_price_breakdown,
+          platform_fee_percent: d.platform_fee_percent ?? prev.platform_fee_percent,
+          razorpay_configured: d.razorpay_configured,
+          app_env: d.app_env,
+          require_upfront_payment: d.require_upfront_payment || prev.require_upfront_payment,
+        }));
+        toast.success(`Updated: ${label}`);
+      } else {
+        toast.error(d.detail || 'Could not update payment control');
+      }
+    } catch {
+      toast.error('Network error updating payment settings');
+    } finally {
+      setPaymentSaving(false);
+    }
+  };
+
   const tabs = [
     { id: 'overview', label: 'Executive Overview', icon: BarChart3 },
     { id: 'operations', label: 'Live Operations', icon: Zap },
@@ -757,6 +852,7 @@ export default function AdminDashboard() {
     { id: 'providers', label: 'Providers', icon: Stethoscope },
     { id: 'users', label: 'User Management', icon: Users },
     { id: 'processing-centres', label: 'Processing Centres', icon: Factory },
+    { id: 'payments', label: 'Payments & Testing', icon: CreditCard },
     { id: 'delegation', label: 'Delegation', icon: ShieldCheck },
   ];
 
@@ -816,7 +912,31 @@ export default function AdminDashboard() {
                     Master Account: <strong style={{ color: "#ffffff" }}>chaitanyakumarf11@gmail.com</strong> · 12 of 12 Dashboards Verified &amp; Verification-Bypassed
                   </p>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('payments')}
+                    style={{
+                      fontSize: "0.75rem",
+                      background: paymentControls.testing_bypass_enabled || !paymentControls.payments_enabled ? "#f59e0b" : "#0284c7",
+                      color: "white",
+                      padding: "4px 12px",
+                      borderRadius: 20,
+                      fontWeight: 700,
+                      border: "none",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                    }}
+                  >
+                    <CreditCard size={13} />
+                    {!paymentControls.payments_enabled
+                      ? "Payments Waived (Testing)"
+                      : paymentControls.testing_bypass_enabled
+                      ? "Payment Testing Bypass ON"
+                      : "Live Payments Enforced"}
+                  </button>
                   <span style={{ fontSize: "0.75rem", background: "#10b981", color: "white", padding: "4px 12px", borderRadius: 20, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 5 }}>
                     <CheckCircle2 size={13} /> Bypass Active
                   </span>
@@ -1957,6 +2077,243 @@ export default function AdminDashboard() {
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════ */}
+        {/* PAYMENTS & TESTING CONTROLS TAB */}
+        {/* ════════════════════════════════════════════════════════════ */}
+        {activeTab === 'payments' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {/* Status Header Banner */}
+            <div className="cm-card" style={{ padding: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <CreditCard size={20} color="#0f4c5c" />
+                  <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0f172a' }}>
+                    Platform Payment &amp; Testing Switchboard
+                  </h2>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.86rem', color: '#64748b' }}>
+                  Control live Razorpay checkout, Pay After Visit (Cash/UPI), Testing Bypass Mode, and pricing display across all CallMedex booking flows without deploying code.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  fontSize: '0.76rem',
+                  fontWeight: 800,
+                  background: paymentControls.razorpay_configured ? '#dcfce7' : '#fef3c7',
+                  color: paymentControls.razorpay_configured ? '#166534' : '#92400e',
+                }}>
+                  {paymentControls.razorpay_configured ? 'Razorpay Keys Configured' : 'Razorpay Keys Missing on Server'}
+                </span>
+                <span style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  fontSize: '0.76rem',
+                  fontWeight: 800,
+                  background: !paymentControls.payments_enabled || paymentControls.testing_bypass_enabled ? '#e0f2fe' : '#dcfce7',
+                  color: !paymentControls.payments_enabled || paymentControls.testing_bypass_enabled ? '#0369a1' : '#166534',
+                }}>
+                  {!paymentControls.payments_enabled
+                    ? 'MODE: PAYMENTS WAIVED'
+                    : paymentControls.testing_bypass_enabled
+                    ? 'MODE: TESTING BYPASS ACTIVE'
+                    : 'MODE: LIVE PAYMENTS ENFORCED'}
+                </span>
+              </div>
+            </div>
+
+            {/* Primary Switches Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+              {[
+                {
+                  key: 'payments_enabled' as const,
+                  title: 'Master Payment Collection',
+                  desc: 'When OFF, all bookings confirm & dispatch immediately without charging users (Testing / Pilot free mode).',
+                  onLabel: 'Enabled',
+                  offLabel: 'Waived',
+                },
+                {
+                  key: 'testing_bypass_enabled' as const,
+                  title: 'Testing Mode (Gateway Bypass)',
+                  desc: 'Shows all payment options AND adds 1-click "Complete Test Booking (No Real Charge)". Turn OFF before real-money launch.',
+                  onLabel: 'Testing Bypass ON',
+                  offLabel: 'Strict Gateway Only',
+                },
+                {
+                  key: 'online_razorpay_enabled' as const,
+                  title: 'Online Checkout (Razorpay UPI / Cards)',
+                  desc: 'Displays and allows Razorpay online checkout across Home Nursing and supported booking screens.',
+                  onLabel: 'Visible & Active',
+                  offLabel: 'Disabled',
+                },
+                {
+                  key: 'cash_on_visit_enabled' as const,
+                  title: 'Pay After Visit (Cash / Doorstep UPI)',
+                  desc: 'Allows patients to pay directly at the doorstep after home nursing, lab collection, or therapy.',
+                  onLabel: 'Allowed',
+                  offLabel: 'Disabled',
+                },
+                {
+                  key: 'show_payment_options' as const,
+                  title: 'Display Payment Selector UI',
+                  desc: 'Controls whether payment selection cards render during patient checkout (keep ON during testing to inspect UI).',
+                  onLabel: 'Shown',
+                  offLabel: 'Hidden',
+                },
+                {
+                  key: 'show_price_breakdown' as const,
+                  title: 'Display ₹ Tariff & Series Breakdown',
+                  desc: 'Shows unit prices, multi-day totals, and Care Plan Summary amounts across booking pages.',
+                  onLabel: 'Shown',
+                  offLabel: 'Hidden',
+                },
+              ].map((item) => {
+                const isOn = Boolean(paymentControls[item.key]);
+                return (
+                  <div
+                    key={item.key}
+                    className="cm-card"
+                    style={{
+                      padding: 18,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      border: isOn ? '1.5px solid #cbd5e1' : '1.5px dashed #cbd5e1',
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: '0.96rem', color: '#0f172a' }}>{item.title}</strong>
+                        <span style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          padding: '3px 10px',
+                          borderRadius: 999,
+                          background: isOn ? '#dcfce7' : '#f1f5f9',
+                          color: isOn ? '#166534' : '#475569',
+                        }}>
+                          {isOn ? item.onLabel : item.offLabel}
+                        </span>
+                      </div>
+                      <p style={{ margin: '6px 0 0', fontSize: '0.8rem', color: '#64748b', lineHeight: 1.45 }}>
+                        {item.desc}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={paymentSaving}
+                      onClick={() => updatePaymentControl({ [item.key]: !isOn }, `${item.title} ${!isOn ? 'enabled' : 'disabled'}`)}
+                      style={{
+                        alignSelf: 'flex-start',
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: isOn ? '#0f172a' : '#0284c7',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '0.8rem',
+                        cursor: paymentSaving ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      {isOn ? 'Disable Control' : 'Enable Control'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Per-Service Upfront Enforcement & Platform Commission */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+              <div className="cm-card" style={{ padding: 20 }}>
+                <h3 style={{ margin: '0 0 6px', fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  Upfront Online Payment Requirement by Service
+                </h3>
+                <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: '#64748b' }}>
+                  Enforced whenever Testing Bypass Mode is turned OFF for live production.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {(
+                    [
+                      { k: 'nurse_visit', label: 'Home Nursing & Multi-Day Care' },
+                      { k: 'lab_test', label: 'Lab Diagnostics & Home Collection' },
+                      { k: 'consultation', label: 'Doctor & Dental Consultations' },
+                      { k: 'therapy', label: 'Physiotherapy & Dietetics' },
+                      { k: 'pharmacy', label: 'Pharmacy Orders' },
+                    ] as const
+                  ).map(({ k, label }) => {
+                    const req = Boolean(paymentControls.require_upfront_payment?.[k]);
+                    return (
+                      <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                        <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#0f172a' }}>{label}</span>
+                        <button
+                          type="button"
+                          disabled={paymentSaving}
+                          onClick={() => updatePaymentControl({ require_upfront_payment: { [k]: !req } }, `${label} upfront payment`)}
+                          style={{
+                            padding: '5px 12px',
+                            borderRadius: 999,
+                            border: 'none',
+                            background: req ? '#0284c7' : '#e2e8f0',
+                            color: req ? '#ffffff' : '#334155',
+                            fontWeight: 700,
+                            fontSize: '0.75rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {req ? 'Upfront Required' : 'Flexible / Cash OK'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="cm-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
+                <div>
+                  <h3 style={{ margin: '0 0 6px', fontSize: '1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Wallet size={18} color="#059669" /> Platform Fee &amp; Partner Commission Split
+                  </h3>
+                  <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: '#64748b' }}>
+                    Persists to platform settings (standard MOU split: 20% platform / 80% partner).
+                  </p>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={commissionDraft}
+                      onChange={(e) => setCommissionDraft(e.target.value)}
+                      style={{ width: 95, padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontWeight: 700, fontSize: '0.95rem' }}
+                    />
+                    <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#334155' }}>
+                      % Platform Fee ({Math.max(0, 100 - (parseFloat(commissionDraft) || 0))}% to Provider)
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={paymentSaving}
+                  onClick={() => updatePaymentControl({ platform_fee_percent: parseFloat(commissionDraft) || 20 }, 'Platform Commission %')}
+                  style={{
+                    alignSelf: 'flex-start',
+                    padding: '10px 18px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: '#0f4c5c',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Save Commission Split
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
