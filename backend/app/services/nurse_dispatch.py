@@ -17,7 +17,6 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.config import settings
 from app.database import supabase
 from app.services.dispatch_engine import (
     DEFAULT_SEARCH_RADIUS_KM,

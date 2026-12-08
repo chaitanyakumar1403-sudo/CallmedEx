@@ -26,7 +26,6 @@ import {
   FileText,
   AlertTriangle,
   Award,
-  Sparkles,
   Pencil,
   Trash2,
   Settings,
@@ -804,7 +803,9 @@ export default function NurseDashboard() {
           <div>
             <div className="cm-kpi-card__label">On-Duty Radar</div>
             <div className="cm-kpi-card__value">{onDuty ? "Active" : "Paused"}</div>
-            <div className="cm-kpi-card__subtitle">5 km doorstep radius</div>
+            <div className="cm-kpi-card__subtitle">
+              {profile?.service_radius_km || (profile?.nurse_type === "part_time" ? 15 : 20)} km doorstep radius
+            </div>
           </div>
           <div className="cm-kpi-card__icon cm-nurse-kpi-icon-urgent">
             <MapPin size={22} />
@@ -1424,9 +1425,9 @@ export default function NurseDashboard() {
                       onChange={(e) => handleRosterChange(d, e.target.value)}
                       className="cm-nurse-roster-day__select"
                     >
-                      <option value="available">Available (Full Day)</option>
-                      <option value="half_day:morning">Half-Day (Morning)</option>
-                      <option value="half_day:evening">Half-Day (Evening)</option>
+                      <option value="available">Full Day</option>
+                      <option value="half_day:morning">Morning Half</option>
+                      <option value="half_day:evening">Evening Half</option>
                       <option value="leave">Leave / Off</option>
                     </select>
                   </div>

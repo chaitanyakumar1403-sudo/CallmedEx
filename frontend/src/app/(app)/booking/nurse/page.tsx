@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import LocationPicker from "../../../../components/LocationPicker";
 import { PhlebotomistRadar } from "../../dashboard/components/PhlebotomistRadar";
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
@@ -15,11 +14,8 @@ import {
   Clock,
   CreditCard,
   HeartPulse,
-  MapPin,
   Repeat,
   ShieldCheck,
-  Sparkles,
-  UserCheck,
   Users,
   Wallet,
   Zap,
@@ -201,7 +197,7 @@ function loadRazorpayScript(): Promise<boolean> {
       resolve(false);
       return;
     }
-    if ((window as any).Razorpay) {
+    if ((window as unknown as { Razorpay?: unknown }).Razorpay) {
       resolve(true);
       return;
     }
@@ -241,7 +237,6 @@ export default function NurseBookingPage() {
 
   // Step 3: Schedule, Auto-Urgency & Multi-Day Series
   const todayStr = useMemo(() => getISTDateString(0), []);
-  const tomorrowStr = useMemo(() => getISTDateString(1), []);
   const [targetDate, setTargetDate] = useState<string>(todayStr);
   const [bookingMode, setBookingMode] = useState<"now_urgent" | "slot">("now_urgent");
   const [selectedSlot, setSelectedSlot] = useState<string>("");
@@ -255,11 +250,10 @@ export default function NurseBookingPage() {
   const [error, setError] = useState("");
 
   // Step 5: Live Radar & Tracking Result
-  const [bookingResult, setBookingResult] = useState<any>(null);
-  const [trackingData, setTrackingData] = useState<any>(null);
+  const [bookingResult, setBookingResult] = useState<Record<string, any> | null>(null);
+  const [trackingData, setTrackingData] = useState<Record<string, any> | null>(null);
   const [patientOtp, setPatientOtp] = useState<string | null>(null);
 
-  // Load services catalog + family members on mount
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     fetch(`${API_BASE}/api/nurse/services`)
@@ -307,7 +301,6 @@ export default function NurseBookingPage() {
         if (res.ok) {
           const data: CoverageResponse = await res.json();
           setCoverage(data);
-          // Auto-select appropriate mode/slot
           if (dateStr === todayStr && data.immediate_free_count > 0) {
             setBookingMode("now_urgent");
           } else {
@@ -324,7 +317,7 @@ export default function NurseBookingPage() {
           }
         }
       } catch {
-        // Ignore transient network errors
+        // Ignore transient errors while user picks location
       } finally {
         setCoverageLoading(false);
       }
@@ -332,14 +325,12 @@ export default function NurseBookingPage() {
     [todayStr]
   );
 
-  // Re-fetch coverage whenever location, targetDate, or selectedService changes
   useEffect(() => {
     if (location) {
       fetchCoverage(location.lat, location.lng, targetDate, location.city, selectedService?.id);
     }
   }, [location, targetDate, selectedService?.id, fetchCoverage]);
 
-  // Poll live radar / tracking once bookingResult is populated in Step 5
   useEffect(() => {
     if (step !== 5 || !bookingResult?.dispatch_id) return;
     let cancelled = false;
@@ -357,15 +348,14 @@ export default function NurseBookingPage() {
           }),
         ]);
         if (!cancelled && trackRes.ok) {
-          const tData = await trackRes.json();
-          setTrackingData(tData);
+          setTrackingData(await trackRes.json());
         }
         if (!cancelled && otpRes.ok) {
           const oData = await otpRes.json();
           if (oData?.otp_code) setPatientOtp(oData.otp_code);
         }
       } catch {
-        // Ignore poll failure
+        // Ignore polling errors
       }
     };
 
@@ -389,7 +379,7 @@ export default function NurseBookingPage() {
   }, [services, activeCategory]);
 
   const totalDays = seriesFrequency === "single" ? 1 : Math.max(2, Math.min(30, seriesDays));
-  const unitPrice = selectedService?.price || 449;
+  const unitPrice = selectedService?.price || 350;
   const totalAmount = unitPrice * totalDays;
 
   const activeSlotObj = useMemo(
@@ -456,7 +446,6 @@ export default function NurseBookingPage() {
       }
 
       if (data.requires_payment && paymentMethod === "razorpay") {
-        // Step 4b: Open Razorpay Order & Checkout
         const orderRes = await fetch(`${API_BASE}/api/payments/create-order`, {
           method: "POST",
           headers: {
@@ -481,23 +470,22 @@ export default function NurseBookingPage() {
 
         const order = orderJson.order;
         const scriptOk = await loadRazorpayScript();
-        if (!scriptOk || !(window as any).Razorpay) {
-          setError(
-            "Unable to load Razorpay Checkout in your browser. You can select 'Pay After Visit' instead."
-          );
+        const RazorpayCtor = (window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void } }).Razorpay;
+        if (!scriptOk || !RazorpayCtor) {
+          setError("Unable to load Razorpay Checkout. You can select 'Pay After Visit' instead.");
           setSubmitting(false);
           return;
         }
 
         await new Promise<void>((resolve, reject) => {
-          const rzp = new (window as any).Razorpay({
+          const rzp = new RazorpayCtor({
             key: order.key_id,
             amount: order.amount_paise,
             currency: order.currency || "INR",
             name: "CallMedex Healthcare",
             description: `${selectedService.service_name} (${totalDays} visit${totalDays > 1 ? "s" : ""})`,
             order_id: order.razorpay_order_id,
-            handler: async (response: any) => {
+            handler: async (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
               try {
                 const verifyRes = await fetch(`${API_BASE}/api/payments/verify`, {
                   method: "POST",
@@ -513,12 +501,10 @@ export default function NurseBookingPage() {
                 });
                 const verifyData = await verifyRes.json();
                 if (verifyRes.ok && verifyData?.data?.verified) {
-                  // Re-fetch dispatches for the newly activated booking
                   try {
-                    const fbRes = await fetch(
-                      `${API_BASE}/api/dispatch/for-booking/${data.booking_id}`,
-                      { headers: { Authorization: `Bearer ${token}` } }
-                    );
+                    const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
+                      headers: { Authorization: `Bearer ${token}` },
+                    });
                     if (fbRes.ok) {
                       const fbData = await fbRes.json();
                       if (fbData?.dispatch_id) {
@@ -527,7 +513,7 @@ export default function NurseBookingPage() {
                       }
                     }
                   } catch {
-                    // Fallback cleanly to Patient Dashboard
+                    // Fallback to Patient Dashboard
                   }
                   if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
                   if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
@@ -537,7 +523,7 @@ export default function NurseBookingPage() {
                 } else {
                   reject(new Error(verifyData?.detail || "Payment verification failed."));
                 }
-              } catch (err: any) {
+              } catch (err) {
                 reject(err);
               }
             },
@@ -554,73 +540,44 @@ export default function NurseBookingPage() {
         setBookingResult(data);
         setStep(5);
       }
-    } catch (err: any) {
-      setError(err?.message || "Failed to submit nursing booking.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to submit nursing booking.";
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const dateTabs = useMemo(
-    () => [0, 1, 2, 3, 4].map((offset) => getISTDateString(offset)),
-    []
+  const dateTabs = useMemo(() => [0, 1, 2, 3, 4].map((offset) => getISTDateString(offset)), []);
+  const selectedMember = useMemo(
+    () => familyMembers.find((m) => m.id === selectedMemberId) || null,
+    [familyMembers, selectedMemberId]
   );
 
   return (
-    <div style={{ minHeight: "100vh", background: "#f8fafc", paddingBottom: "4rem" }}>
-      <div style={{ maxWidth: 960, margin: "0 auto", padding: "1.5rem 1rem" }}>
-        {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "1rem",
-            marginBottom: "1.5rem",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+    <div className="cm-nb-page">
+      <div className="cm-nb-shell">
+        {/* Hero Bar */}
+        <div className="cm-nb-hero">
+          <div className="cm-nb-hero__left">
             <button
               type="button"
               onClick={() => (step > 1 && step < 5 ? setStep(step - 1) : router.push("/booking"))}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "0.5rem 0.85rem",
-                borderRadius: 10,
-                border: "1px solid #cbd5e1",
-                background: "#fff",
-                color: "#334155",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
+              className="cm-nb-back"
             >
-              <ArrowLeft size={16} /> Back
+              <ArrowLeft size={15} /> Back
             </button>
             <div>
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: "1.5rem",
-                  fontWeight: 800,
-                  color: "#0f172a",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <HeartPulse size={24} color="#059669" /> Home Nursing Care
+              <h1 className="cm-nb-hero__title">
+                <HeartPulse size={24} /> Home Nursing Care
               </h1>
-              <p style={{ margin: "2px 0 0", fontSize: "0.875rem", color: "#64748b" }}>
-                Urgent 1-hour doorstep nurse radar & scheduled / multi-day home care
+              <p className="cm-nb-hero__sub">
+                Urgent 1-hour doorstep Nurse Radar &amp; verified Full-Time / Part-Time scheduled visits
               </p>
             </div>
           </div>
 
-          {/* Stepper indicator */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="cm-nb-stepper">
             {[
               { n: 1, label: "Service" },
               { n: 2, label: "Location" },
@@ -628,1040 +585,658 @@ export default function NurseBookingPage() {
               { n: 4, label: "Payment" },
               { n: 5, label: "Radar" },
             ].map((s) => (
-              <div
+              <span
                 key={s.n}
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: 999,
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  background:
-                    step === s.n ? "#0f4c5c" : step > s.n ? "#dcfce7" : "#e2e8f0",
-                  color: step === s.n ? "#fff" : step > s.n ? "#166534" : "#64748b",
-                }}
+                className={
+                  step === s.n
+                    ? "cm-nb-step-pill cm-nb-step-pill--active"
+                    : step > s.n
+                    ? "cm-nb-step-pill cm-nb-step-pill--done"
+                    : "cm-nb-step-pill"
+                }
               >
                 {s.n}. {s.label}
-              </div>
+              </span>
             ))}
           </div>
         </div>
 
         {error && (
-          <div
-            style={{
-              background: "#fef2f2",
-              border: "1px solid #fca5a5",
-              color: "#991b1b",
-              padding: "0.85rem 1rem",
-              borderRadius: 12,
-              marginBottom: "1.25rem",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              fontSize: "0.875rem",
-              fontWeight: 600,
-            }}
-          >
+          <div className="cm-nb-alert" role="alert">
             <AlertTriangle size={18} />
             <span>{error}</span>
           </div>
         )}
 
-        {/* STEP 1: SELECT NURSING SERVICE */}
-        {step === 1 && (
-          <div
-            style={{
-              background: "#fff",
-              borderRadius: 16,
-              border: "1px solid #e2e8f0",
-              padding: "1.5rem",
-              boxShadow: "0 2px 12px rgba(15, 23, 42, 0.04)",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 12,
-                marginBottom: "1rem",
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#0f172a" }}>
-                  1. Choose Nursing Procedure or Care Plan
-                </h2>
-                <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "#64748b" }}>
-                  CallMedex transparent benchmark tariffs · Verified RN / ANM / GNM nurses
-                </p>
-              </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setActiveCategory(cat)}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: 999,
-                      border: activeCategory === cat ? "1px solid #0f4c5c" : "1px solid #e2e8f0",
-                      background: activeCategory === cat ? "#0f4c5c" : "#f8fafc",
-                      color: activeCategory === cat ? "#fff" : "#475569",
-                      fontSize: "0.78rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-                gap: "0.85rem",
-              }}
-            >
-              {filteredServices.map((svc) => {
-                const isSelected = selectedService?.id === svc.id;
-                return (
-                  <button
-                    key={svc.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedService(svc);
-                      setStep(2);
-                    }}
-                    style={{
-                      textAlign: "left",
-                      padding: "1rem",
-                      borderRadius: 12,
-                      border: isSelected ? "2px solid #059669" : "1px solid #e2e8f0",
-                      background: isSelected ? "#f0fdf4" : "#fff",
-                      cursor: "pointer",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
-                    <div>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "flex-start",
-                          gap: 8,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: "0.7rem",
-                            fontWeight: 700,
-                            textTransform: "uppercase",
-                            color: "#0f4c5c",
-                            background: "#e0f2fe",
-                            padding: "2px 8px",
-                            borderRadius: 999,
-                          }}
-                        >
-                          {svc.category}
-                        </span>
-                        <span style={{ fontWeight: 800, fontSize: "1rem", color: "#059669" }}>
-                          ₹{svc.price}
-                        </span>
-                      </div>
-                      <h3 style={{ margin: "8px 0 4px", fontSize: "0.95rem", fontWeight: 700, color: "#0f172a" }}>
-                        {svc.service_name}
-                      </h3>
-                      <p style={{ margin: 0, fontSize: "0.78rem", color: "#64748b", lineHeight: 1.4 }}>
-                        {svc.description}
-                      </p>
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        paddingTop: 8,
-                        borderTop: "1px solid #f1f5f9",
-                        fontSize: "0.72rem",
-                        color: "#475569",
-                        fontWeight: 600,
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <Clock size={12} /> {svc.duration}
-                      </span>
-                      {svc.supports_daily_repeat && (
-                        <span style={{ color: "#0284c7", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <Repeat size={12} /> Daily Series Available
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* STEP 2: PATIENT & LOCATION + LIVE COVERAGE CHECK */}
-        {step === 2 && selectedService && (
-          <div
-            style={{
-              background: "#fff",
-              borderRadius: 16,
-              border: "1px solid #e2e8f0",
-              padding: "1.5rem",
-              display: "flex",
-              flexDirection: "column",
-              gap: "1.25rem",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#0f172a" }}>
-                  2. Patient & Home Visit Location
-                </h2>
-                <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "#64748b" }}>
-                  Selected: <strong>{selectedService.service_name}</strong> (₹{selectedService.price}/visit)
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "#0284c7",
-                  fontWeight: 600,
-                  fontSize: "0.82rem",
-                  cursor: "pointer",
-                }}
-              >
-                Change Service
-              </button>
-            </div>
-
-            {familyMembers.length > 0 && (
-              <div>
-                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#334155", marginBottom: 6 }}>
-                  <Users size={14} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
-                  Who is this nursing visit for?
-                </label>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {familyMembers.map((fm) => (
-                    <button
-                      key={fm.id}
-                      type="button"
-                      onClick={() => setSelectedMemberId(fm.id)}
-                      style={{
-                        padding: "0.5rem 0.9rem",
-                        borderRadius: 10,
-                        border: selectedMemberId === fm.id ? "2px solid #0f4c5c" : "1px solid #cbd5e1",
-                        background: selectedMemberId === fm.id ? "#f0f9ff" : "#fff",
-                        color: "#0f172a",
-                        fontSize: "0.82rem",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {fm.full_name} {fm.is_self ? "(Self)" : fm.relationship ? `(${fm.relationship})` : ""}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <LocationPicker
-                label="Pin Home Visit Address"
-                required
-                initialAddress={address}
-                onLocationSelect={(loc) => {
-                  setLocation(loc);
-                  setAddress(loc.address);
-                }}
-              />
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
-              <input
-                type="text"
-                placeholder="House / Flat / Door No."
-                value={addressDetails.house}
-                onChange={(e) => setAddressDetails({ ...addressDetails, house: e.target.value })}
-                style={{ padding: "0.65rem 0.85rem", borderRadius: 10, border: "1px solid #cbd5e1", fontSize: "0.875rem" }}
-              />
-              <input
-                type="text"
-                placeholder="Floor / Wing"
-                value={addressDetails.floor}
-                onChange={(e) => setAddressDetails({ ...addressDetails, floor: e.target.value })}
-                style={{ padding: "0.65rem 0.85rem", borderRadius: 10, border: "1px solid #cbd5e1", fontSize: "0.875rem" }}
-              />
-              <input
-                type="text"
-                placeholder="Nearby Landmark"
-                value={addressDetails.landmark}
-                onChange={(e) => setAddressDetails({ ...addressDetails, landmark: e.target.value })}
-                style={{ padding: "0.65rem 0.85rem", borderRadius: 10, border: "1px solid #cbd5e1", fontSize: "0.875rem" }}
-              />
-            </div>
-
-            {/* Live Coverage & Nearby Nurse Radar Preview */}
-            {location && (
-              <div
-                style={{
-                  borderRadius: 12,
-                  padding: "1rem",
-                  border:
-                    coverage?.coverage_status === "no_coverage"
-                      ? "1.5px solid #f87171"
-                      : "1.5px solid #34d399",
-                  background:
-                    coverage?.coverage_status === "no_coverage" ? "#fef2f2" : "#f0fdf4",
-                }}
-              >
-                {coverageLoading ? (
-                  <p style={{ margin: 0, fontSize: "0.85rem", color: "#334155", fontWeight: 600 }}>
-                    Checking verified nurses registered around {location.city || "your locality"}…
-                  </p>
-                ) : coverage ? (
-                  <>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        {coverage.coverage_status === "no_coverage" ? (
-                          <AlertTriangle size={18} color="#dc2626" />
-                        ) : (
-                          <ShieldCheck size={18} color="#059669" />
-                        )}
-                        <strong
-                          style={{
-                            fontSize: "0.92rem",
-                            color: coverage.coverage_status === "no_coverage" ? "#991b1b" : "#14532d",
-                          }}
-                        >
-                          {coverage.message}
-                        </strong>
-                      </div>
-                      {coverage.registered_nearby_count > 0 && (
-                        <span
-                          style={{
-                            fontSize: "0.75rem",
-                            fontWeight: 700,
-                            background: "#dcfce7",
-                            color: "#166534",
-                            padding: "3px 10px",
-                            borderRadius: 999,
-                          }}
-                        >
-                          {coverage.full_time_count} Full-Time · {coverage.part_time_count} Part-Time
-                        </span>
-                      )}
-                    </div>
-
-                    {coverage.nearby_nurses.length > 0 && (
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
-                          gap: 8,
-                          marginTop: 10,
-                        }}
-                      >
-                        {coverage.nearby_nurses.map((n, idx) => (
-                          <div
-                            key={`${n.first_name}-${idx}`}
-                            style={{
-                              background: "#fff",
-                              borderRadius: 8,
-                              padding: "0.55rem 0.75rem",
-                              border: "1px solid #bbf7d0",
-                              fontSize: "0.78rem",
-                            }}
-                          >
-                            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: "#0f172a" }}>
-                              <span>{n.first_name}</span>
-                              <span>{n.distance_km !== null ? `${n.distance_km} km` : "Nearby"}</span>
-                            </div>
-                            <div style={{ color: "#64748b", marginTop: 2, display: "flex", justifyContent: "space-between" }}>
-                              <span>{n.nurse_type === "part_time" ? "Part-Time" : "Full-Time"}</span>
-                              <span style={{ color: n.is_free_now ? "#059669" : "#b45309", fontWeight: 600 }}>
-                                {n.is_free_now ? "Free Now" : n.is_online ? "In Visit" : "Scheduled"}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                ) : null}
-              </div>
-            )}
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-              <button
-                type="button"
-                disabled={!location || !address || coverage?.coverage_status === "no_coverage"}
-                onClick={() => setStep(3)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "0.75rem 1.4rem",
-                  borderRadius: 10,
-                  border: "none",
-                  background:
-                    !location || !address || coverage?.coverage_status === "no_coverage"
-                      ? "#cbd5e1"
-                      : "#0f4c5c",
-                  color: "#fff",
-                  fontWeight: 700,
-                  cursor:
-                    !location || !address || coverage?.coverage_status === "no_coverage"
-                      ? "not-allowed"
-                      : "pointer",
-                }}
-              >
-                Choose Slot & Urgency <ArrowRight size={16} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 3: SCHEDULE, AUTO-URGENCY & MULTI-DAY DAILY SERIES */}
-        {step === 3 && selectedService && (
-          <div
-            style={{
-              background: "#fff",
-              borderRadius: 16,
-              border: "1px solid #e2e8f0",
-              padding: "1.5rem",
-              display: "flex",
-              flexDirection: "column",
-              gap: "1.25rem",
-            }}
-          >
-            <div>
-              <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#0f172a" }}>
-                3. Select Visit Time, Urgency & Repeat Schedule
-              </h2>
-              <p style={{ margin: "2px 0 0", fontSize: "0.82rem", color: "#64748b" }}>
-                CallMedex automatically switches between <strong>Urgent Radar (&lt;1 hr)</strong> and{" "}
-                <strong>Full-Time / Part-Time Smart Assignment</strong>.
-              </p>
-            </div>
-
-            {/* Date selector */}
-            <div>
-              <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#334155", marginBottom: 8 }}>
-                <Calendar size={14} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
-                Start Date
-              </label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                {dateTabs.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => {
-                      setTargetDate(d);
-                      if (d !== todayStr) setBookingMode("slot");
-                    }}
-                    style={{
-                      padding: "0.55rem 0.9rem",
-                      borderRadius: 10,
-                      border: targetDate === d ? "2px solid #0f4c5c" : "1px solid #cbd5e1",
-                      background: targetDate === d ? "#0f4c5c" : "#fff",
-                      color: targetDate === d ? "#fff" : "#334155",
-                      fontSize: "0.82rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {formatShortDateLabel(d)}
-                  </button>
-                ))}
-                <input
-                  type="date"
-                  min={todayStr}
-                  value={targetDate}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      setTargetDate(e.target.value);
-                      if (e.target.value !== todayStr) setBookingMode("slot");
-                    }
-                  }}
-                  style={{
-                    padding: "0.5rem 0.75rem",
-                    borderRadius: 10,
-                    border: "1px solid #cbd5e1",
-                    fontSize: "0.82rem",
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Urgent Radar within 1 hour (Only when Today) */}
-            {targetDate === todayStr && (
-              <div
-                onClick={() => setBookingMode("now_urgent")}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === "Enter" && setBookingMode("now_urgent")}
-                style={{
-                  padding: "1rem",
-                  borderRadius: 12,
-                  border: bookingMode === "now_urgent" ? "2px solid #dc2626" : "1px solid #cbd5e1",
-                  background: bookingMode === "now_urgent" ? "#fef2f2" : "#fff",
-                  cursor: "pointer",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <Zap size={20} color="#dc2626" />
+        <div className="cm-nb-layout">
+          <div>
+            {/* STEP 1: SELECT NURSING SERVICE */}
+            {step === 1 && (
+              <section className="cm-nb-card">
+                <div className="cm-nb-card__head">
                   <div>
-                    <div style={{ fontWeight: 800, fontSize: "0.95rem", color: "#991b1b" }}>
-                      Within 1 Hour — Instant Nurse Radar Dispatch
-                    </div>
-                    <div style={{ fontSize: "0.78rem", color: "#7f1d1d" }}>
-                      Pings ALL free verified nurses in your locality simultaneously · First to accept arrives immediately
-                    </div>
+                    <h2 className="cm-nb-card__title">1. Choose Nursing Procedure or Care Plan</h2>
+                    <p className="cm-nb-card__sub">
+                      Transparent CallMedex benchmark tariffs · Council-verified RN / ANM / GNM nurses
+                    </p>
+                  </div>
+                  <div className="cm-nb-chips">
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setActiveCategory(cat)}
+                        className={activeCategory === cat ? "cm-nb-chip cm-nb-chip--active" : "cm-nb-chip"}
+                      >
+                        {cat}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <span
-                  style={{
-                    fontSize: "0.72rem",
-                    fontWeight: 800,
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    background: "#fee2e2",
-                    color: "#991b1b",
-                  }}
-                >
-                  {coverage?.immediate_free_count || 0} FREE NEARBY
-                </span>
-              </div>
-            )}
 
-            {/* Scheduled Hourly Slots Grid */}
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <label style={{ fontSize: "0.82rem", fontWeight: 700, color: "#334155" }}>
-                  <Clock size={14} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
-                  {targetDate === todayStr
-                    ? "Or Pick a Specific Time Slot Today"
-                    : `Available Time Slots for ${formatShortDateLabel(targetDate)}`}
-                </label>
-                {coverageLoading && (
-                  <span style={{ fontSize: "0.75rem", color: "#64748b" }}>Refreshing slots…</span>
-                )}
-              </div>
-
-              {!coverage || coverage.slots.length === 0 ? (
-                <div style={{ padding: "1rem", borderRadius: 10, background: "#f8fafc", color: "#64748b", fontSize: "0.85rem" }}>
-                  No remaining slots available for this date. Try Tomorrow or another date.
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(145px, 1fr))",
-                    gap: 8,
-                  }}
-                >
-                  {coverage.slots.map((slot) => {
-                    const active = bookingMode === "slot" && selectedSlot === slot.time;
-                    const disabled = !slot.is_available;
+                <div className="cm-nb-service-grid">
+                  {filteredServices.map((svc) => {
+                    const isSelected = selectedService?.id === svc.id;
                     return (
                       <button
-                        key={slot.time}
+                        key={svc.id}
                         type="button"
-                        disabled={disabled}
                         onClick={() => {
-                          setBookingMode("slot");
-                          setSelectedSlot(slot.time);
+                          setSelectedService(svc);
+                          setStep(2);
                         }}
-                        style={{
-                          padding: "0.65rem 0.6rem",
-                          borderRadius: 10,
-                          border: active
-                            ? "2px solid #059669"
-                            : disabled
-                            ? "1px solid #e2e8f0"
-                            : "1px solid #cbd5e1",
-                          background: active ? "#ecfdf5" : disabled ? "#f8fafc" : "#fff",
-                          color: disabled ? "#94a3b8" : "#0f172a",
-                          cursor: disabled ? "not-allowed" : "pointer",
-                          textAlign: "left",
-                        }}
+                        className={
+                          isSelected
+                            ? "cm-nb-service-card cm-nb-service-card--selected"
+                            : "cm-nb-service-card"
+                        }
                       >
-                        <div style={{ fontWeight: 800, fontSize: "0.88rem" }}>{slot.display}</div>
-                        <div style={{ fontSize: "0.68rem", marginTop: 3, fontWeight: 600 }}>
-                          {disabled ? (
-                            "Fully Booked"
-                          ) : slot.dispatch_mode === "urgent_radar" ? (
-                            <span style={{ color: "#dc2626" }}>⚡ Urgent Radar ({slot.available_nurses})</span>
-                          ) : (
-                            <span style={{ color: "#059669" }}>✓ {slot.available_nurses} free</span>
+                        <div>
+                          <div className="cm-nb-service-card__top">
+                            <span className="cm-nb-service-card__cat">{svc.category}</span>
+                            <span className="cm-nb-service-card__price">₹{svc.price}</span>
+                          </div>
+                          <h3 className="cm-nb-service-card__name">{svc.service_name}</h3>
+                          <p className="cm-nb-service-card__desc">{svc.description}</p>
+                        </div>
+
+                        <div className="cm-nb-service-card__foot">
+                          <span>
+                            <Clock size={12} /> {svc.duration}
+                          </span>
+                          {svc.supports_daily_repeat && (
+                            <span className="cm-nb-service-card__repeat">
+                              <Repeat size={12} /> Daily Series Eligible
+                            </span>
                           )}
                         </div>
                       </button>
                     );
                   })}
                 </div>
-              )}
-            </div>
+              </section>
+            )}
 
-            {/* Recurring / Daily Visit Feasibility */}
-            {selectedService.supports_daily_repeat && (
-              <div
-                style={{
-                  borderRadius: 12,
-                  border: "1px solid #cbd5e1",
-                  padding: "1rem",
-                  background: "#f8fafc",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.88rem", color: "#0f172a" }}>
-                    <Repeat size={16} color="#0284c7" /> Repeat Schedule (e.g., Daily Dressing / Injections)
+            {/* STEP 2: PATIENT & LOCATION + LIVE COVERAGE CHECK */}
+            {step === 2 && selectedService && (
+              <section className="cm-nb-card">
+                <div className="cm-nb-card__head">
+                  <div>
+                    <h2 className="cm-nb-card__title">2. Patient &amp; Home Visit Location</h2>
+                    <p className="cm-nb-card__sub">
+                      Selected: <strong>{selectedService.service_name}</strong> (₹{selectedService.price}/visit)
+                    </p>
                   </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {[
-                      { id: "single", label: "Single Visit" },
-                      { id: "daily", label: "Daily Series" },
-                      { id: "alternate_days", label: "Alternate Days" },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setSeriesFrequency(opt.id as any)}
-                        style={{
-                          padding: "5px 10px",
-                          borderRadius: 8,
-                          border: seriesFrequency === opt.id ? "1.5px solid #0284c7" : "1px solid #cbd5e1",
-                          background: seriesFrequency === opt.id ? "#e0f2fe" : "#fff",
-                          color: "#0f172a",
-                          fontSize: "0.76rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="cm-btn cm-btn--ghost cm-btn--sm"
+                  >
+                    Change Service
+                  </button>
                 </div>
 
-                {seriesFrequency !== "single" && (
-                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 8 }}>
-                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#334155" }}>
-                      Number of Visits:
-                    </span>
-                    {[3, 5, 7, 14].map((d) => (
+                {familyMembers.length > 0 && (
+                  <div>
+                    <label className="cm-profile__form-label">
+                      <Users size={14} /> Who is this nursing visit for?
+                    </label>
+                    <div className="cm-nb-chips">
+                      {familyMembers.map((fm) => (
+                        <button
+                          key={fm.id}
+                          type="button"
+                          onClick={() => setSelectedMemberId(fm.id)}
+                          className={selectedMemberId === fm.id ? "cm-nb-chip cm-nb-chip--active" : "cm-nb-chip"}
+                        >
+                          {fm.full_name}{" "}
+                          {fm.is_self ? "(Self)" : fm.relationship ? `(${fm.relationship})` : ""}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <LocationPicker
+                  label="Pin Home Visit Address"
+                  required
+                  initialAddress={address}
+                  onLocationSelect={(loc) => {
+                    setLocation(loc);
+                    setAddress(loc.address);
+                  }}
+                />
+
+                <div className="cm-nb-input-grid">
+                  <input
+                    type="text"
+                    placeholder="House / Flat / Door No."
+                    value={addressDetails.house}
+                    onChange={(e) => setAddressDetails({ ...addressDetails, house: e.target.value })}
+                    className="cm-input"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Floor / Wing"
+                    value={addressDetails.floor}
+                    onChange={(e) => setAddressDetails({ ...addressDetails, floor: e.target.value })}
+                    className="cm-input"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Nearby Landmark"
+                    value={addressDetails.landmark}
+                    onChange={(e) => setAddressDetails({ ...addressDetails, landmark: e.target.value })}
+                    className="cm-input"
+                  />
+                </div>
+
+                {location && (
+                  <div
+                    className={
+                      coverage?.coverage_status === "no_coverage"
+                        ? "cm-nb-coverage cm-nb-coverage--empty"
+                        : "cm-nb-coverage"
+                    }
+                  >
+                    {coverageLoading ? (
+                      <p className="cm-nb-card__sub">
+                        Checking verified nurses registered around {location.city || "your locality"}…
+                      </p>
+                    ) : coverage ? (
+                      <>
+                        <div className="cm-nb-coverage__head">
+                          <strong>{coverage.message}</strong>
+                          {coverage.registered_nearby_count > 0 && (
+                            <span className="cm-nurse-series-tag">
+                              {coverage.full_time_count} Full-Time · {coverage.part_time_count} Part-Time
+                            </span>
+                          )}
+                        </div>
+
+                        {coverage.nearby_nurses.length > 0 && (
+                          <div className="cm-nb-coverage__grid">
+                            {coverage.nearby_nurses.map((n, idx) => (
+                              <div key={`${n.first_name}-${idx}`} className="cm-nb-nurse-mini">
+                                <div className="cm-nb-nurse-mini__top">
+                                  <span>{n.first_name}</span>
+                                  <span>{n.distance_km !== null ? `${n.distance_km} km` : "Nearby"}</span>
+                                </div>
+                                <div className="cm-nb-nurse-mini__meta">
+                                  <span>{n.nurse_type === "part_time" ? "Part-Time" : "Full-Time"}</span>
+                                  <span>{n.is_free_now ? "Free Now" : n.is_online ? "In Visit" : "Scheduled"}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
+                )}
+
+                <div className="cm-nb-actions">
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="cm-btn cm-btn--secondary cm-btn--sm"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!location || !address || coverage?.coverage_status === "no_coverage"}
+                    onClick={() => setStep(3)}
+                    className="cm-btn cm-btn--primary"
+                  >
+                    Choose Slot &amp; Urgency <ArrowRight size={16} />
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* STEP 3: SCHEDULE, AUTO-URGENCY & MULTI-DAY DAILY SERIES */}
+            {step === 3 && selectedService && (
+              <section className="cm-nb-card">
+                <div>
+                  <h2 className="cm-nb-card__title">3. Visit Time, Urgency &amp; Repeat Plan</h2>
+                  <p className="cm-nb-card__sub">
+                    Automatically toggles between <strong>Urgent Radar (&lt;1 hr)</strong> and{" "}
+                    <strong>Full-Time / Part-Time Smart Pre-Assignment</strong>.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="cm-profile__form-label">
+                    <Calendar size={14} /> Start Date
+                  </label>
+                  <div className="cm-nb-chips">
+                    {dateTabs.map((d) => (
                       <button
                         key={d}
                         type="button"
-                        onClick={() => setSeriesDays(d)}
-                        style={{
-                          padding: "4px 10px",
-                          borderRadius: 8,
-                          border: seriesDays === d ? "1.5px solid #0f4c5c" : "1px solid #cbd5e1",
-                          background: seriesDays === d ? "#0f4c5c" : "#fff",
-                          color: seriesDays === d ? "#fff" : "#334155",
-                          fontSize: "0.78rem",
-                          fontWeight: 700,
-                          cursor: "pointer",
+                        onClick={() => {
+                          setTargetDate(d);
+                          if (d !== todayStr) setBookingMode("slot");
                         }}
+                        className={targetDate === d ? "cm-nb-chip cm-nb-chip--active" : "cm-nb-chip"}
                       >
-                        {d} Days
+                        {formatShortDateLabel(d)}
                       </button>
                     ))}
                     <input
-                      type="number"
-                      min={2}
-                      max={30}
-                      value={seriesDays}
-                      onChange={(e) => setSeriesDays(Math.max(2, Math.min(30, Number(e.target.value) || 2)))}
-                      style={{ width: 65, padding: "4px 8px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: "0.8rem" }}
+                      type="date"
+                      min={todayStr}
+                      value={targetDate}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setTargetDate(e.target.value);
+                          if (e.target.value !== todayStr) setBookingMode("slot");
+                        }
+                      }}
+                      className="cm-input cm-nb-date-input"
                     />
-                    <span style={{ fontSize: "0.75rem", color: "#0369a1", fontWeight: 600 }}>
-                      Preferentially assigns your same verified nurse for continuity of care.
+                  </div>
+                </div>
+
+                {targetDate === todayStr && (
+                  <div
+                    onClick={() => setBookingMode("now_urgent")}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === "Enter" && setBookingMode("now_urgent")}
+                    className={
+                      bookingMode === "now_urgent"
+                        ? "cm-nb-radar-banner cm-nb-radar-banner--active"
+                        : "cm-nb-radar-banner"
+                    }
+                  >
+                    <div>
+                      <strong>
+                        <Zap size={16} /> Within 1 Hour — Instant Nurse Radar Dispatch
+                      </strong>
+                      <p className="cm-nb-card__sub">
+                        Broadcasts simultaneously to all free local verified nurses · First nurse to accept arrives immediately
+                      </p>
+                    </div>
+                    <span className="cm-nurse-priority-badge cm-nurse-priority-badge--high">
+                      {coverage?.immediate_free_count || 0} FREE NEARBY
                     </span>
                   </div>
                 )}
-              </div>
+
+                <div>
+                  <label className="cm-profile__form-label">
+                    <Clock size={14} />{" "}
+                    {targetDate === todayStr
+                      ? "Or Pick a Specific Time Slot Today"
+                      : `Available Time Slots for ${formatShortDateLabel(targetDate)}`}
+                  </label>
+
+                  {!coverage || coverage.slots.length === 0 ? (
+                    <p className="cm-nb-card__sub">
+                      No remaining slots available for this date. Select Tomorrow or another date.
+                    </p>
+                  ) : (
+                    <div className="cm-nb-slot-grid">
+                      {coverage.slots.map((slot) => {
+                        const active = bookingMode === "slot" && selectedSlot === slot.time;
+                        const disabled = !slot.is_available;
+                        return (
+                          <button
+                            key={slot.time}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => {
+                              setBookingMode("slot");
+                              setSelectedSlot(slot.time);
+                            }}
+                            className={active ? "cm-nb-slot cm-nb-slot--active" : "cm-nb-slot"}
+                          >
+                            <strong>{slot.display}</strong>
+                            <div className="cm-nb-card__sub">
+                              {disabled
+                                ? "Booked"
+                                : slot.dispatch_mode === "urgent_radar"
+                                ? `Urgent Radar (${slot.available_nurses})`
+                                : `${slot.available_nurses} free`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {selectedService.supports_daily_repeat && (
+                  <div className="cm-nb-series-box">
+                    <div className="cm-nb-card__head">
+                      <strong>
+                        <Repeat size={15} /> Multi-Day Repeat Schedule (e.g., Daily Dressing)
+                      </strong>
+                      <div className="cm-nb-chips">
+                        {[
+                          { id: "single", label: "Single Visit" },
+                          { id: "daily", label: "Daily Series" },
+                          { id: "alternate_days", label: "Alternate Days" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSeriesFrequency(opt.id as "single" | "daily" | "alternate_days")}
+                            className={seriesFrequency === opt.id ? "cm-nb-chip cm-nb-chip--active" : "cm-nb-chip"}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {seriesFrequency !== "single" && (
+                      <div className="cm-nb-chips cm-nb-series-days">
+                        {[3, 5, 7, 14].map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => setSeriesDays(d)}
+                            className={seriesDays === d ? "cm-nb-chip cm-nb-chip--active" : "cm-nb-chip"}
+                          >
+                            {d} Days
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={2}
+                          max={30}
+                          value={seriesDays}
+                          onChange={(e) => setSeriesDays(Math.max(2, Math.min(30, Number(e.target.value) || 2)))}
+                          className="cm-input cm-nb-days-input"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label className="cm-profile__form-label">Clinical Notes / Prescription Context (Optional)</label>
+                  <textarea
+                    rows={2}
+                    placeholder="E.g., Post-surgical suture dressing, bring sterile gauze, medication timing..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="cm-input cm-input--area"
+                  />
+                </div>
+
+                <div className="cm-nb-actions">
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="cm-btn cm-btn--secondary cm-btn--sm"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canProceedSchedule}
+                    onClick={() => setStep(4)}
+                    className="cm-btn cm-btn--primary"
+                  >
+                    Review &amp; Pay (₹{totalAmount}) <ArrowRight size={16} />
+                  </button>
+                </div>
+              </section>
             )}
 
-            {/* Clinical Instructions / Notes */}
-            <div>
-              <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#334155", marginBottom: 6 }}>
-                Clinical Notes / Prescription Context (Optional)
-              </label>
-              <textarea
-                rows={2}
-                placeholder="E.g., Post-C-section suture dressing, bring sterile betadine gauze, patient allergic to penicillin..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                style={{ width: "100%", padding: "0.65rem 0.85rem", borderRadius: 10, border: "1px solid #cbd5e1", fontSize: "0.85rem" }}
-              />
-            </div>
+            {/* STEP 4: CONFIRM & PAY */}
+            {step === 4 && selectedService && location && (
+              <section className="cm-nb-card">
+                <h2 className="cm-nb-card__title">4. Review Booking &amp; Payment</h2>
 
-            {/* Auto Dispatch Strategy Banner */}
-            <div
-              style={{
-                background: computedDispatchMode === "urgent_radar" ? "#fef3c7" : "#ecfdf5",
-                border: computedDispatchMode === "urgent_radar" ? "1px solid #fcd34d" : "1px solid #a7f3d0",
-                borderRadius: 10,
-                padding: "0.75rem 1rem",
-                fontSize: "0.8rem",
-                color: "#1e293b",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 8,
-              }}
-            >
-              <span>
-                {computedDispatchMode === "urgent_radar" ? (
-                  <>
-                    <strong>⚡ Auto-Selected Urgent Radar:</strong> Notifies every free nurse nearby right away.
-                  </>
-                ) : (
-                  <>
-                    <strong>📅 Smart Pre-Assignment:</strong> Assigns nearest verified Full-Time nurse first (with Part-Time & T-90m Radar safety net).
-                  </>
+                <div className="cm-nb-summary-box">
+                  <div>
+                    <div className="cm-nb-card__sub">Service</div>
+                    <strong>{selectedService.service_name}</strong>
+                  </div>
+                  <div>
+                    <div className="cm-nb-card__sub">Schedule</div>
+                    <strong>
+                      {formatShortDateLabel(targetDate)} ·{" "}
+                      {bookingMode === "now_urgent" && targetDate === todayStr
+                        ? "Within 1 Hour (Urgent Radar)"
+                        : activeSlotObj?.display || selectedSlot}
+                    </strong>
+                  </div>
+                  <div>
+                    <div className="cm-nb-card__sub">Frequency</div>
+                    <strong>
+                      {totalDays === 1
+                        ? "Single Visit"
+                        : `${totalDays} Visits (${seriesFrequency === "alternate_days" ? "Alternate Days" : "Daily"})`}
+                    </strong>
+                  </div>
+                  <div>
+                    <div className="cm-nb-card__sub">Visit Address</div>
+                    <strong>
+                      {[addressDetails.house, addressDetails.floor, address, addressDetails.landmark].filter(Boolean).join(", ")}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="cm-nb-pay-grid">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("razorpay")}
+                    className={paymentMethod === "razorpay" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                  >
+                    <strong>
+                      <CreditCard size={16} /> Pay Online (Razorpay)
+                    </strong>
+                    <p className="cm-nb-card__sub">
+                      UPI, Card, NetBanking · Dispatches nearby nurse immediately after verification
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("cash")}
+                    className={paymentMethod === "cash" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                  >
+                    <strong>
+                      <Wallet size={16} /> Pay After Visit (Cash / UPI)
+                    </strong>
+                    <p className="cm-nb-card__sub">
+                      Dispatches nearby nurse now · Pay directly at your doorstep after completion
+                    </p>
+                  </button>
+                </div>
+
+                <div className="cm-nb-actions">
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="cm-btn cm-btn--secondary cm-btn--sm"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleConfirmAndBook}
+                    className="cm-btn cm-btn--primary"
+                  >
+                    <Bell size={16} />
+                    {submitting
+                      ? "Confirming & Dispatching…"
+                      : paymentMethod === "razorpay"
+                      ? `Pay ₹${totalAmount} & Dispatch Nurse`
+                      : "Confirm & Dispatch Nurse"}
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* STEP 5: LIVE RADAR & NURSE ASSIGNMENT */}
+            {step === 5 && bookingResult && (
+              <section className="cm-nb-card">
+                <div className="cm-nb-card__head">
+                  <div>
+                    <h2 className="cm-nb-card__title">
+                      <CheckCircle2 size={20} />{" "}
+                      {bookingResult.dispatch_mode === "urgent_radar"
+                        ? "Urgent Nurse Radar Live!"
+                        : "Home Nursing Visit Scheduled!"}
+                    </h2>
+                    <p className="cm-nb-card__sub">{bookingResult.message}</p>
+                  </div>
+                </div>
+
+                {bookingResult.dispatch_id && (
+                  <PhlebotomistRadar
+                    providerType="nurse"
+                    status={
+                      trackingData?.status ||
+                      (bookingResult.assigned_nurse_name ? "provider_notified" : "searching")
+                    }
+                    phleboName={trackingData?.provider?.name || bookingResult.assigned_nurse_name}
+                    etaMinutes={trackingData?.provider?.eta_minutes}
+                    distanceKm={trackingData?.provider?.distance_km}
+                    speedKmh={trackingData?.provider?.speed_kmh}
+                    candidates={
+                      Array.isArray(trackingData?.searching_candidates)
+                        ? trackingData.searching_candidates
+                        : Array.isArray(bookingResult.all_candidates)
+                        ? bookingResult.all_candidates
+                        : coverage?.nearby_nurses || []
+                    }
+                    locationSource={trackingData?.provider?.location_source}
+                    otpPin={patientOtp ?? undefined}
+                    scheduled={
+                      bookingResult.dispatch_mode === "advance_assign"
+                        ? {
+                            date: trackingData?.scheduled_for || targetDate,
+                            time: trackingData?.slot_time || selectedSlot,
+                          }
+                        : undefined
+                    }
+                  />
                 )}
-              </span>
-              <strong style={{ fontSize: "0.95rem", color: "#0f4c5c" }}>
-                Total: ₹{totalAmount} ({totalDays} visit{totalDays > 1 ? "s" : ""})
+
+                {bookingResult.days_count > 1 && Array.isArray(bookingResult.dispatches) && (
+                  <div className="cm-nb-series-box">
+                    <strong>Multi-Day Nursing Care Series ({bookingResult.days_count} visits)</strong>
+                    <div className="cm-nb-coverage__grid">
+                      {bookingResult.dispatches.map((d: Record<string, any>, idx: number) => (
+                        <div key={d.booking_id || idx} className="cm-nb-nurse-mini">
+                          <div className="cm-nb-nurse-mini__top">
+                            <span>Day {d.day}</span>
+                            <span>{d.slot_time}</span>
+                          </div>
+                          <div className="cm-nb-nurse-mini__meta">
+                            <span>{formatShortDateLabel(d.scheduled_for)}</span>
+                            <span>{d.assigned_nurse_name || "Searching / Radar"}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="cm-nb-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep(1);
+                      setBookingResult(null);
+                      setTrackingData(null);
+                      setPatientOtp(null);
+                    }}
+                    className="cm-btn cm-btn--secondary cm-btn--sm"
+                  >
+                    Book Another Visit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => router.push("/dashboard/patient")}
+                    className="cm-btn cm-btn--primary"
+                  >
+                    Go to Patient Dashboard <ArrowRight size={16} />
+                  </button>
+                </div>
+              </section>
+            )}
+          </div>
+
+          {/* Sticky Live Care Summary Rail */}
+          <aside className="cm-nb-summary">
+            <h3 className="cm-nb-summary__title">Care Plan Summary</h3>
+            <div className="cm-nb-summary__row">
+              <span>Service</span>
+              <strong>{selectedService ? selectedService.service_name : "Select a service"}</strong>
+            </div>
+            <div className="cm-nb-summary__row">
+              <span>Patient</span>
+              <strong>{selectedMember ? selectedMember.full_name : "Self / Selected Patient"}</strong>
+            </div>
+            <div className="cm-nb-summary__row">
+              <span>Area Coverage</span>
+              <strong>
+                {coverage
+                  ? coverage.registered_nearby_count > 0
+                    ? `${coverage.registered_nearby_count} Verified Nearby`
+                    : "Uncovered Area"
+                  : location?.city || "Pin location"}
               </strong>
             </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                style={{
-                  padding: "0.75rem 1.2rem",
-                  borderRadius: 10,
-                  border: "1px solid #cbd5e1",
-                  background: "#fff",
-                  color: "#334155",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                disabled={!canProceedSchedule}
-                onClick={() => setStep(4)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "0.75rem 1.4rem",
-                  borderRadius: 10,
-                  border: "none",
-                  background: canProceedSchedule ? "#0f4c5c" : "#cbd5e1",
-                  color: "#fff",
-                  fontWeight: 700,
-                  cursor: canProceedSchedule ? "pointer" : "not-allowed",
-                }}
-              >
-                Review & Pay (₹{totalAmount}) <ArrowRight size={16} />
-              </button>
+            <div className="cm-nb-summary__row">
+              <span>Dispatch Engine</span>
+              <strong>
+                {computedDispatchMode === "urgent_radar" ? "Urgent Radar (<1 hr)" : "Smart Advance Assign"}
+              </strong>
             </div>
-          </div>
-        )}
-
-        {/* STEP 4: CONFIRM & PAY */}
-        {step === 4 && selectedService && location && (
-          <div
-            style={{
-              background: "#fff",
-              borderRadius: 16,
-              border: "1px solid #e2e8f0",
-              padding: "1.5rem",
-              display: "flex",
-              flexDirection: "column",
-              gap: "1.25rem",
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700, color: "#0f172a" }}>
-              4. Review Booking & Complete Payment
-            </h2>
-
-            <div
-              style={{
-                background: "#f8fafc",
-                borderRadius: 12,
-                padding: "1rem 1.25rem",
-                border: "1px solid #e2e8f0",
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                gap: "0.85rem",
-                fontSize: "0.85rem",
-              }}
-            >
-              <div>
-                <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Service</div>
-                <div style={{ fontWeight: 700, color: "#0f172a" }}>{selectedService.service_name}</div>
+            <div className="cm-nb-summary__row">
+              <span>Visits</span>
+              <strong>
+                {totalDays} × ₹{unitPrice}
+              </strong>
+            </div>
+            <div className="cm-nb-summary__total">
+              <span>Estimated Total</span>
+              <strong>{selectedService ? `₹${totalAmount}` : "—"}</strong>
+            </div>
+            <div className="cm-nb-trust-list">
+              <div className="cm-nb-trust-item">
+                <ShieldCheck size={14} /> Verified RN / GNM Nurses Only
               </div>
-              <div>
-                <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Schedule</div>
-                <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                  {formatShortDateLabel(targetDate)} ·{" "}
-                  {bookingMode === "now_urgent" && targetDate === todayStr
-                    ? "Within 1 Hour (Urgent Radar)"
-                    : activeSlotObj?.display || selectedSlot}
-                </div>
+              <div className="cm-nb-trust-item">
+                <CheckCircle2 size={14} /> 6-Digit Doorstep Arrival OTP
               </div>
-              <div>
-                <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Frequency</div>
-                <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                  {totalDays === 1
-                    ? "Single Visit"
-                    : `${totalDays} Visits (${seriesFrequency === "alternate_days" ? "Alternate Days" : "Daily"})`}
-                </div>
-              </div>
-              <div>
-                <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Visit Address</div>
-                <div style={{ fontWeight: 600, color: "#0f172a" }}>
-                  {[addressDetails.house, addressDetails.floor, address, addressDetails.landmark].filter(Boolean).join(", ")}
-                </div>
+              <div className="cm-nb-trust-item">
+                <Repeat size={14} /> Automatic Reassignment Guarantee
               </div>
             </div>
-
-            {/* Payment Method Choice */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("razorpay")}
-                style={{
-                  textAlign: "left",
-                  padding: "1rem",
-                  borderRadius: 12,
-                  border: paymentMethod === "razorpay" ? "2px solid #0f4c5c" : "1px solid #cbd5e1",
-                  background: paymentMethod === "razorpay" ? "#f0f9ff" : "#fff",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, color: "#0f172a" }}>
-                  <CreditCard size={18} color="#0284c7" /> Pay Online (Razorpay)
-                </div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b", marginTop: 4 }}>
-                  UPI, Debit/Credit Card, NetBanking · Nurse dispatched immediately after verification
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod("cash")}
-                style={{
-                  textAlign: "left",
-                  padding: "1rem",
-                  borderRadius: 12,
-                  border: paymentMethod === "cash" ? "2px solid #059669" : "1px solid #cbd5e1",
-                  background: paymentMethod === "cash" ? "#ecfdf5" : "#fff",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, color: "#0f172a" }}>
-                  <Wallet size={18} color="#059669" /> Pay After Visit (Cash / UPI)
-                </div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b", marginTop: 4 }}>
-                  Dispatches nearby verified nurse right now · Settle directly upon care completion
-                </div>
-              </button>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                borderTop: "1px solid #e2e8f0",
-                paddingTop: "1rem",
-              }}
-            >
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Payable Total</div>
-                <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "#0f4c5c" }}>₹{totalAmount}</div>
-              </div>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleConfirmAndBook}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "0.85rem 1.6rem",
-                  borderRadius: 12,
-                  border: "none",
-                  background: submitting ? "#94a3b8" : "#059669",
-                  color: "#fff",
-                  fontSize: "0.95rem",
-                  fontWeight: 800,
-                  cursor: submitting ? "not-allowed" : "pointer",
-                }}
-              >
-                <Bell size={18} />
-                {submitting
-                  ? "Confirming & Dispatching…"
-                  : paymentMethod === "razorpay"
-                  ? `Pay ₹${totalAmount} & Dispatch Nurse`
-                  : "Confirm & Dispatch Nurse"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 5: LIVE RADAR & NURSE ASSIGNMENT */}
-        {step === 5 && bookingResult && (
-          <div
-            style={{
-              background: "#fff",
-              borderRadius: 16,
-              border: "1px solid #e2e8f0",
-              padding: "1.5rem",
-              display: "flex",
-              flexDirection: "column",
-              gap: "1rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <CheckCircle2 size={28} color="#059669" />
-              <div>
-                <h2 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 800, color: "#0f172a" }}>
-                  {bookingResult.dispatch_mode === "urgent_radar"
-                    ? "Urgent Nurse Radar Live!"
-                    : "Home Nursing Visit Scheduled!"}
-                </h2>
-                <p style={{ margin: "2px 0 0", fontSize: "0.85rem", color: "#475569" }}>
-                  {bookingResult.message}
-                </p>
-              </div>
-            </div>
-
-            {bookingResult.dispatch_id && (
-              <PhlebotomistRadar
-                providerType="nurse"
-                status={
-                  trackingData?.status ||
-                  (bookingResult.assigned_nurse_name ? "provider_notified" : "searching")
-                }
-                phleboName={trackingData?.provider?.name || bookingResult.assigned_nurse_name}
-                etaMinutes={trackingData?.provider?.eta_minutes}
-                distanceKm={trackingData?.provider?.distance_km}
-                speedKmh={trackingData?.provider?.speed_kmh}
-                candidates={
-                  Array.isArray(trackingData?.searching_candidates)
-                    ? trackingData.searching_candidates
-                    : Array.isArray(bookingResult.all_candidates)
-                    ? bookingResult.all_candidates
-                    : coverage?.nearby_nurses || []
-                }
-                locationSource={trackingData?.provider?.location_source}
-                otpPin={patientOtp ?? undefined}
-                scheduled={
-                  bookingResult.dispatch_mode === "advance_assign"
-                    ? {
-                        date: trackingData?.scheduled_for || targetDate,
-                        time: trackingData?.slot_time || selectedSlot,
-                      }
-                    : undefined
-                }
-              />
-            )}
-
-            {bookingResult.days_count > 1 && Array.isArray(bookingResult.dispatches) && (
-              <div style={{ background: "#f8fafc", borderRadius: 12, padding: "1rem", border: "1px solid #e2e8f0" }}>
-                <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a", marginBottom: 8 }}>
-                  Multi-Day Nursing Care Series ({bookingResult.days_count} visits)
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {bookingResult.dispatches.map((d: any, idx: number) => (
-                    <div
-                      key={d.booking_id || idx}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "0.8rem",
-                        padding: "6px 10px",
-                        background: "#fff",
-                        borderRadius: 8,
-                        border: "1px solid #e2e8f0",
-                      }}
-                    >
-                      <span style={{ fontWeight: 700 }}>
-                        Day {d.day} · {formatShortDateLabel(d.scheduled_for)} ({d.slot_time})
-                      </span>
-                      <span style={{ color: d.assigned_nurse_name ? "#059669" : "#b45309", fontWeight: 600 }}>
-                        {d.assigned_nurse_name
-                          ? `Assigned: ${d.assigned_nurse_name}`
-                          : "Searching / Radar"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setStep(1);
-                  setBookingResult(null);
-                  setTrackingData(null);
-                  setPatientOtp(null);
-                }}
-                style={{
-                  padding: "0.7rem 1.2rem",
-                  borderRadius: 10,
-                  border: "1px solid #cbd5e1",
-                  background: "#fff",
-                  color: "#334155",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                Book Another Visit
-              </button>
-              <button
-                type="button"
-                onClick={() => router.push("/dashboard/patient")}
-                style={{
-                  padding: "0.7rem 1.4rem",
-                  borderRadius: 10,
-                  border: "none",
-                  background: "#0f4c5c",
-                  color: "#fff",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                Go to Patient Dashboard →
-              </button>
-            </div>
-          </div>
-        )}
+          </aside>
+        </div>
       </div>
     </div>
   );
