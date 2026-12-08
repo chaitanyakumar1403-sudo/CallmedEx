@@ -149,6 +149,240 @@ def offer_window_minutes() -> int:
     return DEFAULT_OFFER_WINDOW_MINUTES
 
 
+STALE_ACTIVE_DISPATCH_STATUSES = (
+    "provider_accepted",
+    "en_route",
+    "arrived",
+    "in_progress",
+)
+
+
+def _extract_ist_date(val: Optional[str]) -> Optional[str]:
+    """Convert an ISO date/datetime string into an IST YYYY-MM-DD date string."""
+    if not val:
+        return None
+    s = str(val).strip()
+    if len(s) == 10 and s.count("-") == 2:
+        return s
+    if "T" in s or "+" in s or s.endswith("Z"):
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                return dt.strftime("%Y-%m-%d")
+            return dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+        return s[:10]
+    return None
+
+
+def _has_collected_samples(sb, booking_id: Optional[str]) -> bool:
+    """Return True if any non-pending, non-cancelled tube exists (or fail-safe on error)."""
+    if not sb or not booking_id:
+        return False
+    try:
+        res = sb.table("samples").select("id,status").eq("booking_id", booking_id).execute()
+        return any(
+            r.get("status") not in ("pending_collection", "cancelled")
+            for r in (res.data or [])
+        )
+    except Exception as exc:
+        logger.warning(f"Could not inspect samples for booking {booking_id}: {exc}")
+        return True
+
+
+def _resolve_dispatch_booking(sb, dispatch: dict, cache: dict) -> Optional[dict]:
+    b_id = dispatch.get("booking_id")
+    if not sb or not b_id:
+        return None
+    if b_id in cache:
+        return cache[b_id]
+    try:
+        res = sb.table("bookings").select("*").eq("id", b_id).limit(1).execute()
+        row = (res.data or [None])[0]
+    except Exception:
+        row = None
+    cache[b_id] = row
+    return row
+
+
+def _is_dispatch_past_due(
+    dispatch: dict,
+    booking_row: Optional[dict],
+    now_utc: datetime,
+    ist_today: str,
+) -> bool:
+    """True when an active uncompleted dispatch missed its scheduled day or urgent window."""
+    if dispatch.get("status") not in STALE_ACTIVE_DISPATCH_STATUSES:
+        return False
+
+    sched_day = _extract_ist_date(dispatch.get("scheduled_for"))
+    if not sched_day and booking_row:
+        for field in ("slot_start", "preferred_date", "collection_date", "scheduled_date"):
+            sched_day = _extract_ist_date(booking_row.get(field))
+            if sched_day:
+                break
+        if not sched_day and booking_row.get("slot_id") and "|" in str(booking_row["slot_id"]):
+            parts = str(booking_row["slot_id"]).split("|")
+            if len(parts) >= 2 and len(parts[1]) == 10 and parts[1].count("-") == 2:
+                sched_day = parts[1]
+
+    if sched_day:
+        return sched_day < ist_today
+
+    created_str = (
+        dispatch.get("accepted_at")
+        or dispatch.get("created_at")
+        or (booking_row or {}).get("created_at")
+    )
+    if not created_str:
+        return False
+    try:
+        c_dt = datetime.fromisoformat(str(created_str).replace("Z", "+00:00"))
+        if c_dt.tzinfo is None:
+            c_dt = c_dt.replace(tzinfo=timezone.utc)
+        age_sec = (now_utc - c_dt).total_seconds()
+        if dispatch.get("assignment_mode") == "advance":
+            return age_sec > 86400
+        c_ist_day = c_dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+        return age_sec > 43200 or (c_ist_day < ist_today and age_sec > 14400)
+    except Exception:
+        return False
+
+
+def expire_stale_active_dispatches(
+    dispatches: Optional[list] = None,
+    sb=None,
+) -> tuple[list, list]:
+    """
+    Identify and close stale accepted/en_route/arrived/in_progress dispatches
+    whose scheduled date has passed (or whose urgent window exceeded 12h) with
+    no collected samples. Syncs dispatch_requests, bookings, and pending samples.
+    Returns (still_valid_dispatches, expired_dispatch_ids).
+    """
+    client = sb or supabase
+    if not client:
+        return (list(dispatches or []), [])
+
+    now_utc = datetime.now(timezone.utc)
+    ist_today = (now_utc + timedelta(hours=5, minutes=30)).strftime("%Y-%m-%d")
+    now_iso = now_utc.isoformat()
+
+    if dispatches is None:
+        try:
+            res = (
+                client.table("dispatch_requests")
+                .select("*")
+                .in_("status", list(STALE_ACTIVE_DISPATCH_STATUSES))
+                .execute()
+            )
+            candidates = res.data or []
+        except Exception as exc:
+            logger.warning(f"Failed loading active dispatches for expiry sweep: {exc}")
+            return ([], [])
+    else:
+        candidates = list(dispatches)
+
+    booking_cache: dict = {}
+    valid: list = []
+    expired_ids: list = []
+
+    for d in candidates:
+        d_id = d.get("id")
+        d_status = d.get("status")
+        if d_status not in STALE_ACTIVE_DISPATCH_STATUSES:
+            valid.append(d)
+            continue
+
+        b_id = d.get("booking_id")
+        booking_row = _resolve_dispatch_booking(client, d, booking_cache)
+
+        # Case 1: Parent booking is already closed (completed or cancelled/no_show)
+        b_status = (booking_row or {}).get("status")
+        if b_status in ("completed", "cancelled", "slot_rejected", "no_show"):
+            new_d_status = "completed" if b_status == "completed" else "cancelled"
+            try:
+                payload = {"status": new_d_status, "updated_at": now_iso}
+                if new_d_status == "cancelled":
+                    payload["cancel_reason"] = f"Booking already closed ({b_status})"
+                client.table("dispatch_requests").update(payload).eq("id", d_id).execute()
+            except Exception as exc:
+                logger.warning(f"Could not sync closed booking dispatch {d_id}: {exc}")
+            expired_ids.append(d_id)
+            continue
+
+        # Case 2: Past scheduled day or expired urgent window with no collected sample
+        if not _is_dispatch_past_due(d, booking_row, now_utc, ist_today):
+            valid.append(d)
+            continue
+        if _has_collected_samples(client, b_id):
+            valid.append(d)
+            continue
+
+        reason = "Expired: Scheduled visit window passed without provider completion"
+        try:
+            client.table("dispatch_requests").update({
+                "status": "cancelled",
+                "cancel_reason": reason,
+                "updated_at": now_iso,
+            }).eq("id", d_id).execute()
+        except Exception as exc:
+            logger.warning(f"Could not cancel stale dispatch {d_id}: {exc}")
+            valid.append(d)
+            continue
+
+        if b_id and booking_row and b_status not in ("completed", "cancelled", "slot_rejected", "no_show"):
+            notes = ((booking_row.get("notes") or "").strip() + f"\n[Auto-Refuted] {reason}").strip()
+            try:
+                client.table("bookings").update({
+                    "status": "cancelled",
+                    "notes": notes,
+                    "updated_at": now_iso,
+                }).eq("id", b_id).execute()
+            except Exception as b_err:
+                logger.warning(f"Could not cancel booking {b_id} for stale dispatch {d_id}: {b_err}")
+            try:
+                client.table("booking_history").insert({
+                    "id": str(uuid.uuid4()),
+                    "booking_id": b_id,
+                    "old_status": b_status,
+                    "new_status": "cancelled",
+                    "changed_by": "system_auto_expire",
+                    "notes": reason,
+                    "created_at": now_iso,
+                }).execute()
+            except Exception:
+                pass
+            try:
+                client.table("samples").update({"status": "cancelled"}).eq("booking_id", b_id).eq(
+                    "status", "pending_collection"
+                ).execute()
+            except Exception:
+                pass
+            p_id = booking_row.get("patient_id") or d.get("patient_id")
+            if p_id:
+                try:
+                    svc = (booking_row.get("service_type") or "visit").replace("_", " ")
+                    client.table("notifications").insert({
+                        "id": str(uuid.uuid4()),
+                        "user_id": p_id,
+                        "channel": "in_app",
+                        "title": "Visit closed / expired",
+                        "body": f"Your {svc} was not completed within its scheduled window and has been closed.",
+                        "data": {"booking_id": b_id, "dispatch_id": d_id, "type": "booking_expired", "status": "cancelled"},
+                        "status": "sent",
+                        "created_at": now_iso,
+                    }).execute()
+                except Exception:
+                    pass
+
+        expired_ids.append(d_id)
+        logger.info(f"Auto-expired stale dispatch {d_id} (booking={b_id}, old_status={d_status})")
+
+    return (valid, expired_ids)
+
+
 class UniversalDispatchEngine:
     """
     Provider-agnostic dispatch engine.
@@ -2175,17 +2409,19 @@ class UniversalDispatchEngine:
             except Exception as e:
                 logger.warning(f"Could not read booking for dispatch {dispatch_id}: {e}")
 
-        ist_today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+        now_utc = datetime.now(timezone.utc)
+        ist_today = (now_utc + timedelta(hours=5, minutes=30)).date().isoformat()
         is_advance_wait = (
             dispatch.get("assignment_mode") == "advance"
             and dispatch.get("status") == "provider_accepted"
         )
-        scheduled_day = str(dispatch.get("scheduled_for") or "")[:10]
         closed = None
         if booking_row and booking_row.get("status") in ("cancelled", "completed", "slot_rejected", "no_show"):
             closed = "completed" if booking_row["status"] == "completed" else "cancelled"
-        elif is_advance_wait and scheduled_day and scheduled_day < ist_today:
-            closed = "cancelled"  # assigned for a day that passed without the visit starting
+        elif _is_dispatch_past_due(dispatch, booking_row, now_utc, ist_today) and not _has_collected_samples(
+            supabase, dispatch.get("booking_id")
+        ):
+            closed = "cancelled"  # scheduled day / urgent window passed without visit completion
         if closed and dispatch.get("status") in ("searching", "provider_notified", "provider_accepted", "en_route", "arrived", "in_progress"):
             return {
                 "dispatch_id": dispatch_id,

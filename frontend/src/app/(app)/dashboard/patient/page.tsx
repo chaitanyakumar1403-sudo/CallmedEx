@@ -75,13 +75,45 @@ const todayInIST = () => {
   }
 };
 
+const getBookingIstDate = (b: any): string | null => {
+  for (const key of ["slot_start", "preferred_date", "collection_date", "scheduled_date", "booking_date"]) {
+    const v = b?.[key];
+    if (!v) continue;
+    const s = String(v).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    if (s.includes("T") || s.endsWith("Z") || /[+-]\d{2}:\d{2}$/.test(s)) {
+      const ms = Date.parse(s);
+      if (!Number.isNaN(ms)) {
+        return new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  }
+  const slotId = String(b?.slot_id || "");
+  if (slotId.includes("|")) {
+    const parts = slotId.split("|");
+    if (parts[1] && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) return parts[1];
+  }
+  return null;
+};
+
 /** A booking the patient can still expect a visit for: open, and not on a
- *  past date unless the visit is already under way. The "Upcoming" count and
- *  live tracking both use this, so tracking can never show for a booking the
- *  dashboard itself does not count. */
+ *  past date (or abandoned beyond its on-demand window). Both "Upcoming" and
+ *  live tracking use this, so unfulfilled past bookings never linger as ongoing. */
 const isLiveBooking = (b: any, today: string) => {
   if (!["confirmed", "pending_review", "slot_allotted", "provider_accepted", "in_progress"].includes(b.status)) return false;
-  if (b.scheduled_date && b.scheduled_date < today && !["provider_accepted", "in_progress"].includes(b.status)) return false;
+  const bookingDate = getBookingIstDate(b);
+  if (bookingDate && bookingDate < today) return false;
+  if (!bookingDate && b.created_at) {
+    const createdMs = Date.parse(b.created_at);
+    if (!Number.isNaN(createdMs)) {
+      const ageMs = Date.now() - createdMs;
+      const svc = String(b.service_type || "").toLowerCase();
+      const isField = ["home_collection", "home_visit", "phlebotomy", "nurse_care", "nursing"].includes(svc);
+      if (isField && ageMs > 12 * 3600 * 1000) return false;
+      if (ageMs > 24 * 3600 * 1000) return false;
+    }
+  }
   return true;
 };
 
@@ -796,7 +828,8 @@ export default function PatientDashboard() {
 
   // Filter out any active dispatch/home visits for Swiggy-style tracking
   const activeDispatches = bookings.filter(b =>
-    b.status === "confirmed" &&
+    ["confirmed", "provider_accepted", "in_progress"].includes(b.status) &&
+    isLiveBooking(b, todayIST) &&
     (b.service_type === "home_collection" || (b.notes && b.notes.includes("Home Visit")))
   );
 

@@ -82,10 +82,30 @@ def expire_stale_dispatches(self):
             if cancelled:
                 expired_count += 1
                 _alert_no_provider(cancelled[0])
-        if expired_count > 0:
-            logger.info(f"Expired {expired_count} stale dispatch requests")
 
-        return {"expired": expired_count}
+        # Also sweep accepted / en_route / arrived / in_progress dispatches whose
+        # scheduled date or urgent window has expired with no collected samples,
+        # plus any past-due unfulfilled bookings across the platform.
+        try:
+            from app.services.dispatch_engine import expire_stale_active_dispatches
+            _, active_expired_ids = expire_stale_active_dispatches(sb=supabase)
+            expired_count += len(active_expired_ids)
+        except Exception as act_err:
+            logger.warning(f"Active stale dispatch sweep error: {act_err}")
+
+        expired_bookings = 0
+        try:
+            from app.routers.bookings import auto_expire_stale_bookings
+            expired_bookings = auto_expire_stale_bookings()
+        except Exception as b_err:
+            logger.warning(f"Stale bookings sweep error: {b_err}")
+
+        if expired_count > 0 or expired_bookings > 0:
+            logger.info(
+                f"Expired {expired_count} stale dispatch requests and {expired_bookings} stale bookings"
+            )
+
+        return {"expired": expired_count, "expired_bookings": expired_bookings}
     except Exception as e:
         logger.error(f"expire_stale_dispatches failed: {e}")
         return {"expired": 0, "error": str(e)}

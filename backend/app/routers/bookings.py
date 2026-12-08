@@ -1645,6 +1645,56 @@ async def create_booking(
     )
 
 
+def _extract_ist_date_str(val: Optional[str]) -> Optional[str]:
+    """Convert an ISO date/datetime string to an IST YYYY-MM-DD date string."""
+    if not val:
+        return None
+    s = str(val).strip()
+    if len(s) == 10 and s.count("-") == 2:
+        return s
+    if "T" in s or "+" in s or s.endswith("Z"):
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                # Bare timestamps without tz are treated as IST in CallMedex
+                return dt.strftime("%Y-%m-%d")
+            ist_dt = dt.astimezone(timezone(timedelta(hours=5, minutes=30)))
+            return ist_dt.strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+        return s[:10]
+    return None
+
+
+def _resolve_booking_ist_date(b: dict) -> Optional[str]:
+    """Resolve a booking's scheduled service date in IST from its fields or linked dispatch."""
+    for field in ("slot_start", "preferred_date", "collection_date", "scheduled_date"):
+        d = _extract_ist_date_str(b.get(field))
+        if d:
+            return d
+    slot_id = b.get("slot_id")
+    if slot_id and "|" in str(slot_id):
+        parts = str(slot_id).split("|")
+        if len(parts) >= 2 and len(parts[1]) == 10 and parts[1].count("-") == 2:
+            return parts[1]
+    b_id = b.get("id")
+    if b_id and supabase:
+        try:
+            d_rows = _rows(
+                supabase.table("dispatch_requests")
+                .select("scheduled_for")
+                .eq("booking_id", b_id)
+                .limit(1)
+                .execute()
+            )
+            if d_rows and d_rows[0].get("scheduled_for"):
+                return _extract_ist_date_str(d_rows[0]["scheduled_for"])
+        except Exception:
+            pass
+    return None
+
+
 def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
     """
     Forensic Auto-Refutation / Cancellation for Stale & Past-Due Bookings:
@@ -1689,20 +1739,7 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                 continue
 
             status = b.get("status")
-            slot_date = None
-
-            # 1. Resolve scheduled date
-            slot_start = b.get("slot_start") or ""
-            if len(slot_start) >= 10:
-                slot_date = slot_start[:10]
-            elif b.get("preferred_date"):
-                slot_date = str(b.get("preferred_date"))[:10]
-            elif b.get("collection_date"):
-                slot_date = str(b.get("collection_date"))[:10]
-            elif b.get("slot_id") and "|" in str(b.get("slot_id")):
-                parts = str(b.get("slot_id")).split("|")
-                if len(parts) >= 2 and len(parts[1]) == 10 and parts[1].count("-") == 2:
-                    slot_date = parts[1]
+            slot_date = _resolve_booking_ist_date(b)
 
             is_past_due = False
 
@@ -1710,12 +1747,22 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
             if slot_date and slot_date < today_ist_str:
                 is_past_due = True
             elif not slot_date:
-                # If no slot date at all, check if created > 24 hours ago
+                # If no scheduled date exists (e.g., on-demand dispatch), expire
+                # home-visit/field services after 12h (or prior IST day > 4h),
+                # and other unscheduled bookings after 24h.
                 created_at_str = b.get("created_at") or ""
                 if created_at_str:
                     try:
                         c_dt = datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
-                        if (now_utc - c_dt).total_seconds() > 86400:
+                        if c_dt.tzinfo is None:
+                            c_dt = c_dt.replace(tzinfo=timezone.utc)
+                        age_sec = (now_utc - c_dt).total_seconds()
+                        c_ist_date = c_dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+                        svc_type = (b.get("service_type") or "").lower()
+                        is_field = svc_type in ("home_collection", "home_visit", "phlebotomy", "nurse_care", "nursing")
+                        if is_field and (age_sec > 43200 or (c_ist_date < today_ist_str and age_sec > 14400)):
+                            is_past_due = True
+                        elif age_sec > 86400:
                             is_past_due = True
                     except Exception:
                         pass
@@ -1725,22 +1772,26 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
 
             # Condition B: never cancel a booking that was actually serviced —
             # a tube left the patient (canonical `samples` table) or the
-            # collector reached the door. If either check cannot be read, keep
-            # the booking: a wrongly cancelled visit is worse than a stale one.
+            # dispatch completed. A collector who merely accepted / marked
+            # en_route / arrived / in_progress on a past date without drawing
+            # any sample must still expire so it cannot stay "ongoing" forever.
             if status in ("confirmed", "provider_accepted", "in_progress"):
                 try:
-                    serviced = _rows(
+                    serviced_samples = _rows(
                         supabase.table("samples").select("id")
                         .eq("booking_id", b_id)
                         .not_.in_("status", ["pending_collection", "cancelled"])
                         .limit(1).execute()
-                    ) or _rows(
+                    )
+                    serviced_dispatches = _rows(
                         supabase.table("dispatch_requests").select("id")
                         .eq("booking_id", b_id)
-                        .in_("status", ["arrived", "in_progress", "completed", "samples_delivered_to_lab"])
+                        .in_("status", ["completed", "samples_delivered_to_lab"])
                         .limit(1).execute()
                     )
-                except Exception:
+                    serviced = bool(serviced_samples or serviced_dispatches)
+                except Exception as s_chk_err:
+                    logger.warning(f"Could not verify serviced status for stale booking {b_id}: {s_chk_err}")
                     continue
                 if serviced:
                     continue
@@ -1755,17 +1806,17 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                 "updated_at": now_iso,
             }).eq("id", b_id).execute()
 
-            # Close the dispatch too. provider_accepted is included: an advance
-            # (pre-assigned) job that never started is exactly what an expired
-            # confirmed booking leaves behind, and leaving it open kept a
-            # "Live collection tracking" card on the patient's dashboard —
-            # with the collector's live location — for a booking that was gone.
+            # Close the dispatch too (including arrived / in_progress when zero
+            # tubes were drawn so stale field runs cannot stay "ongoing").
             try:
                 supabase.table("dispatch_requests").update({
                     "status": "cancelled",
                     "cancel_reason": "Expired: Scheduled date passed without provider fulfillment",
                     "updated_at": now_iso,
-                }).eq("booking_id", b_id).in_("status", ["searching", "provider_notified", "provider_accepted", "en_route", "needs_manual_assignment"]).execute()
+                }).eq("booking_id", b_id).in_("status", [
+                    "searching", "provider_notified", "provider_accepted",
+                    "en_route", "arrived", "in_progress", "needs_manual_assignment",
+                ]).execute()
             except Exception as d_err:
                 logger.debug(f"Could not cancel dispatch for stale booking {b_id}: {d_err}")
             # Undrawn tubes leave the processing centre's expected list too.

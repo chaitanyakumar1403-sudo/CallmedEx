@@ -34,6 +34,8 @@ export interface DispatchTask {
   slot_id?: string;
   /** Present on home-collection runs; keys the collection-kit lookup. */
   booking_id?: string;
+  /** Scheduled visit timestamp (ISO) on advance dispatches */
+  scheduled_for?: string;
 }
 
 /** Format a slot_start ISO string into a compact human-readable form for the dashboard. */
@@ -192,18 +194,16 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
       if (res.ok) {
         const data = await res.json();
         const all = data.tasks || [];
-        // Filter out stale tasks older than 24 hours that are stuck in any
-        // pre-completion status ("provider_accepted", "en_route", "arrived",
-        // "in_progress") — these were never completed or cancelled, likely
-        // test data or orphans from the 18/07/2026 batch.
-        const STALE_AGE_MS = 24 * 60 * 60 * 1000;
-        const now = Date.now();
-        const staleStatuses = new Set(["provider_accepted", "en_route", "arrived", "in_progress"]);
+        // Backend (/api/dispatch/my-tasks) already auto-expires stale past-due
+        // runs; guard client-side against terminal statuses or tasks whose
+        // scheduled IST day is strictly in the past (while preserving valid
+        // advance visits created >24h earlier for today/future).
+        const istToday = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
         const filtered = all.filter((t: DispatchTask) => {
           if (["completed", "cancelled"].includes(t.status)) return false;
-          if (staleStatuses.has(t.status) && t.created_at) {
-            const age = now - new Date(t.created_at).getTime();
-            if (age > STALE_AGE_MS) return false; // older than 24h
+          const schedDay = t.scheduled_for ? String(t.scheduled_for).slice(0, 10) : null;
+          if (schedDay && /^\d{4}-\d{2}-\d{2}$/.test(schedDay) && schedDay < istToday) {
+            return false;
           }
           return true;
         });
