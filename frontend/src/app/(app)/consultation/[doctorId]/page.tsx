@@ -168,6 +168,9 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
 
     try {
       const result = await telemedAPI.startConsultation(doctorId, true, bookingId);
+      if (!result?.video_url) {
+        throw new Error(result?.message || 'Video room URL could not be generated.');
+      }
       setConsultationId(result.consultation_id);
       setRoomUrl(result.video_url);
       setRoomName(result.room_name);
@@ -175,10 +178,12 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
       setVideoProvider(result.provider || (result.video_url?.includes('daily.co') ? 'daily' : 'jitsi'));
       setPhase('connecting');
 
-      await telemedAPI.joinRoom(result.consultation_id);
+      // Best-effort join marker: never trap user on connecting if join update lags
+      await telemedAPI.joinRoom(result.consultation_id).catch(() => null);
       setPhase('in_call');
     } catch (err: any) {
-      setError(err.message || 'Failed to start consultation');
+      setError(err?.message || 'Failed to start consultation. Please try again.');
+      setPhase('consent');
     } finally {
       setIsLoading(false);
     }
@@ -361,6 +366,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
             onConsent={handleConsent}
             onCancel={() => router.push('/dashboard/patient')}
             isLoading={isLoading}
+            error={error}
           />
 
           {error && (

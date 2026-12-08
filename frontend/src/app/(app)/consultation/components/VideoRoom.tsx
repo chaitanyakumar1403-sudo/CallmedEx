@@ -70,7 +70,12 @@ export default function VideoRoom({
     }
   }, [missingDailyToken, onError]);
 
-  // Start call timer only once the video frame mounts cleanly
+  // Start call timer once the video frame mounts (with 5s fallback in case embed blocks onLoad)
+  useEffect(() => {
+    const fallbackTimer = setTimeout(() => setFrameLoaded(true), 5000);
+    return () => clearTimeout(fallbackTimer);
+  }, [reloadNonce, roomUrl]);
+
   useEffect(() => {
     if (!frameLoaded) return;
     timerRef.current = setInterval(() => {

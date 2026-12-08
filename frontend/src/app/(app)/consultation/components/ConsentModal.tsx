@@ -11,9 +11,10 @@ interface ConsentModalProps {
   onConsent: () => void;
   onCancel: () => void;
   isLoading?: boolean;
+  error?: string;
 }
 
-export default function ConsentModal({ doctorName, onConsent, onCancel, isLoading }: ConsentModalProps) {
+export default function ConsentModal({ doctorName, onConsent, onCancel, isLoading, error }: ConsentModalProps) {
   const [checked, setChecked] = useState(false);
 
   return (
@@ -103,6 +104,21 @@ export default function ConsentModal({ doctorName, onConsent, onCancel, isLoadin
               </span>
             </label>
           </div>
+
+          {error && (
+            <div style={{
+              marginTop: '14px',
+              padding: '12px 14px',
+              borderRadius: '10px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              fontSize: '0.88rem',
+              fontWeight: 600,
+            }}>
+              {error}
+            </div>
+          )}
         </div>
 
         {/* Actions */}

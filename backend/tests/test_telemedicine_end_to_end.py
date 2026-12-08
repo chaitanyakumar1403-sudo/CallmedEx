@@ -559,3 +559,55 @@ async def test_walkin_home_visit_completion_and_eta_updates(monkeypatch):
     assert fsb.tables["bookings"][0]["status"] == "completed"
 
 
+@pytest.mark.asyncio
+async def test_create_consultation_adapts_legacy_consultations_schema_cleanly(monkeypatch):
+    import app.services.telemedicine as tm_svc
+
+    class LegacyConsultTable(InMemTable):
+        def execute(self):
+            if self._op == "insert":
+                if "video_room_name" in self._payload:
+                    raise Exception("PGRST204: Could not find the 'video_room_name' column of 'consultations'")
+                if self._payload.get("status") == "waiting":
+                    raise Exception("23514: new row violates check constraint consultations_status_check")
+                if self._payload.get("doctor_id") == "doc-usr-9":
+                    raise Exception("23503: insert violates foreign key constraint consultations_doctor_id_fkey")
+            return super().execute()
+
+    class LegacySB:
+        def __init__(self):
+            self.tables = {
+                "users": [{"id": "doc-usr-9", "full_name": "Dr. Legacy"}, {"id": "pat-9", "full_name": "Patient 9"}],
+                "doctors": [{"id": "doc-profile-9", "user_id": "doc-usr-9"}],
+                "consultations": [],
+                "notifications": [],
+            }
+
+        def table(self, name):
+            if name == "consultations":
+                return LegacyConsultTable(self.tables["consultations"])
+            return InMemTable(self.tables.setdefault(name, []))
+
+    lsb = LegacySB()
+    monkeypatch.setattr(tm_svc, "supabase", lsb)
+    monkeypatch.setattr(tm_svc.TelemedicineService, "generate_daily_room", AsyncMock(return_value={
+        "room_url": "https://callmedex.daily.co/cmx-legacy9",
+        "room_name": "cmx-legacy9",
+        "provider": "daily",
+    }))
+    monkeypatch.setattr(tm_svc.TelemedicineService, "_notify_provider_waiting", AsyncMock())
+
+    created = await tm_svc.TelemedicineService.create_consultation(
+        patient_id="pat-9",
+        doctor_id="doc-usr-9",
+        booking_id="bk-leg-9",
+        notify_waiting=False,
+    )
+    assert created["video_url"] == "https://callmedex.daily.co/cmx-legacy9"
+    assert len(lsb.tables["consultations"]) == 1
+    row = lsb.tables["consultations"][0]
+    assert row["doctor_id"] == "doc-profile-9"
+    assert row["status"] == "scheduled"
+
+
+

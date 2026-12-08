@@ -8,7 +8,8 @@
  * - Offline detection
  */
 
-const API_BASE = '/api';
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
+const API_BASE = API_ORIGIN ? `${API_ORIGIN}/api` : '/api';
 
 // ─── Types ────────────────────────────────────────────────────────────────
 interface APIResponse<T = any> {
@@ -60,8 +61,8 @@ async function apiRequest<T = any>(
     method = 'GET',
     body,
     headers = {},
-    timeout = 30000,
-    retries = 2,
+    timeout = 15000,
+    retries = (options.method && options.method !== 'GET') ? 0 : 2,
     skipAuth = false,
   } = options;
 

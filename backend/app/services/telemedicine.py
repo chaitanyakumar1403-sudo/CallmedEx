@@ -176,11 +176,12 @@ class TelemedicineService:
         Creates (or idempotently fetches) a private video room using Daily.co REST API.
         Auto-expires after consultation window for security.
         """
-        if not getattr(settings, "DAILY_API_KEY", ""):
+        if not getattr(settings, "DAILY_API_KEY", "") or not str(settings.DAILY_API_KEY).strip():
             if getattr(settings, "APP_ENV", "development") == "production":
                 raise ValueError("Daily.co API key is not configured for production telemedicine.")
             return TelemedicineService.generate_jitsi_room(consultation_id)
 
+        daily_key = str(settings.DAILY_API_KEY).strip()
         import time
 
         room_name = (
@@ -204,7 +205,7 @@ class TelemedicineService:
             },
         }
         headers = {
-            "Authorization": f"Bearer {settings.DAILY_API_KEY}",
+            "Authorization": f"Bearer {daily_key}",
             "Content-Type": "application/json",
             "User-Agent": "CallMedex-Backend/1.0",
         }
@@ -259,7 +260,8 @@ class TelemedicineService:
         Generates a role-specific meeting token via Daily.co API.
         Doctors receive moderator privileges (owner/record/mute), patients receive attendee tokens.
         """
-        if not getattr(settings, "DAILY_API_KEY", ""):
+        daily_key = (getattr(settings, "DAILY_API_KEY", "") or "").strip()
+        if not daily_key:
             return None
 
         import time
@@ -281,7 +283,7 @@ class TelemedicineService:
                     "https://api.daily.co/v1/meeting-tokens",
                     json=payload,
                     headers={
-                        "Authorization": f"Bearer {settings.DAILY_API_KEY}",
+                        "Authorization": f"Bearer {daily_key}",
                         "Content-Type": "application/json",
                         "User-Agent": "CallMedex-Backend/1.0",
                     },
@@ -299,9 +301,13 @@ class TelemedicineService:
     async def ensure_room_active(consultation: dict) -> dict:
         """Verify existing room is active (upgrading to Daily.co if configured)."""
         room_url = consultation.get("video_room_url") or ""
-        room_name = consultation.get("video_room_name") or ""
+        room_name = (
+            consultation.get("video_room_name")
+            or (room_url.rstrip("/").rsplit("/", 1)[-1].split("?")[0] if room_url else "")
+        )
         cid = consultation.get("id") or ""
-        has_daily_key = bool(getattr(settings, "DAILY_API_KEY", ""))
+        daily_key = (getattr(settings, "DAILY_API_KEY", "") or "").strip()
+        has_daily_key = bool(daily_key)
         provider = "daily" if "daily.co" in room_url else "jitsi"
 
         if not has_daily_key:
@@ -315,7 +321,7 @@ class TelemedicineService:
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     chk = await client.get(
                         f"https://api.daily.co/v1/rooms/{room_name}",
-                        headers={"Authorization": f"Bearer {settings.DAILY_API_KEY}"},
+                        headers={"Authorization": f"Bearer {daily_key}"},
                     )
                     if chk.status_code == 404:
                         needs_daily_create = True
@@ -331,7 +337,6 @@ class TelemedicineService:
                 try:
                     supabase.table("consultations").update({
                         "video_room_url": room_info["room_url"],
-                        "video_room_name": room_info["room_name"],
                         "updated_at": datetime.now(timezone.utc).isoformat(),
                     }).eq("id", cid).execute()
                 except Exception as e:
@@ -381,7 +386,7 @@ class TelemedicineService:
                 supabase.table("consultations")
                 .select("*")
                 .eq("booking_id", booking_id)
-                .in_("status", ["waiting", "in_progress"])
+                .in_("status", ["scheduled", "waiting", "in_progress"])
                 .order("created_at", desc=True)
                 .limit(1)
                 .execute()
@@ -427,11 +432,16 @@ class TelemedicineService:
             if existing:
                 room_info = await TelemedicineService.ensure_room_active(existing)
                 if notify_waiting:
-                    await TelemedicineService._notify_provider_waiting(
-                        doctor_id=existing.get("doctor_id") or normalized_doctor_id,
-                        patient_id=existing.get("patient_id") or patient_id,
-                        consultation_id=existing["id"],
-                        booking_id=booking_id,
+                    import asyncio
+                    asyncio.create_task(
+                        TelemedicineService._notify_provider_waiting(
+                            doctor_id=TelemedicineService._normalize_doctor_user_id(
+                                existing.get("doctor_id") or normalized_doctor_id
+                            ),
+                            patient_id=existing.get("patient_id") or patient_id,
+                            consultation_id=existing["id"],
+                            booking_id=booking_id,
+                        )
                     )
                 return {
                     "consultation_id": existing["id"],
@@ -467,18 +477,50 @@ class TelemedicineService:
         }
 
         if supabase:
-            try:
-                supabase.table("consultations").insert(consultation_data).execute()
-            except Exception as e:
-                logger.error(f"Failed to create consultation: {e}")
-                raise RuntimeError("Could not create the consultation record") from e
+            insert_payload = dict(consultation_data)
+            last_err = None
+            for _ in range(4):
+                try:
+                    supabase.table("consultations").insert(insert_payload).execute()
+                    last_err = None
+                    break
+                except Exception as e:
+                    last_err = e
+                    msg = str(e)
+                    low = msg.lower()
+                    adapted = False
+                    # 1. Legacy schema without video_room_name column (PGRST204)
+                    if "video_room_name" in msg and "video_room_name" in insert_payload:
+                        insert_payload.pop("video_room_name", None)
+                        adapted = True
+                    # 2. Check constraint before 'waiting' status was migrated (23514)
+                    if ("status" in low or "23514" in low or "check constraint" in low) and insert_payload.get("status") == "waiting":
+                        insert_payload["status"] = "scheduled"
+                        adapted = True
+                    # 3. FK pointing to doctors(id) instead of users(id) (23503)
+                    if ("doctor_id" in low or "23503" in low or "foreign key" in low):
+                        try:
+                            d_res = supabase.table("doctors").select("id").eq("user_id", normalized_doctor_id).limit(1).execute()
+                            if d_res.data and d_res.data[0].get("id") and d_res.data[0]["id"] != insert_payload.get("doctor_id"):
+                                insert_payload["doctor_id"] = d_res.data[0]["id"]
+                                adapted = True
+                        except Exception:
+                            pass
+                    if not adapted:
+                        break
+            if last_err is not None:
+                logger.error(f"Failed to create consultation after adaptation: {last_err}")
+                raise RuntimeError("Could not create the consultation record") from last_err
 
         if notify_waiting:
-            await TelemedicineService._notify_provider_waiting(
-                doctor_id=normalized_doctor_id,
-                patient_id=patient_id,
-                consultation_id=consultation_id,
-                booking_id=booking_id,
+            import asyncio
+            asyncio.create_task(
+                TelemedicineService._notify_provider_waiting(
+                    doctor_id=normalized_doctor_id,
+                    patient_id=patient_id,
+                    consultation_id=consultation_id,
+                    booking_id=booking_id,
+                )
             )
 
         return {
@@ -570,8 +612,8 @@ class TelemedicineService:
 
         update_data = {"updated_at": now}
 
-        # Move to in_progress if still waiting
-        if consultation["status"] == "waiting":
+        # Move to in_progress if still waiting or scheduled
+        if consultation.get("status") in ("waiting", "scheduled"):
             update_data["status"] = "in_progress"
             update_data["started_at"] = now
 
@@ -655,11 +697,23 @@ class TelemedicineService:
             return []
 
         try:
+            doc_ids = [doctor_id]
+            try:
+                d_res = supabase.table("doctors").select("id").eq("user_id", doctor_id).limit(1).execute()
+                if getattr(d_res, "data", None) and isinstance(d_res.data, list) and d_res.data[0].get("id"):
+                    doc_id_alt = d_res.data[0]["id"]
+                    if doc_id_alt != doctor_id:
+                        doc_ids.append(doc_id_alt)
+            except Exception:
+                pass
+
+            q = supabase.table("consultations").select("*")
+            if len(doc_ids) > 1:
+                q = q.in_("doctor_id", doc_ids)
+            else:
+                q = q.eq("doctor_id", doctor_id)
             result = (
-                supabase.table("consultations")
-                .select("*")
-                .eq("doctor_id", doctor_id)
-                .in_("status", ["waiting", "in_progress"])
+                q.in_("status", ["scheduled", "waiting", "in_progress"])
                 .order("created_at", desc=True)
                 .execute()
             )

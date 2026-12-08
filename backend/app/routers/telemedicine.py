@@ -153,9 +153,11 @@ async def _require_participant(consultation_id: str, current_user: dict) -> dict
         raise HTTPException(status_code=404, detail="Consultation not found")
     if current_user.get("role") == "admin":
         return consultation
+    doctor_uid = TelemedicineService._normalize_doctor_user_id(consultation.get("doctor_id") or "")
     if current_user["sub"] not in (
         consultation.get("patient_id"),
         consultation.get("doctor_id"),
+        doctor_uid,
     ):
         raise HTTPException(status_code=403, detail="Access denied")
     return consultation
@@ -455,9 +457,10 @@ async def finalize_consultation(
     # provider. Only that provider (or an admin) may generate one — the
     # patient must not be able to finalise their own consultation either.
     consultation = await _require_participant(req.consultation_id, current_user)
+    doctor_uid = TelemedicineService._normalize_doctor_user_id(consultation.get("doctor_id") or "")
     if (
         current_user.get("role") != "admin"
-        and consultation.get("doctor_id") != current_user["sub"]
+        and current_user["sub"] not in (consultation.get("doctor_id"), doctor_uid)
     ):
         raise HTTPException(
             status_code=403,
