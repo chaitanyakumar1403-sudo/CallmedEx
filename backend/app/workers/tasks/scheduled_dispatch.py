@@ -168,4 +168,88 @@ def trigger_dispatch_for_upcoming_bookings(self):
         f"trigger_dispatch_for_upcoming_bookings: {len(candidates)} candidates, "
         f"{dispatched} dispatched"
     )
-    return {"checked": len(candidates), "dispatched": dispatched}
+
+    nurse_dispatched = _trigger_upcoming_nurse_dispatches(window_start, window_end)
+    return {"checked": len(candidates), "dispatched": dispatched, "nurse_dispatched": nurse_dispatched}
+
+
+def _trigger_upcoming_nurse_dispatches(window_start: str, window_end: str) -> int:
+    """Safety net for scheduled nursing visits due within LOOKAHEAD_MINUTES.
+
+    If a scheduled nursing visit (booked earlier today or for tomorrow) is
+    within 90 minutes and still has no accepted nurse (no dispatch row yet, or
+    previous advance offers expired unanswered), broadcast a city-wide urgent
+    Nurse Radar so the patient is never stranded.
+    """
+    if not supabase:
+        return 0
+    try:
+        nurse_bookings = _rows(
+            supabase.table("bookings")
+            .select(
+                "id, patient_id, service_subtype, collection_lat, collection_lng, "
+                "collection_city, collection_district, collection_address, notes, "
+                "slot_start, slot_id, priority, series_id"
+            )
+            .eq("service_type", "nurse_visit")
+            .eq("status", "confirmed")
+            .gte("slot_start", window_start)
+            .lte("slot_start", window_end)
+            .execute()
+        )
+    except Exception as e:
+        logger.debug(f"_trigger_upcoming_nurse_dispatches query skipped: {e}")
+        return 0
+
+    if not nurse_bookings:
+        return 0
+
+    from app.services.nurse_dispatch import NurseDispatchService, resolve_nursing_service, get_nursing_catalog
+    from app.services.roster import ensure_collection_coords
+
+    dispatched = 0
+    for b in nurse_bookings:
+        b_id = b["id"]
+        try:
+            existing = _rows(
+                supabase.table("dispatch_requests")
+                .select("id, status, assignment_mode")
+                .eq("booking_id", b_id)
+                .execute()
+            )
+            # Already accepted, en_route, arrived, in_progress, or completed -> skip
+            if any(
+                r.get("status") in ("provider_accepted", "en_route", "arrived", "in_progress", "completed")
+                or (r.get("assignment_mode") == "urgent" and r.get("status") == "provider_notified")
+                for r in existing
+            ):
+                continue
+
+            if not ensure_collection_coords(b):
+                continue
+
+            svc = resolve_nursing_service(b.get("service_subtype")) or get_nursing_catalog()[0]
+            addr = b.get("collection_address") or ", ".join(filter(None, [b.get("collection_city"), b.get("collection_district")]))
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(
+                    NurseDispatchService.dispatch_bookings(
+                        created_bookings=[b],
+                        patient_id=b.get("patient_id"),
+                        svc=svc,
+                        patient_lat=float(b["collection_lat"]),
+                        patient_lng=float(b["collection_lng"]),
+                        patient_address=addr,
+                        address_details={},
+                        city=b.get("collection_city") or "",
+                        district=b.get("collection_district") or "",
+                        is_first_urgent=True,
+                    )
+                )
+            finally:
+                loop.close()
+            dispatched += 1
+        except Exception as e:
+            logger.warning(f"Failed 90m safety nurse radar for booking {b_id}: {e}")
+    return dispatched

@@ -195,6 +195,7 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
     fee_justification: profile?.fee_justification || "",
     urgent_home_visit_fee: profile?.urgent_home_visit_fee || "",
     normal_home_visit_fee: profile?.normal_home_visit_fee || "",
+    nurse_type: profile?.nurse_type || "full_time",
   });
 
   // Pharmacy operational details (pharmacies table). Licence, drug licence and
@@ -354,6 +355,7 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
           fee_justification: formData.fee_justification,
           urgent_home_visit_fee: formData.urgent_home_visit_fee ? Number(formData.urgent_home_visit_fee) : undefined,
           normal_home_visit_fee: formData.normal_home_visit_fee ? Number(formData.normal_home_visit_fee) : undefined,
+          nurse_type: role === "nurse" ? formData.nurse_type : undefined,
         }),
       });
 
@@ -768,6 +770,7 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
                   fee_justification: p.fee_justification || "",
                   urgent_home_visit_fee: p.urgent_home_visit_fee || "",
                   normal_home_visit_fee: p.normal_home_visit_fee || "",
+                  nurse_type: p.nurse_type || "full_time",
                 });
               }}
               className="cm-btn cm-btn--secondary cm-btn--sm"
@@ -930,6 +933,22 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
                   className="cm-input"
                 />
               </div>
+
+              {role === "nurse" && (
+                <div className="cm-profile__form-group">
+                  <label className="cm-profile__form-label">
+                    Nursing Engagement Type
+                  </label>
+                  <select
+                    value={formData.nurse_type}
+                    onChange={(e) => setFormData({ ...formData, nurse_type: e.target.value })}
+                    className="cm-input"
+                  >
+                    <option value="full_time">Full-Time Staff Nurse (Priority Scheduled &amp; Advance Slots)</option>
+                    <option value="part_time">Part-Time / On-Demand Nurse (Urgent Radar &amp; Overflow)</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Presentation & Fee Justification Fields */}
@@ -1007,8 +1026,9 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
             {/* Nurse specific details */}
             {role === "nurse" && (
               <>
-                {field(Stethoscope, "Nursing Specialization", p.specialization)}
-                {field(FileText, "Nursing Council Reg No", p.license_number || p.registration_number)}
+                {field(Stethoscope, "Engagement Type", p.nurse_type === "part_time" ? "Part-Time On-Demand Nurse" : "Full-Time Nurse", true)}
+                {field(Stethoscope, "Nursing Specialization", p.specialization || (Array.isArray(p.specializations) ? p.specializations.join(", ") : ""))}
+                {field(FileText, "Nursing Council Reg No", p.nursing_license_number || p.license_number || p.registration_number)}
                 {field(MapPin, "Service City", p.district || p.city)}
               </>
             )}

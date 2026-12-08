@@ -188,15 +188,20 @@ def _create_role_profile(table: str, profile_data: dict) -> dict:
             try:
                 result = supabase.table(table).insert(payload).execute()
                 if result.data and len(result.data) > 0:
-                    if table == "phlebotomists" and payload.get("user_id"):
-                        # Anchor the collector's 20 km service radius on the
+                    if table in ("phlebotomists", "nurses") and payload.get("user_id"):
+                        # Anchor the field provider's service radius on the
                         # address they registered, before their first duty
                         # toggle. Geocoding is an HTTP call — keep it off the
                         # request; _ensure_base_location never raises.
                         import threading
                         from app.services.dispatch_engine import UniversalDispatchEngine
+                        target_fn = (
+                            UniversalDispatchEngine._ensure_base_location
+                            if table == "phlebotomists"
+                            else UniversalDispatchEngine._ensure_nurse_base_location
+                        )
                         threading.Thread(
-                            target=UniversalDispatchEngine._ensure_base_location,
+                            target=target_fn,
                             args=(payload["user_id"],), daemon=True,
                         ).start()
                     return result.data[0]
@@ -373,19 +378,25 @@ def _build_profile_data(user: UserSignup, user_id: str) -> dict:
         }
 
     elif user.role == UserRole.NURSE:
+        nurse_type = user.nurse_type.value if getattr(user, "nurse_type", None) else "part_time"
         return {
             **base,
+            "nurse_type": nurse_type,
             "nursing_license_number": user.nursing_license_number or "",
             "qualification": user.qualification or "",
             "specializations": user.nursing_specializations or [],
             "years_of_experience": user.years_of_experience or 0,
+            "city": getattr(user, "city", None) or "",
+            "district": getattr(user, "district", None) or "",
+            "base_pincode": getattr(user, "pincode", None) or "",
             "is_online": False,
             "current_lat": None,
             "current_lng": None,
-            "service_radius_km": 10.0,
+            "service_radius_km": 20.0 if nurse_type == "full_time" else 15.0,
             "rating": 5.0,
             "acceptance_rate": 100.0,
             "total_completed": 0,
+            "scope_of_services": getattr(user, "scope_of_services", None) or [],
             "verification_status": "pending",
         }
 
@@ -1287,27 +1298,39 @@ async def get_me(current_user: dict = Depends(get_current_user)):
                                 user[k] = v
                         current_v_status = str(r_data.get("verification_status") or "pending").lower()
                         if current_v_status != "verified":
-                            # Self-healing auto-verification for phlebotomists with valid certification on file
+                            # Self-healing auto-verification for phlebotomists & nurses with complete credentials on file
+                            should_heal = False
+                            heal_table = None
                             if role_str == "phlebotomist":
                                 cert = str(r_data.get("certification_number") or "").strip()
                                 if len(cert) >= 3:
-                                    current_v_status = "verified"
+                                    should_heal = True
+                                    heal_table = "phlebotomists"
+                            elif role_str == "nurse":
+                                lic = str(r_data.get("nursing_license_number") or "").strip()
+                                qual = str(r_data.get("qualification") or "").strip()
+                                if len(lic) >= 4 and len(qual) >= 2:
+                                    should_heal = True
+                                    heal_table = "nurses"
+
+                            if should_heal and heal_table:
+                                current_v_status = "verified"
+                                try:
+                                    now_iso = datetime.now(timezone.utc).isoformat()
+                                    supabase.table(heal_table).update({
+                                        "verification_status": "verified",
+                                        "verified_at": now_iso,
+                                    }).eq("user_id", current_user["sub"]).execute()
                                     try:
-                                        now_iso = datetime.now(timezone.utc).isoformat()
-                                        supabase.table("phlebotomists").update({
-                                            "verification_status": "verified",
-                                            "verified_at": now_iso,
-                                        }).eq("user_id", current_user["sub"]).execute()
-                                        try:
-                                            supabase.table("users").update({"verification_status": "verified"}).eq("id", current_user["sub"]).execute()
-                                        except Exception:
-                                            pass
-                                        try:
-                                            supabase.table("provider_directory").update({"verification_status": "verified"}).eq("user_id", current_user["sub"]).execute()
-                                        except Exception:
-                                            pass
-                                    except Exception as a_err:
-                                        logger.debug(f"Auto-verify phlebotomist sync error: {a_err}")
+                                        supabase.table("users").update({"verification_status": "verified"}).eq("id", current_user["sub"]).execute()
+                                    except Exception:
+                                        pass
+                                    try:
+                                        supabase.table("provider_directory").update({"verification_status": "verified"}).eq("user_id", current_user["sub"]).execute()
+                                    except Exception:
+                                        pass
+                                except Exception as a_err:
+                                    logger.debug(f"Auto-verify {role_str} sync error: {a_err}")
                         user["verification_status"] = current_v_status
                 except Exception as r_err:
                     logger.warning(f"Could not enrich role profile from {role_table}: {r_err}")

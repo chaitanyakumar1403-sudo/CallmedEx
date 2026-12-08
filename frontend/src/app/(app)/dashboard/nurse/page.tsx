@@ -154,6 +154,7 @@ const CUSTOM_CATEGORIES = [
 
 interface NurseJob {
   id: string;
+  dispatch_id?: string;
   booking_id?: string;
   patient_id?: string;
   patient_name?: string;
@@ -168,6 +169,28 @@ interface NurseJob {
   total_price?: number;
   status?: string;
   priority?: string;
+  awaiting_confirmation?: boolean;
+  offer_id?: string;
+  assignment_mode?: string;
+  series_id?: string;
+  series_day?: number;
+  series_total_days?: number;
+}
+
+interface RosterEntry {
+  roster_date: string;
+  status: string;
+  shift_window?: string;
+}
+
+function getISTDateString(offsetDays = 0): string {
+  const now = new Date();
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+  const ist = new Date(utc + 5.5 * 3600000 + offsetDays * 86400000);
+  const y = ist.getFullYear();
+  const m = String(ist.getMonth() + 1).padStart(2, "0");
+  const d = String(ist.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export default function NurseDashboard() {
@@ -176,7 +199,11 @@ export default function NurseDashboard() {
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showToolsModal, setShowToolsModal] = useState(false);
-  const [onDuty, setOnDuty] = useState(true);
+  const [onDuty, setOnDuty] = useState(false);
+  const [dutyUpdating, setDutyUpdating] = useState(false);
+  const [rosterMap, setRosterMap] = useState<Record<string, RosterEntry>>({});
+  const [rosterNotice, setRosterNotice] = useState<string | null>(null);
+  const [scheduleActionNotice, setScheduleActionNotice] = useState<string | null>(null);
 
   // Procedure Catalog State
   const [procedures, setProcedures] = useState<NursingProcedure[]>(DEFAULT_EXCEL_PROCEDURES);
@@ -195,19 +222,17 @@ export default function NurseDashboard() {
   const [tomorrowCount, setTomorrowCount] = useState(0);
   const [upcomingCount, setUpcomingCount] = useState(0);
 
-  // Bedside Vitals Studio State
-  const [activeBookingId, setActiveBookingId] = useState("bk-nurse-01");
-  const [vitalsPatient, setVitalsPatient] = useState("Lakshmi Narayana (72 Yrs / M)");
-  const [bpSystolic, setBpSystolic] = useState("128");
-  const [bpDiastolic, setBpDiastolic] = useState("82");
-  const [pulse, setPulse] = useState("76");
+  // Bedside Vitals Studio State (bound dynamically to real assigned visits)
+  const [activeBookingId, setActiveBookingId] = useState("");
+  const [vitalsPatient, setVitalsPatient] = useState("");
+  const [bpSystolic, setBpSystolic] = useState("120");
+  const [bpDiastolic, setBpDiastolic] = useState("80");
+  const [pulse, setPulse] = useState("74");
   const [spo2, setSpo2] = useState("98");
   const [temp, setTemp] = useState("98.6");
-  const [glucose, setGlucose] = useState("114");
+  const [glucose, setGlucose] = useState("110");
   const [gcs, setGcs] = useState("15");
-  const [bedsideNotes, setBedsideNotes] = useState(
-    "Patient is alert and conscious. Sterile wound dressing complete with povidone-iodine. Margins healthy without purulent discharge. Tolerating oral fluids well."
-  );
+  const [bedsideNotes, setBedsideNotes] = useState("");
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -226,26 +251,17 @@ export default function NurseDashboard() {
             if (data.success && (data.data?.role === "nurse" || data.data?.role === "admin" || data.data?.is_owner || data.data?.master_owner)) {
               nurseData = {
                 ...data.data,
-                full_name: data.data.role === "nurse" ? data.data.full_name : (data.data.full_name || "Sister Priya Sharma"),
+                full_name: data.data.full_name || "Registered Nurse",
                 role: "nurse",
               };
+              setOnDuty(Boolean(data.data?.is_online));
             }
           } catch {}
         }
 
         if (!nurseData) {
-          if (process.env.NODE_ENV === "development" || token === "mock-nurse-token") {
-            nurseData = {
-              id: "usr-nurse-1",
-              full_name: "Priyanka Sharma, RN",
-              role: "nurse",
-              mobile: "+91 98480 12345",
-              email: "priyanka.nurse@callmedex.com",
-            };
-          } else {
-            router.push("/auth/login");
-            return;
-          }
+          router.push("/auth/login");
+          return;
         }
         setProfile(nurseData);
 
@@ -285,18 +301,159 @@ export default function NurseDashboard() {
       });
       if (res.ok) {
         const data = await res.json();
-        setScheduledJobs(data.jobs || []);
+        const jobs: NurseJob[] = data.jobs || [];
+        setScheduledJobs(jobs);
+        if (jobs.length > 0 && !activeBookingId) {
+          const first = jobs[0];
+          if (first.booking_id) setActiveBookingId(first.booking_id);
+          setVitalsPatient(`${first.patient_name || "Patient"}${first.patient_age_gender ? ` (${first.patient_age_gender})` : ""}`);
+        }
       }
     } catch (e) {
       console.error("Failed to load nurse jobs:", e);
     } finally {
       setScheduleLoading(false);
     }
-  }, [scheduleTimeframe]);
+  }, [scheduleTimeframe, activeBookingId]);
+
+  const rosterDates = useMemo(
+    () => Array.from({ length: 14 }, (_, idx) => getISTDateString(idx)),
+    []
+  );
+
+  const fetchRoster = useCallback(async () => {
+    const token = getToken();
+    if (!token || rosterDates.length === 0) return;
+    try {
+      const res = await fetch(
+        `${apiBase}/api/nurse/roster?from_date=${rosterDates[0]}&to_date=${rosterDates[rosterDates.length - 1]}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const map: Record<string, RosterEntry> = {};
+        for (const r of data.roster || []) {
+          map[r.roster_date] = r;
+        }
+        setRosterMap(map);
+      }
+    } catch {
+      // Ignore transient roster fetch error
+    }
+  }, [rosterDates]);
+
+  const handleToggleDuty = async () => {
+    const token = getToken();
+    if (!token || dutyUpdating) return;
+    const nextDuty = !onDuty;
+    setDutyUpdating(true);
+    setOnDuty(nextDuty);
+    try {
+      const res = await fetch(`${apiBase}/api/dispatch/toggle-duty`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ is_online: nextDuty }),
+      });
+      if (!res.ok) {
+        setOnDuty(!nextDuty);
+      }
+    } catch {
+      setOnDuty(!nextDuty);
+    } finally {
+      setDutyUpdating(false);
+    }
+  };
+
+  const handleRosterChange = async (dateStr: string, selection: string) => {
+    const token = getToken();
+    if (!token) return;
+    setRosterNotice(null);
+    const status = selection.startsWith("half_day:") ? "half_day" : selection;
+    const shift_window = selection === "half_day:morning"
+      ? "morning"
+      : selection === "half_day:evening"
+      ? "evening"
+      : "all_day";
+    try {
+      const res = await fetch(`${apiBase}/api/nurse/availability`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ date: dateStr, status, shift_window }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setRosterMap((prev) => ({
+          ...prev,
+          [dateStr]: { roster_date: dateStr, status, shift_window },
+        }));
+        if (data.warning) {
+          setRosterNotice(data.warning);
+          fetchNurseJobs();
+        } else {
+          setRosterNotice(`Updated availability for ${dateStr} to ${selection.replace(":", " ")}.`);
+        }
+      }
+    } catch {
+      setRosterNotice("Failed to update roster availability.");
+    }
+  };
+
+  const handleConfirmAdvanceJob = async (dispatchId: string) => {
+    const token = getToken();
+    if (!token) return;
+    setScheduleActionNotice(null);
+    try {
+      const res = await fetch(`${apiBase}/api/nurse/jobs/${dispatchId}/confirm`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.confirmed) {
+        setScheduleActionNotice("Visit confirmed and added to your active doorstep schedule.");
+        fetchNurseJobs();
+      } else {
+        setScheduleActionNotice(data.detail || "Could not confirm visit.");
+      }
+    } catch {
+      setScheduleActionNotice("Network error confirming visit.");
+    }
+  };
+
+  const handleDeclineAdvanceJob = async (dispatchId: string) => {
+    const token = getToken();
+    if (!token) return;
+    setScheduleActionNotice(null);
+    try {
+      const res = await fetch(`${apiBase}/api/nurse/jobs/${dispatchId}/decline`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.declined) {
+        setScheduleActionNotice(
+          data.reassigned
+            ? "Visit declined and automatically reassigned to the next nearby nurse."
+            : "Visit declined and sent to city nurse radar."
+        );
+        fetchNurseJobs();
+      } else {
+        setScheduleActionNotice(data.detail || "Could not decline visit.");
+      }
+    } catch {
+      setScheduleActionNotice("Network error declining visit.");
+    }
+  };
 
   useEffect(() => {
     fetchNurseJobs();
-  }, [fetchNurseJobs]);
+    fetchRoster();
+  }, [fetchNurseJobs, fetchRoster]);
 
   // Pre-fetch count badges for Today, Tomorrow, Upcoming
   useEffect(() => {
@@ -454,6 +611,10 @@ export default function NurseDashboard() {
 
   // Sync Vitals to EHR API
   const handleSyncVitals = async () => {
+    if (!activeBookingId) {
+      setSyncStatus("Please select an active or scheduled visit booking first.");
+      return;
+    }
     setIsSyncing(true);
     setSyncStatus("Encrypting and syncing vitals to patient EHR and supervising physician...");
     const token = getToken();
@@ -472,30 +633,28 @@ export default function NurseDashboard() {
           gcs: parseInt(gcs, 10) || 15,
         },
         procedure_notes: bedsideNotes,
-        wound_care_notes: "Aseptic technique maintained. Sterile dressings applied.",
+        wound_care_notes: bedsideNotes || "Aseptic technique maintained.",
       };
 
-      if (token && activeBookingId) {
-        await fetch(`${apiBase}/api/nurse/visits/${activeBookingId}/vitals`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(payload),
-        }).catch(() => {});
-      }
-
-      setTimeout(() => {
+      const res = await fetch(`${apiBase}/api/nurse/visits/${activeBookingId}/vitals`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
         setSyncStatus(
-          "Bedside Vitals and Clinical Documentation successfully logged and synchronized to Patient EHR and Supervising Doctor."
+          data.message || "Bedside Vitals and Clinical Documentation saved and shared with Patient EHR."
         );
-        setIsSyncing(false);
-      }, 700);
+      } else {
+        setSyncStatus(data.detail || "Unable to save vitals. Verify you are assigned to this booking.");
+      }
     } catch {
-      setSyncStatus(
-        "Bedside Case Sheet saved to local clinical storage and queued for doctor review."
-      );
+      setSyncStatus("Network error communicating with Clinical EHR server.");
+    } finally {
       setIsSyncing(false);
     }
   };
@@ -503,10 +662,11 @@ export default function NurseDashboard() {
   // Teleport from Schedule to Bedside Studio
   const handleStartBedsideVisit = (job: NurseJob) => {
     if (job.booking_id) setActiveBookingId(job.booking_id);
-    setVitalsPatient(`${job.patient_name || "Patient"} (${job.patient_age_gender || "Adult"})`);
+    setVitalsPatient(`${job.patient_name || "Patient"}${job.patient_age_gender ? ` (${job.patient_age_gender})` : ""}`);
     setBedsideNotes(
-      `Doorstep visit for ${job.service_name || job.procedure || "Clinical Nursing Care"}. Patient greeted at ${job.patient_address || "residence"}.`
+      `Doorstep visit for ${job.service_name || job.procedure || "Clinical Nursing Care"} at ${job.patient_address || "patient residence"}.`
     );
+    setSyncStatus(null);
     setActiveTab("vitals");
   };
 
@@ -613,14 +773,15 @@ export default function NurseDashboard() {
           </div>
           <h1 className="cm-nurse-title">Clinical Doorstep Nursing Care Station</h1>
           <p className="cm-nurse-subtitle">
-            Connected to Visakhapatnam Clinical Command Network • Real-Time On-Duty Dispatch Active
+            {profile?.city || "Local"} Nursing Command Network · {profile?.nurse_type === "part_time" ? "Part-Time On-Demand Nurse" : "Full-Time Staff Nurse"}
           </p>
         </div>
 
         <div className="cm-nurse-header-actions">
           <button
             type="button"
-            onClick={() => setOnDuty(!onDuty)}
+            disabled={dutyUpdating}
+            onClick={handleToggleDuty}
             className={
               onDuty
                 ? "cm-nurse-duty-toggle cm-nurse-duty-toggle--on"
@@ -628,7 +789,7 @@ export default function NurseDashboard() {
             }
           >
             <Clock size={14} />
-            {onDuty ? "On-Duty • Receiving Doorstep Dispatches" : "Off-Duty • Paused"}
+            {onDuty ? "On-Duty • Receiving Doorstep Dispatches" : "Off-Duty • Radar Paused"}
           </button>
         </div>
       </div>
@@ -973,16 +1134,39 @@ export default function NurseDashboard() {
       {activeTab === "vitals" && (
         <div className="cm-nurse-container">
           <div className="cm-nurse-vitals-form">
-            {/* Patient Header with Dynamic Triage Assessment */}
+            {/* Patient & Booking Selector with Dynamic Triage Assessment */}
             <div className="cm-nurse-patient-row">
-              <div>
-                <label className="cm-nurse-patient-label">Active Bedside Patient</label>
-                <input
-                  type="text"
-                  value={vitalsPatient}
-                  onChange={(e) => setVitalsPatient(e.target.value)}
-                  className="cm-nurse-patient-input"
-                />
+              <div className="cm-nurse-vitals-selector-box">
+                <label className="cm-nurse-patient-label">Select Assigned Visit Booking</label>
+                {scheduledJobs.length > 0 ? (
+                  <select
+                    value={activeBookingId}
+                    onChange={(e) => {
+                      const bId = e.target.value;
+                      setActiveBookingId(bId);
+                      const matched = scheduledJobs.find((j) => j.booking_id === bId);
+                      if (matched) {
+                        setVitalsPatient(`${matched.patient_name || "Patient"}${matched.patient_age_gender ? ` (${matched.patient_age_gender})` : ""}`);
+                      }
+                    }}
+                    className="cm-nurse-patient-input"
+                  >
+                    <option value="">-- Choose a doorstep visit booking --</option>
+                    {scheduledJobs.filter((j) => j.booking_id).map((j) => (
+                      <option key={j.id} value={j.booking_id}>
+                        {j.patient_name || "Patient"} · {j.service_name || j.procedure || "Nursing Visit"} ({j.scheduled_date || "Today"})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    placeholder="No active assigned visit selected — accept a visit in Doorstep Dispatch or Schedule"
+                    value={vitalsPatient}
+                    onChange={(e) => setVitalsPatient(e.target.value)}
+                    className="cm-nurse-patient-input"
+                  />
+                )}
               </div>
 
               <div className="cm-nurse-header-actions">
@@ -993,7 +1177,7 @@ export default function NurseDashboard() {
                   {triageAssessment.label}
                 </span>
                 <span className="cm-nurse-badge-council">
-                  Booking #{activeBookingId.slice(0, 10)}
+                  {activeBookingId ? `Booking #${activeBookingId.slice(0, 10)}` : "No Visit Selected"}
                 </span>
               </div>
             </div>
@@ -1184,7 +1368,7 @@ export default function NurseDashboard() {
 
             <button
               type="button"
-              disabled={isSyncing}
+              disabled={isSyncing || !activeBookingId}
               onClick={handleSyncVitals}
               className="cm-nurse-submit-btn"
             >
@@ -1195,10 +1379,74 @@ export default function NurseDashboard() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-          TAB 4: ADVANCE HOME VISIT SLOTS & SCHEDULE
+          TAB 4: ADVANCE HOME VISIT SLOTS, CONFIRMATIONS & 14-DAY ROSTER
       ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "schedule" && (
         <div className="cm-nurse-container">
+          {/* 14-Day Nurse Shift & Leave Self-Service Roster */}
+          <div className="cm-nurse-roster-card">
+            <div className="cm-nurse-roster-head">
+              <div>
+                <h3 className="cm-nurse-roster-title">My 14-Day Shift &amp; Availability Roster</h3>
+                <p className="cm-nurse-roster-sub">
+                  Mark Morning Half-Day, Evening Half-Day, or Leave. Marking leave auto-reassigns near-term scheduled visits to nearby verified nurses.
+                </p>
+              </div>
+              <span className="cm-nurse-badge-council">
+                {profile?.nurse_type === "part_time" ? "Part-Time Shift Rules" : "Full-Time Priority Roster"}
+              </span>
+            </div>
+
+            <div className="cm-nurse-roster-grid">
+              {rosterDates.map((d) => {
+                const entry = rosterMap[d];
+                const currentVal = entry
+                  ? entry.status === "half_day"
+                    ? `half_day:${entry.shift_window === "evening" ? "evening" : "morning"}`
+                    : entry.status
+                  : "available";
+                const cardClass =
+                  currentVal === "leave" || currentVal === "unavailable"
+                    ? "cm-nurse-roster-day cm-nurse-roster-day--leave"
+                    : currentVal.startsWith("half_day")
+                    ? "cm-nurse-roster-day cm-nurse-roster-day--half"
+                    : "cm-nurse-roster-day";
+                const dObj = new Date(`${d}T00:00:00`);
+                const label = Number.isNaN(dObj.getTime())
+                  ? d
+                  : dObj.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+                return (
+                  <div key={d} className={cardClass}>
+                    <span className="cm-nurse-roster-day__label">{label}</span>
+                    <select
+                      aria-label={`Availability for ${d}`}
+                      value={currentVal}
+                      onChange={(e) => handleRosterChange(d, e.target.value)}
+                      className="cm-nurse-roster-day__select"
+                    >
+                      <option value="available">Available (Full Day)</option>
+                      <option value="half_day:morning">Half-Day (Morning)</option>
+                      <option value="half_day:evening">Half-Day (Evening)</option>
+                      <option value="leave">Leave / Off</option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+
+            {rosterNotice && (
+              <div className="cm-nurse-roster-notice" role="status">
+                {rosterNotice}
+              </div>
+            )}
+          </div>
+
+          {scheduleActionNotice && (
+            <div className="cm-nurse-sync-box" role="status">
+              <CheckCircle2 size={16} /> {scheduleActionNotice}
+            </div>
+          )}
+
           <div className="cm-nurse-schedule-bar">
             <div className="cm-nurse-timeframe-tabs">
               <button
@@ -1270,13 +1518,18 @@ export default function NurseDashboard() {
                         </span>
                         <span
                           className={
-                            job.priority === "high"
+                            job.priority === "high" || job.priority === "urgent"
                               ? "cm-nurse-priority-badge cm-nurse-priority-badge--high"
                               : "cm-nurse-priority-badge cm-nurse-priority-badge--normal"
                           }
                         >
-                          {job.status || "Confirmed"}
+                          {job.awaiting_confirmation ? "Awaiting Confirmation" : job.status || "Confirmed"}
                         </span>
+                        {Number(job.series_total_days) > 1 && (
+                          <span className="cm-nurse-series-tag">
+                            Day {job.series_day || 1} of {job.series_total_days}
+                          </span>
+                        )}
                       </div>
 
                       <h3 className="cm-nurse-visit-name">
@@ -1289,39 +1542,60 @@ export default function NurseDashboard() {
                           <strong>Procedure:</strong> {job.service_name || job.procedure || "Clinical Nursing Care"}
                         </div>
                         <div>
-                          <strong>Address:</strong> {job.patient_address || "Visakhapatnam"}
+                          <strong>Address:</strong> {job.patient_address || "Patient Address"}
                         </div>
                       </div>
                     </div>
 
                     <div className="cm-nurse-slot-actions">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const q = encodeURIComponent(job.patient_address || "Visakhapatnam");
-                          window.open(`https://maps.google.com/?q=${q}`, "_blank");
-                        }}
-                        className="cm-nurse-btn-action-map"
-                      >
-                        <Navigation size={13} /> Open Maps
-                      </button>
+                      {job.awaiting_confirmation ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmAdvanceJob(job.dispatch_id || job.id)}
+                            className="cm-nurse-btn-action-start"
+                          >
+                            <CheckCircle2 size={14} /> Confirm Visit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeclineAdvanceJob(job.dispatch_id || job.id)}
+                            className="cm-nurse-btn-action-decline"
+                          >
+                            <X size={14} /> Decline &amp; Reassign
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const q = encodeURIComponent(job.patient_address || "India");
+                              window.open(`https://maps.google.com/?q=${q}`, "_blank");
+                            }}
+                            className="cm-nurse-btn-action-map"
+                          >
+                            <Navigation size={13} /> Open Maps
+                          </button>
 
-                      {job.patient_phone && (
-                        <a
-                          href={`tel:${job.patient_phone}`}
-                          className="cm-nurse-btn-action-call"
-                        >
-                          <Phone size={13} /> Call
-                        </a>
+                          {job.patient_phone && (
+                            <a
+                              href={`tel:${job.patient_phone}`}
+                              className="cm-nurse-btn-action-call"
+                            >
+                              <Phone size={13} /> Call
+                            </a>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleStartBedsideVisit(job)}
+                            className="cm-nurse-btn-action-start"
+                          >
+                            <HeartPulse size={14} /> Start Bedside Visit
+                          </button>
+                        </>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleStartBedsideVisit(job)}
-                        className="cm-nurse-btn-action-start"
-                      >
-                        <HeartPulse size={14} /> Start Bedside Visit
-                      </button>
                     </div>
                   </div>
                 ))
@@ -1337,7 +1611,7 @@ export default function NurseDashboard() {
       {activeTab === "profile" && (
         <div className="cm-nurse-container">
           <SelfieVerificationCard />
-          <DashboardProfile profile={profile} role="nurse" />
+          <DashboardProfile profile={profile} role="nurse" onProfileUpdated={setProfile} />
         </div>
       )}
     </DashboardShell>

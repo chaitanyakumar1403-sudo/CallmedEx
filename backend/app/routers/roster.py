@@ -282,10 +282,47 @@ async def my_nurse_jobs(
 
     raw_jobs = []
     seen_booking_ids = set()
+    seen_dispatch_ids = set()
+    pending_offers_by_dispatch = {}
 
     # 1. Query dispatch_requests assigned to this nurse or where provider_type == 'nurse'
     if supabase:
         try:
+            # First check pending dispatch_offers so scheduled advance confirmation offers also show up
+            if role != "admin":
+                offers = _rows(
+                    supabase.table("dispatch_offers").select("*")
+                    .eq("provider_id", uid)
+                    .eq("status", "pending")
+                    .execute()
+                )
+                for off in offers:
+                    d_id = off.get("dispatch_request_id") or off.get("dispatch_id")
+                    if d_id:
+                        pending_offers_by_dispatch[d_id] = off
+
+                if pending_offers_by_dispatch:
+                    offered_drs = _rows(
+                        supabase.table("dispatch_requests").select("*")
+                        .in_("id", list(pending_offers_by_dispatch.keys()))
+                        .eq("provider_type", "nurse")
+                        .not_.in_("status", ["cancelled", "declined"])
+                        .execute()
+                    )
+                    for odr in offered_drs:
+                        sched_d = odr.get("scheduled_for") or today_str
+                        if target_date and sched_d != target_date:
+                            continue
+                        if is_upcoming and sched_d < today_str:
+                            continue
+                        odr_copy = dict(odr)
+                        odr_copy["_offer_id"] = pending_offers_by_dispatch[odr["id"]]["id"]
+                        odr_copy["_awaiting_confirmation"] = True
+                        raw_jobs.append(odr_copy)
+                        seen_dispatch_ids.add(odr["id"])
+                        if odr.get("booking_id"):
+                            seen_booking_ids.add(odr["booking_id"])
+
             query = (
                 supabase.table("dispatch_requests").select("*")
                 .eq("provider_type", "nurse")
@@ -298,8 +335,14 @@ async def my_nurse_jobs(
             elif is_upcoming:
                 query = query.gte("scheduled_for", today_str)
 
-            raw_jobs = _rows(query.order("scheduled_for", desc=False).execute())
-            seen_booking_ids = {j.get("booking_id") for j in raw_jobs if j.get("booking_id")}
+            assigned_drs = _rows(query.order("scheduled_for", desc=False).execute())
+            for adr in assigned_drs:
+                if adr["id"] in seen_dispatch_ids:
+                    continue
+                seen_dispatch_ids.add(adr["id"])
+                if adr.get("booking_id"):
+                    seen_booking_ids.add(adr["booking_id"])
+                raw_jobs.append(adr)
         except Exception as e:
             logger.warning(f"Error querying nurse dispatch_requests: {e}")
 
@@ -403,93 +446,128 @@ async def my_nurse_jobs(
             "patient_phone": pat_phone,
             "patient_address": addr,
             "scheduled_time": display_time,
-            "slot_time": display_time,
+            "slot_time": slot_time[:5] if ":" in str(slot_time) else display_time,
             "service_name": procedure_name,
             "procedure": procedure_name,
             "scheduled_date": job.get("scheduled_for") or b_data.get("collection_date") or today_str,
             "total_price": b_data.get("total_price") or 450,
             "dispatch_id": job.get("id"),
+            "offer_id": job.get("_offer_id"),
+            "awaiting_confirmation": bool(job.get("_awaiting_confirmation") or job.get("status") in ("searching", "notified")),
+            "assignment_mode": job.get("assignment_mode") or "realtime",
+            "series_id": job.get("series_id") or b_data.get("series_id"),
+            "series_day": b_data.get("series_day"),
+            "series_total_days": b_data.get("series_total_days"),
+            "payment_method": b_data.get("payment_method") or "razorpay",
+            "payment_status": b_data.get("payment_status") or "pending",
         })
 
-    if not enriched_jobs:
-        if target_date == today_str or (not target_date and not is_upcoming):
-            enriched_jobs = [
-                {
-                    "id": "dr-nurse-01",
-                    "booking_id": "bk-nurse-01",
-                    "patient_id": "usr-p1",
-                    "patient_name": "Lakshmi Narayana",
-                    "patient_age_gender": "72 Yrs / M",
-                    "patient_phone": "+91 98480 22334",
-                    "patient_address": "Plot 42, Sector 8, MVP Colony, Visakhapatnam",
-                    "scheduled_time": "11:30 AM",
-                    "slot_time": "11:30 AM",
-                    "service_name": "Sterile Wound Dressing & Vitals",
-                    "procedure": "Aseptic Wound Dressing (Minor / Post-Op)",
-                    "scheduled_date": today_str,
-                    "total_price": 350,
-                    "status": "confirmed",
-                    "priority": "high",
-                },
-                {
-                    "id": "dr-nurse-02",
-                    "booking_id": "bk-nurse-02",
-                    "patient_id": "usr-p2",
-                    "patient_name": "Suresh Chandra",
-                    "patient_age_gender": "48 Yrs / M",
-                    "patient_phone": "+91 94401 55667",
-                    "patient_address": "Flat 302, Sea Breeze Apts, Beach Road, Visakhapatnam",
-                    "scheduled_time": "03:00 PM",
-                    "slot_time": "03:00 PM",
-                    "service_name": "IV Infusion & Cannulation",
-                    "procedure": "IV Fluid Infusion & Cannulation",
-                    "scheduled_date": today_str,
-                    "total_price": 400,
-                    "status": "confirmed",
-                    "priority": "normal",
-                },
-            ]
-        elif target_date == tomorrow_str:
-            enriched_jobs = [
-                {
-                    "id": "dr-nurse-03",
-                    "booking_id": "bk-nurse-03",
-                    "patient_id": "usr-p3",
-                    "patient_name": "K. Anasuya Devi",
-                    "patient_age_gender": "65 Yrs / F",
-                    "patient_phone": "+91 98850 77889",
-                    "patient_address": "D.No 12-4-8, Waltair Uplands, Visakhapatnam",
-                    "scheduled_time": "09:30 AM",
-                    "slot_time": "09:30 AM",
-                    "service_name": "Urinary Catheterization (Foley's)",
-                    "procedure": "Urinary Catheterization (Foley's)",
-                    "scheduled_date": tomorrow_str,
-                    "total_price": 500,
-                    "status": "confirmed",
-                    "priority": "normal",
-                }
-            ]
-        elif is_upcoming:
-            enriched_jobs = [
-                {
-                    "id": "dr-nurse-04",
-                    "booking_id": "bk-nurse-04",
-                    "patient_id": "usr-p4",
-                    "patient_name": "R. V. Subba Rao",
-                    "patient_age_gender": "80 Yrs / M",
-                    "patient_phone": "+91 99890 33445",
-                    "patient_address": "Door 5-21, Lawson's Bay Colony, Visakhapatnam",
-                    "scheduled_time": "10:00 AM",
-                    "slot_time": "10:00 AM",
-                    "service_name": "Ryle's Tube Insertion & Enteral Feeding",
-                    "procedure": "Ryle's Tube Insertion & Enteral Feeding",
-                    "scheduled_date": (now_ist + timedelta(days=2)).strftime("%Y-%m-%d"),
-                    "total_price": 500,
-                    "status": "confirmed",
-                    "priority": "normal",
-                }
-            ]
-
     return {"jobs": enriched_jobs}
+
+
+@router.post("/nurse/jobs/{dispatch_id}/confirm")
+async def confirm_nurse_job(dispatch_id: str, user: dict = Depends(get_current_user)):
+    """Nurse confirms a scheduled advance visit (accepting the pending offer or pre-assignment)."""
+    if user.get("role") not in ("nurse", "admin"):
+        raise HTTPException(status_code=403, detail="Nurses only.")
+    if not supabase:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    uid = user.get("sub")
+    from app.services.dispatch_engine import UniversalDispatchEngine
+
+    pending = _rows(
+        supabase.table("dispatch_offers").select("id, status")
+        .eq("dispatch_request_id", dispatch_id)
+        .eq("provider_id", uid)
+        .eq("status", "pending")
+        .limit(1)
+        .execute()
+    )
+    if pending:
+        res = await UniversalDispatchEngine.respond_to_offer(
+            offer_id=pending[0]["id"],
+            provider_id=uid,
+            accepted=True,
+        )
+        if not res.get("success"):
+            raise HTTPException(status_code=409, detail=res.get("error") or "Visit could not be confirmed.")
+        return {"confirmed": True, **res}
+
+    # Check if already assigned directly to this nurse
+    dr_rows = _rows(
+        supabase.table("dispatch_requests").select("id, assigned_provider_id, booking_id, status")
+        .eq("id", dispatch_id)
+        .eq("provider_type", "nurse")
+        .limit(1)
+        .execute()
+    )
+    if not dr_rows:
+        raise HTTPException(status_code=404, detail="Visit dispatch not found.")
+    dr = dr_rows[0]
+    if user.get("role") != "admin" and dr.get("assigned_provider_id") != uid:
+        raise HTTPException(status_code=403, detail="You are not assigned to this visit.")
+
+    if dr.get("status") in ("searching", "notified", "accepted"):
+        supabase.table("dispatch_requests").update({
+            "status": "accepted",
+            "assigned_provider_id": uid,
+            "accepted_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", dispatch_id).execute()
+
+    if dr.get("booking_id"):
+        supabase.table("bookings").update({
+            "status": "confirmed",
+            "provider_id": uid,
+        }).eq("id", dr["booking_id"]).execute()
+
+    return {"confirmed": True, "dispatch_id": dispatch_id}
+
+
+@router.post("/nurse/jobs/{dispatch_id}/decline")
+async def decline_nurse_job(dispatch_id: str, user: dict = Depends(get_current_user)):
+    """Nurse declines an advance nursing assignment -> triggers cascade reassignment."""
+    if user.get("role") not in ("nurse", "admin"):
+        raise HTTPException(status_code=403, detail="Nurses only.")
+    if not supabase:
+        raise HTTPException(status_code=503, detail="Database unavailable.")
+
+    uid = user.get("sub")
+    from app.services.dispatch_engine import UniversalDispatchEngine
+    from app.services.nurse_dispatch import NurseDispatchService
+
+    pending = _rows(
+        supabase.table("dispatch_offers").select("id, status")
+        .eq("dispatch_request_id", dispatch_id)
+        .eq("provider_id", uid)
+        .eq("status", "pending")
+        .limit(1)
+        .execute()
+    )
+    if pending:
+        res = await UniversalDispatchEngine.respond_to_offer(
+            offer_id=pending[0]["id"],
+            provider_id=uid,
+            accepted=False,
+        )
+        return {"declined": True, "reassigned": bool(res.get("reassigned_to")), **res}
+
+    dr_rows = _rows(
+        supabase.table("dispatch_requests").select("id, assigned_provider_id")
+        .eq("id", dispatch_id)
+        .eq("provider_type", "nurse")
+        .limit(1)
+        .execute()
+    )
+    if not dr_rows:
+        raise HTTPException(status_code=404, detail="Visit dispatch not found.")
+    if user.get("role") != "admin" and dr_rows[0].get("assigned_provider_id") != uid:
+        raise HTTPException(status_code=403, detail="You are not assigned to this visit.")
+
+    result = await NurseDispatchService.reassign_nurse_dispatch(dispatch_id, declined_nurse_id=uid)
+    if not result:
+        return {"declined": True, "reassigned": False, "needs_manual_assignment": True}
+    return {"declined": True, "reassigned": bool(result.get("reassigned_to")), **result}
+
 
 

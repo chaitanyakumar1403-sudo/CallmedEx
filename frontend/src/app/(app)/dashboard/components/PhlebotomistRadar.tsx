@@ -37,6 +37,8 @@ interface Props {
   /** Pre-assigned for a booked slot and not travelling yet: shows who is
    *  coming and when, never a live distance or ETA. */
   scheduled?: { date?: string | null; time?: string | null };
+  /** 'phlebotomist' | 'nurse' */
+  providerType?: string;
 }
 
 const SEARCHING = new Set(['searching', 'provider_notified']);
@@ -66,9 +68,14 @@ export const PhlebotomistRadar: React.FC<Props> = ({
   candidates = [],
   locationSource,
   scheduled,
+  providerType = 'phlebotomist',
 }) => {
   const searching = SEARCHING.has(status);
   const visitLabel = scheduled ? formatVisit(scheduled.date, scheduled.time) : '';
+  const isNurse = providerType === 'nurse';
+  const roleSingular = isNurse ? 'nurse' : 'collector';
+  const rolePlural = isNurse ? 'nurses' : 'collectors';
+  const roleCap = isNurse ? 'Nurse' : 'Collector';
 
   return (
     <div
@@ -87,14 +94,20 @@ export const PhlebotomistRadar: React.FC<Props> = ({
             {searching
               ? <Search style={{ width: 16, height: 16, color: '#15803d' }} />
               : <Compass style={{ width: 16, height: 16, color: '#15803d' }} />}
-            {searching ? 'Finding a collector near you' : scheduled ? 'Collector assigned' : 'Live collection tracking'}
+            {searching
+              ? `Finding a ${roleSingular} near you`
+              : scheduled
+              ? `${roleCap} assigned`
+              : isNurse
+              ? 'Live nurse tracking'
+              : 'Live collection tracking'}
           </h3>
           <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: '#15803d' }}>
             {searching
-              ? 'Your request has gone out to verified collectors in your area.'
+              ? `Your request has gone out to verified ${rolePlural} in your area.`
               : scheduled
-              ? 'Live tracking starts when your collector sets out for your slot.'
-              : 'Real-time location from your collector’s device.'}
+              ? `Live tracking starts when your ${roleSingular} sets out for your slot.`
+              : `Real-time location from your ${roleSingular}’s device.`}
           </p>
         </div>
 
@@ -116,11 +129,11 @@ export const PhlebotomistRadar: React.FC<Props> = ({
             candidates.length > 0 ? (
               <>
                 <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#0f172a' }}>
-                  {candidates.length} collector{candidates.length === 1 ? '' : 's'} notified
+                  {candidates.length} {candidates.length === 1 ? roleSingular : rolePlural} notified
                 </div>
                 {candidates.slice(0, 4).map((c, i) => (
                   <div
-                    key={`${c.first_name ?? 'collector'}-${i}`}
+                    key={`${c.first_name ?? roleSingular}-${i}`}
                     style={{
                       display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                       fontSize: '0.78rem', color: '#334155', paddingTop: 4,
@@ -128,7 +141,7 @@ export const PhlebotomistRadar: React.FC<Props> = ({
                     }}
                   >
                     <span style={{ fontWeight: 600 }}>
-                      {c.first_name || 'Collector'}
+                      {c.first_name || roleCap}
                       {typeof c.rating === 'number' && (
                         <span style={{ color: '#64748b', fontWeight: 500 }}> · {c.rating.toFixed(1)}★</span>
                       )}
@@ -142,18 +155,18 @@ export const PhlebotomistRadar: React.FC<Props> = ({
               </>
             ) : (
               <div style={{ fontSize: '0.8rem', color: '#334155' }}>
-                Still searching for an available collector. We will notify you the
+                Still searching for an available {roleSingular}. We will notify you the
                 moment someone accepts.
               </div>
             )
           ) : (
             <>
               <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
-                {phleboName || 'Your collector'}
+                {phleboName || `Your ${roleSingular}`}
               </div>
               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                 {scheduled
-                  ? `Home sample collection${visitLabel ? ` · ${visitLabel}` : ''}`
+                  ? `${isNurse ? 'Home nursing visit' : 'Home sample collection'}${visitLabel ? ` · ${visitLabel}` : ''}`
                   : <>
                       {typeof distanceKm === 'number' ? `${distanceKm.toFixed(1)} km away` : 'Location updating…'}
                       {typeof speedKmh === 'number' && speedKmh > 0 ? ` · ${Math.round(speedKmh)} km/h` : ''}
@@ -183,8 +196,8 @@ export const PhlebotomistRadar: React.FC<Props> = ({
           </div>
           <div style={{ fontSize: '0.66rem', color: '#bae6fd', marginTop: 4, lineHeight: 1.2 }}>
             {otpPin
-              ? (status === 'arrived' ? 'Share code with your collector now' : 'Share only upon phlebotomist arrival')
-              : (status === 'provider_accepted' || status === 'en_route' ? 'Generating doorstep OTP…' : 'Appears upon collector arrival')}
+              ? (status === 'arrived' ? `Share code with your ${roleSingular} now` : `Share only upon ${roleSingular} arrival`)
+              : (status === 'provider_accepted' || status === 'en_route' ? 'Generating doorstep OTP…' : `Appears upon ${roleSingular} arrival`)}
           </div>
         </div>
       </div>

@@ -9061,3 +9061,109 @@ input[type="radio"] {
   border-radius: 10px !important; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.25) inset, 0 10px 22px -12px rgba(14, 165, 233, 0.95); }
 .cm-glass-widget-modal .cm-advisor-btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, rgba(3, 116, 178, 0.98) 0%, rgba(8, 150, 216, 0.95) 100%) !important; }
 .cm-glass-widget-modal .cm-advisor-btn-primary:disabled { opacity: 0.5; box-shadow: none; }
+
+/* ── Nurse 14-Day Roster & Schedule Enhancements ── */
+.cm-nurse-roster-card {
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-lg);
+  padding: var(--cm-4) var(--cm-5);
+  margin-bottom: var(--cm-4);
+}
+.cm-nurse-roster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cm-2);
+  margin-bottom: var(--cm-3);
+}
+.cm-nurse-roster-title {
+  margin: 0;
+  font-size: var(--cm-text-base);
+  font-weight: 800;
+  color: var(--cm-ink);
+}
+.cm-nurse-roster-sub {
+  margin: 2px 0 0;
+  font-size: var(--cm-text-xs);
+  color: var(--cm-ink-3);
+}
+.cm-nurse-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: var(--cm-2);
+}
+.cm-nurse-roster-day {
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-md);
+  padding: var(--cm-2);
+  background: var(--cm-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cm-nurse-roster-day--leave {
+  background: var(--cm-urgent-surface);
+  border-color: var(--cm-urgent-line);
+}
+.cm-nurse-roster-day--half {
+  background: var(--cm-waiting-surface);
+  border-color: var(--cm-waiting-line);
+}
+.cm-nurse-roster-day__label {
+  font-size: var(--cm-text-xs);
+  font-weight: 800;
+  color: var(--cm-ink);
+}
+.cm-nurse-roster-day__select {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line-strong);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+}
+.cm-nurse-roster-notice {
+  margin-top: var(--cm-3);
+  padding: var(--cm-2) var(--cm-3);
+  border-radius: var(--cm-radius-md);
+  background: var(--cm-waiting-surface);
+  border: 1px solid var(--cm-waiting-line);
+  color: var(--cm-ink);
+  font-size: var(--cm-text-xs);
+  font-weight: 600;
+}
+.cm-nurse-btn-action-decline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--cm-urgent-surface);
+  color: var(--cm-urgent);
+  border: 1px solid var(--cm-urgent-line);
+  padding: var(--cm-2) var(--cm-3);
+  border-radius: var(--cm-radius-md);
+  font-size: var(--cm-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+.cm-nurse-vitals-selector-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 240px;
+}
+.cm-nurse-series-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--cm-radius-full);
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: var(--cm-active-surface);
+  color: var(--cm-active);
+  border: 1px solid var(--cm-active-line);
+}
+

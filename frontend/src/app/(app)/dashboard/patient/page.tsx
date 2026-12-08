@@ -175,6 +175,33 @@ export default function PatientDashboard() {
   const [reorderBooking, setReorderBooking] = useState<any>(null);
   const [reorderLoading, setReorderLoading] = useState(false);
 
+  // Nurse Bedside Care & Vitals Logs Modal State
+  const [nurseLogsModal, setNurseLogsModal] = useState<{ open: boolean; booking: any; logs: any[]; loading: boolean; error: string }>({
+    open: false,
+    booking: null,
+    logs: [],
+    loading: false,
+    error: "",
+  });
+
+  const openNurseLogs = async (booking: any) => {
+    setNurseLogsModal({ open: true, booking, logs: [], loading: true, error: "" });
+    try {
+      const token = localStorage.getItem("token");
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/nurse/visits/${booking.id}/logs`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setNurseLogsModal({ open: true, booking, logs: data.logs || [], loading: false, error: "" });
+      } else {
+        setNurseLogsModal({ open: true, booking, logs: [], loading: false, error: data.detail || "Could not load bedside care logs." });
+      }
+    } catch {
+      setNurseLogsModal({ open: true, booking, logs: [], loading: false, error: "Network error loading bedside care logs." });
+    }
+  };
+
   // Dispatch Modal State
   const [showDispatchModal, setShowDispatchModal] = useState(false);
 
@@ -1128,7 +1155,7 @@ export default function PatientDashboard() {
                                     </button>
                                   </>
                                 )}
-                                {(b.provider_type === "phlebotomist" || b.service_type === "lab_test" || b.service_type === "home_collection") && (
+                                {(b.provider_type === "phlebotomist" || b.provider_type === "nurse" || b.service_type === "lab_test" || b.service_type === "home_collection" || b.service_type === "nurse_visit") && (
                                   <button
                                     type="button"
                                     className="cm-btn cm-btn--secondary cm-btn--sm"
@@ -1146,7 +1173,7 @@ export default function PatientDashboard() {
                                       } catch {}
                                       window.scrollTo({ top: 320, behavior: "smooth" });
                                     }}
-                                    title="View collector live tracking & OTP on top"
+                                    title="View live tracking & OTP on top"
                                   >
                                     <ShieldCheck size={14} /> Tracking & OTP
                                   </button>
@@ -1383,10 +1410,11 @@ export default function PatientDashboard() {
             lang={lang}
           />
 
-          {/* Phlebotomist Cold-Chain Radar */}
+          {/* Phlebotomist / Nurse Live Radar */}
           {FEATURE_FLAGS.ENABLE_PHLEBO_RADAR && trackingLive
-            && (trackingData.provider_type || "phlebotomist") === "phlebotomist" && (
+            && ["phlebotomist", "nurse"].includes(trackingData.provider_type || "phlebotomist") && (
             <PhlebotomistRadar
+              providerType={trackingData.provider_type || "phlebotomist"}
               status={trackingData.status}
               phleboName={trackingData.provider?.name}
               etaMinutes={trackingData.provider?.eta_minutes}
@@ -1484,7 +1512,7 @@ export default function PatientDashboard() {
                     </span>
                     <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 800, color: "var(--cm-ink)", display: "flex", alignItems: "center", gap: 6 }}>
                       <Bike size={18} style={{ color: "var(--cm-active)" }} />
-                      {t.rapido.title}
+                      {providerType === "nurse" ? "Live Home Nurse Radar" : t.rapido.title}
                     </h3>
                     {!isReal && (
                       <span style={{ fontSize: "0.65rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", background: "var(--cm-warn-surface, #FBF0DC)", color: "var(--cm-warn, #8A5606)", border: "1px solid var(--cm-warn-line, #E4C88C)", padding: "2px 6px", borderRadius: 4 }}>
@@ -1599,7 +1627,7 @@ export default function PatientDashboard() {
                 </div>
                 <div className="cm-rapido-step">
                   <div className="cm-rapido-step__bar" />
-                  <div className="cm-rapido-step__label">{t.rapido.steps.inLab}</div>
+                  <div className="cm-rapido-step__label">{providerType === "nurse" ? "Care In Progress" : t.rapido.steps.inLab}</div>
                 </div>
               </div>
 
@@ -1719,13 +1747,15 @@ export default function PatientDashboard() {
                     <div className="cm-rapido-otp-card">
                       <div>
                         <div style={{ fontSize: "0.72rem", color: "rgba(255,255,255,0.75)", textTransform: "uppercase", letterSpacing: "0.8px", fontWeight: 700 }}>
-                          Doorstep Sample Verification
+                          {providerType === "nurse" ? "Doorstep Nurse Verification" : "Doorstep Sample Verification"}
                         </div>
                         <h4 style={{ margin: "1px 0 4px 0", fontSize: "0.98rem", color: "#fff", fontWeight: 800 }}>
-                          {t.rapido.otpTitle}
+                          {providerType === "nurse" ? "Share Arrival OTP with Nurse" : t.rapido.otpTitle}
                         </h4>
                         <p style={{ margin: 0, fontSize: "0.78rem", color: "rgba(255,255,255,0.85)", maxWidth: 440, lineHeight: 1.4 }}>
-                          {t.rapido.otpDesc}
+                          {providerType === "nurse"
+                            ? "Give this 6-digit PIN to your verified nurse only when they arrive at your doorstep."
+                            : t.rapido.otpDesc}
                         </p>
                       </div>
 
@@ -1858,7 +1888,14 @@ export default function PatientDashboard() {
                     {booking.service_type === "lab_test" ? <Activity size={20} /> : booking.service_type === "video_consult" ? <Video size={20} /> : <Stethoscope size={20} />}
                   </div>
                   <div className="cm-pbk-card__text">
-                    <div className="cm-pbk-card__kind">{bookingKindLabel(booking.service_type)}</div>
+                    <div className="cm-pbk-card__kind">
+                      {bookingKindLabel(booking.service_type)}
+                      {Number(booking.series_total_days) > 1 && (
+                        <span style={{ marginLeft: 8, fontSize: "0.68rem", background: "#e0f2fe", color: "#0369a1", padding: "1px 7px", borderRadius: 999, fontWeight: 700 }}>
+                          Day {booking.series_day || 1} of {booking.series_total_days}
+                        </span>
+                      )}
+                    </div>
                     <div className="cm-pbk-card__name">{shown.title}</div>
                     <div className="cm-pbk-card__meta">
                       {[formatSlot(booking.slot_start), shown.total != null ? formatINR(shown.total) : ""].filter(Boolean).join(" · ")}
@@ -1888,7 +1925,7 @@ export default function PatientDashboard() {
                         <Video size={14} /> Join Consult
                       </button>
                     )}
-                    {(booking.service_type === "lab_test" || booking.service_type === "home_collection") && !isClosed && (
+                    {(booking.service_type === "lab_test" || booking.service_type === "home_collection" || booking.service_type === "nurse_visit" || booking.provider_type === "nurse") && !isClosed && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -1918,7 +1955,16 @@ export default function PatientDashboard() {
                         }}
                         className="cm-pbk-btn"
                       >
-                        <Bike size={14} /> {t.bookings.trackPhlebo}
+                        <Bike size={14} /> {booking.provider_type === "nurse" || booking.service_type === "nurse_visit" ? "Track Nurse" : t.bookings.trackPhlebo}
+                      </button>
+                    )}
+                    {(booking.service_type === "nurse_visit" || booking.provider_type === "nurse") && (
+                      <button
+                        type="button"
+                        onClick={() => openNurseLogs(booking)}
+                        className="cm-pbk-btn"
+                      >
+                        <Activity size={14} /> Care Logs
                       </button>
                     )}
                     {trackNotice === booking.id && (
@@ -2183,6 +2229,81 @@ export default function PatientDashboard() {
                 {reorderLoading ? t.reorderModal.processing : t.reorderModal.confirm}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Nurse Bedside Care & Vitals Logs Modal */}
+      {nurseLogsModal.open && (
+        <div
+          style={{
+            position: "fixed", inset: 0, zIndex: 1000, background: "rgba(15, 23, 42, 0.55)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem",
+          }}
+        >
+          <div
+            style={{
+              background: "var(--cm-surface)", borderRadius: 16, maxWidth: 560, width: "100%",
+              padding: "1.5rem", border: "1px solid var(--cm-line)", maxHeight: "85vh", overflowY: "auto",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800, color: "var(--cm-ink)" }}>
+                Bedside Nursing Vitals & Care Logs
+              </h3>
+              <button
+                type="button"
+                onClick={() => setNurseLogsModal({ open: false, booking: null, logs: [], loading: false, error: "" })}
+                className="cm-btn cm-btn--ghost cm-btn--sm"
+              >
+                Close
+              </button>
+            </div>
+            {nurseLogsModal.loading ? (
+              <p style={{ color: "var(--cm-ink-3)", fontSize: "0.9rem" }}>Loading care logs…</p>
+            ) : nurseLogsModal.error ? (
+              <p style={{ color: "var(--cm-urgent)", fontSize: "0.88rem" }}>{nurseLogsModal.error}</p>
+            ) : nurseLogsModal.logs.length === 0 ? (
+              <p style={{ color: "var(--cm-ink-3)", fontSize: "0.88rem" }}>
+                No vitals or wound care entries logged yet for this visit. Your nurse will update this chart during the bedside visit.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {nurseLogsModal.logs.map((log: any, idx: number) => {
+                  const v = log.vitals || {};
+                  const bpSys = log.bp_systolic ?? v.bp_systolic;
+                  const bpDia = log.bp_diastolic ?? v.bp_diastolic;
+                  const pulseVal = log.pulse ?? v.heart_rate ?? v.pulse;
+                  const spo2Val = log.spo2 ?? v.spo2;
+                  const tempVal = log.temperature ?? v.temperature_f;
+                  const sugarVal = log.blood_sugar ?? v.blood_glucose;
+                  return (
+                  <div
+                    key={log.id || idx}
+                    style={{ background: "var(--cm-surface-2)", borderRadius: 12, padding: "0.9rem", border: "1px solid var(--cm-line)", fontSize: "0.82rem" }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, marginBottom: 6 }}>
+                      <span>Recorded Care Entry #{nurseLogsModal.logs.length - idx}</span>
+                      <span style={{ color: "var(--cm-ink-3)" }}>
+                        {log.created_at || log.recorded_at ? new Date(log.created_at || log.recorded_at).toLocaleString("en-IN") : ""}
+                      </span>
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 6, marginBottom: 6 }}>
+                      {bpSys && <div><strong>BP:</strong> {bpSys}/{bpDia || "—"}</div>}
+                      {pulseVal && <div><strong>Pulse:</strong> {pulseVal} bpm</div>}
+                      {spo2Val && <div><strong>SpO2:</strong> {spo2Val}%</div>}
+                      {tempVal && <div><strong>Temp:</strong> {tempVal}°F</div>}
+                      {sugarVal && <div><strong>Sugar:</strong> {sugarVal} mg/dL</div>}
+                      {v.gcs && <div><strong>GCS:</strong> {v.gcs}/15</div>}
+                    </div>
+                    {(log.wound_care_notes || log.wound_notes) && <div><strong>Wound / Dressing Notes:</strong> {log.wound_care_notes || log.wound_notes}</div>}
+                    {log.procedure_notes && <div><strong>Procedure Notes:</strong> {log.procedure_notes}</div>}
+                    {log.medications_given && <div><strong>Medications:</strong> {log.medications_given}</div>}
+                  </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

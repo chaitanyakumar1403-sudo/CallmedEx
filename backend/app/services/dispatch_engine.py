@@ -346,6 +346,7 @@ class UniversalDispatchEngine:
         role_table = {"phlebotomist": "phlebotomists", "nurse": "nurses"}.get(provider_type)
         verified_ids: set = set()
         phleb_types: dict = {}
+        nurse_types: dict = {}
         if role_table:
             uids = [
                 (p.get("user_id") or (p.get("users") or {}).get("id"))
@@ -354,12 +355,23 @@ class UniversalDispatchEngine:
             uids = [u for u in dict.fromkeys(uids) if u]
             if uids:
                 try:
-                    columns = "user_id, verification_status, phleb_type" if provider_type == "phlebotomist" else "user_id, verification_status"
-                    rows = (
-                        supabase.table(role_table)
-                        .select(columns)
-                        .in_("user_id", uids).execute()
-                    ).data or []
+                    columns = (
+                        "user_id, verification_status, phleb_type"
+                        if provider_type == "phlebotomist"
+                        else "user_id, verification_status, nurse_type"
+                    )
+                    try:
+                        rows = (
+                            supabase.table(role_table)
+                            .select(columns)
+                            .in_("user_id", uids).execute()
+                        ).data or []
+                    except Exception:
+                        rows = (
+                            supabase.table(role_table)
+                            .select("user_id, verification_status")
+                            .in_("user_id", uids).execute()
+                        ).data or []
                     verified_ids = {
                         r["user_id"] for r in rows
                         if (r.get("verification_status") or "") == "verified"
@@ -367,6 +379,11 @@ class UniversalDispatchEngine:
                     if provider_type == "phlebotomist":
                         phleb_types = {
                             r["user_id"]: (r.get("phleb_type") or "").lower()
+                            for r in rows
+                        }
+                    elif provider_type == "nurse":
+                        nurse_types = {
+                            r["user_id"]: (r.get("nurse_type") or "").lower()
                             for r in rows
                         }
                 except Exception as e:
@@ -413,9 +430,19 @@ class UniversalDispatchEngine:
             # Full-time phlebotomists serve a 20 km radius; part-time ones the
             # platform radius (15 km by default).
             effective_radius = radius_km
-            if provider_type == "phlebotomist":
-                p_type = phleb_types.get(user_id) or (p.get("phleb_type") or "").lower()
-                if p_type in ("full_time", "full-time", "ft"):
+            if provider_type in ("phlebotomist", "nurse"):
+                type_val = (
+                    phleb_types.get(user_id)
+                    if provider_type == "phlebotomist"
+                    else nurse_types.get(user_id)
+                )
+                is_ft = (
+                    type_val
+                    or p.get("phleb_type")
+                    or p.get("nurse_type")
+                    or ""
+                ).lower() in ("full_time", "full-time", "ft")
+                if is_ft:
                     effective_radius = max(radius_km, FULL_TIME_PHLEBO_RADIUS_KM)
 
             if ignore_radius or dist <= effective_radius:
@@ -504,8 +531,6 @@ class UniversalDispatchEngine:
                     .select("*, users!inner(id, full_name, mobile, email, role, registrant_role)")
                     .eq("is_online", True)
                     .eq("verification_status", "verified")
-                    .not_.is_("current_lat", "null")
-                    .not_.is_("current_lng", "null")
                     .execute()
                 )
             else:
@@ -1117,6 +1142,12 @@ class UniversalDispatchEngine:
                 "status": "expired",
             }).eq("dispatch_request_id", dispatch_id).neq("id", offer_id).eq("status", "pending").execute()
 
+            # Ensure 6-digit arrival OTP is generated immediately on acceptance
+            try:
+                OTPService.generate_otp(dispatch_id)
+            except Exception:
+                pass
+
             # Send tracking email to patient
             try:
                 # Fetch provider name and dispatch info in parallel (reduces N+1 to 2 queries)
@@ -1236,7 +1267,39 @@ class UniversalDispatchEngine:
             # Re-offering that booking to a stranger would silently change the
             # deal, so tell the patient instead and let them choose again.
             if declined_offer.get("distance_km") is None:
+                # Advance nursing offers carry distance_km or may be targeted advance assignments;
+                # only cancel direct named-provider bookings (doctor/physio/dietitian) where distance is None
+                # and assignment_mode != 'advance'.
+                dr_check = (
+                    supabase.table("dispatch_requests")
+                    .select("provider_type, assignment_mode")
+                    .eq("id", dispatch_id)
+                    .limit(1)
+                    .execute()
+                ).data or []
+                if dr_check and dr_check[0].get("provider_type") == "nurse" and dr_check[0].get("assignment_mode") == "advance":
+                    from app.services.nurse_dispatch import NurseDispatchService
+                    await NurseDispatchService.reassign_nurse_dispatch(
+                        dispatch_id=dispatch_id,
+                        declined_nurse_id=declined_offer.get("provider_id"),
+                    )
+                    return
                 await UniversalDispatchEngine._cancel_declined_direct(dispatch_id)
+                return
+
+            dr_meta = (
+                supabase.table("dispatch_requests")
+                .select("provider_type, assignment_mode")
+                .eq("id", dispatch_id)
+                .limit(1)
+                .execute()
+            ).data or []
+            if dr_meta and dr_meta[0].get("provider_type") == "nurse" and dr_meta[0].get("assignment_mode") == "advance":
+                from app.services.nurse_dispatch import NurseDispatchService
+                await NurseDispatchService.reassign_nurse_dispatch(
+                    dispatch_id=dispatch_id,
+                    declined_nurse_id=declined_offer.get("provider_id"),
+                )
                 return
 
             from app.workers.tasks.dispatch import _try_re_fan_out
@@ -1539,6 +1602,23 @@ class UniversalDispatchEngine:
 
         if new_status in ("en_route", "arrived", "in_progress", "completed"):
             await UniversalDispatchEngine._notify_patient_of_status(dispatch_row, new_status)
+
+        if new_status == "completed" and isinstance(dispatch_row, dict) and dispatch_row.get("provider_type") == "nurse":
+            assigned_uid = dispatch_row.get("assigned_provider_id")
+            if assigned_uid and supabase:
+                try:
+                    n_row = (
+                        supabase.table("nurses")
+                        .select("total_completed")
+                        .eq("user_id", assigned_uid)
+                        .limit(1)
+                        .execute()
+                    ).data or []
+                    if n_row:
+                        cur_count = int(n_row[0].get("total_completed") or 0)
+                        supabase.table("nurses").update({"total_completed": cur_count + 1}).eq("user_id", assigned_uid).execute()
+                except Exception:
+                    pass
 
         return {"success": True, "dispatch": dispatch_row}
 
@@ -1926,6 +2006,61 @@ class UniversalDispatchEngine:
             logger.warning(f"Base location backfill failed for {user_id}: {e}")
 
     @staticmethod
+    def _ensure_nurse_base_location(
+        user_id: str,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+    ) -> None:
+        """Anchor a nurse's base location from registered address, live fix, or city. Never raises."""
+        if not supabase:
+            return
+        try:
+            try:
+                rows = (
+                    supabase.table("nurses")
+                    .select("base_lat, base_lng, current_lat, current_lng")
+                    .eq("user_id", user_id).limit(1).execute()
+                ).data or []
+            except Exception:
+                # Fallback if base_lat/base_lng columns are not migrated yet
+                rows = (
+                    supabase.table("nurses")
+                    .select("current_lat, current_lng")
+                    .eq("user_id", user_id).limit(1).execute()
+                ).data or []
+            if not rows:
+                return
+            row = rows[0]
+            if row.get("base_lat") is not None and row.get("base_lng") is not None:
+                return
+
+            base_lat, base_lng = UniversalDispatchEngine._geocode_registered_address(user_id)
+            if base_lat is None or base_lng is None:
+                base_lat, base_lng = lat, lng
+            if base_lat is None or base_lng is None:
+                base_lat = row.get("current_lat")
+                base_lng = row.get("current_lng")
+            if base_lat is None or base_lng is None:
+                return
+
+            try:
+                supabase.table("nurses").update({
+                    "base_lat": float(base_lat), "base_lng": float(base_lng),
+                }).eq("user_id", user_id).execute()
+            except Exception:
+                pass
+            if row.get("current_lat") is None or row.get("current_lng") is None:
+                try:
+                    supabase.table("nurses").update({
+                        "current_lat": float(base_lat), "current_lng": float(base_lng),
+                    }).eq("user_id", user_id).execute()
+                except Exception:
+                    pass
+            logger.info(f"Backfilled base location ({base_lat}, {base_lng}) for nurse {user_id}")
+        except Exception as e:
+            logger.warning(f"Nurse base location backfill failed for {user_id}: {e}")
+
+    @staticmethod
     async def toggle_online(
         user_id: str,
         provider_type: str,
@@ -1945,15 +2080,15 @@ class UniversalDispatchEngine:
         # collector as location-unknown. Resolve it once, here, the first time
         # they come on duty.
         if is_online and provider_type == "phlebotomist":
-            # A collector with no centre can be offered nothing (dispatch is
-            # centre-bound) and can hand their tubes in nowhere. Nothing in
-            # signup ever set it, so it depended entirely on an admin noticing.
-            # Bind them to the centre that serves their own district.
             await asyncio.to_thread(
                 UniversalDispatchEngine._ensure_processing_centre, user_id
             )
             await asyncio.to_thread(
                 UniversalDispatchEngine._ensure_base_location, user_id, lat, lng
+            )
+        elif is_online and provider_type == "nurse":
+            await asyncio.to_thread(
+                UniversalDispatchEngine._ensure_nurse_base_location, user_id, lat, lng
             )
 
         location_data = {
@@ -2117,6 +2252,49 @@ class UniversalDispatchEngine:
                     provider_location["eta_minutes"] = UniversalDispatchEngine.estimate_eta_minutes(
                         dist, dispatch.get("provider_type", "nurse")
                     )
+            else:
+                try:
+                    u_fb = (
+                        supabase.table("users")
+                        .select("full_name, mobile")
+                        .eq("id", dispatch["assigned_provider_id"])
+                        .limit(1)
+                        .execute()
+                    )
+                    if u_fb.data:
+                        dist_fb = dispatch.get("estimated_distance_km")
+                        provider_location = {
+                            "name": u_fb.data[0].get("full_name"),
+                            "mobile": u_fb.data[0].get("mobile"),
+                            "lat": None,
+                            "lng": None,
+                            "distance_km": round(float(dist_fb), 2) if dist_fb is not None else None,
+                            "eta_minutes": (
+                                UniversalDispatchEngine.estimate_eta_minutes(
+                                    float(dist_fb), dispatch.get("provider_type", "nurse")
+                                )
+                                if dist_fb is not None
+                                else dispatch.get("estimated_eta_minutes")
+                            ),
+                        }
+                except Exception as fb_err:
+                    logger.warning(f"Fallback provider lookup failed for {dispatch_id}: {fb_err}")
+
+            if provider_location and dispatch.get("provider_type") == "nurse":
+                try:
+                    n_res = (
+                        supabase.table("nurses")
+                        .select("qualification, years_of_experience, nursing_license_number")
+                        .eq("user_id", dispatch["assigned_provider_id"])
+                        .limit(1)
+                        .execute()
+                    )
+                    if n_res.data:
+                        nr = n_res.data[0]
+                        provider_location["qualification"] = nr.get("qualification") or "Registered Nurse"
+                        provider_location["years_of_experience"] = nr.get("years_of_experience")
+                except Exception:
+                    pass
 
         if provider_location and dispatch.get("assigned_provider_id") and supabase:
             try:
@@ -2164,8 +2342,9 @@ class UniversalDispatchEngine:
                     pid = o.get("provider_id")
                     full_name = names.get(pid, "")
                     summary = summaries.get(pid or "") or {}
+                    default_label = UniversalDispatchEngine._provider_labels(dispatch.get("provider_type"))[0]
                     searching_candidates.append({
-                        "first_name": (full_name.split(" ")[0] if full_name else "Collector"),
+                        "first_name": (full_name.split(" ")[0] if full_name else default_label),
                         "distance_km": o.get("distance_km"),
                         "eta_minutes": (
                             UniversalDispatchEngine.estimate_eta_minutes(

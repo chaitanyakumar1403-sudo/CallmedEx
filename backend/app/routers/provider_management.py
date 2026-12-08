@@ -190,6 +190,8 @@ class ProviderProfileUpdate(BaseModel):
     home_delivery: Optional[bool] = None
     available_24x7: Optional[bool] = None
     service_radius_km: Optional[float] = Field(None, gt=0, le=50)
+    nurse_type: Optional[str] = None
+    phleb_type: Optional[str] = None
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1111,13 +1113,14 @@ async def update_provider_profile(
         lic_val = (body.medical_license_number or "").strip()
         if lic_val:
             role_updates["nursing_license_number"] = lic_val
-            role_updates["license_number"] = lic_val
         if body.qualification is not None:
             role_updates["qualification"] = body.qualification
-        if body.specialization is not None:
-            role_updates["specialization"] = body.specialization
         if body.years_of_experience is not None:
             role_updates["years_of_experience"] = body.years_of_experience
+        if body.nurse_type in ("full_time", "part_time"):
+            role_updates["nurse_type"] = body.nurse_type
+        if body.service_radius_km is not None:
+            role_updates["service_radius_km"] = body.service_radius_km
     elif role == "dentist":
         lic_val = (body.medical_license_number or "").strip()
         if lic_val:
@@ -1164,14 +1167,25 @@ async def update_provider_profile(
             role_updates["languages_spoken"] = body.languages_spoken
 
     if role_table and role_updates and supabase:
-        try:
-            up_res = supabase.table(role_table).update(role_updates).eq("user_id", user_id).execute()
-            if not up_res.data:
-                role_updates["id"] = str(uuid.uuid4())
-                role_updates["user_id"] = user_id
-                supabase.table(role_table).insert(role_updates).execute()
-        except Exception as e:
-            logger.error(f"Failed to update role table {role_table}: {e}")
+        from app.routers.auth import _unknown_column
+        payload = dict(role_updates)
+        for _ in range(len(payload) + 1):
+            try:
+                up_res = supabase.table(role_table).update(payload).eq("user_id", user_id).execute()
+                if not up_res.data:
+                    insert_payload = {**payload, "id": str(uuid.uuid4()), "user_id": user_id}
+                    supabase.table(role_table).insert(insert_payload).execute()
+                break
+            except Exception as e:
+                bad = _unknown_column(str(e), payload)
+                if bad:
+                    logger.warning(f"Dropping unknown column {bad!r} while updating {role_table}")
+                    payload.pop(bad, None)
+                    if not payload:
+                        break
+                else:
+                    logger.error(f"Failed to update role table {role_table}: {e}")
+                    break
 
     # ─── Automatic Structural Verification Check on Profile Save ──────────────
     verification_status = "pending"

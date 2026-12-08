@@ -494,6 +494,7 @@ export default function SignupPage() {
         body.hospital_clinic_name = formData.get("hospital_clinic_name");
       }
       if (role === "nurse") {
+        body.nurse_type = formData.get("nurse_type") || "part_time";
         body.nursing_license_number = formData.get("nursing_license_number");
         body.qualification = formData.get("qualification");
         body.years_of_experience = Number(formData.get("years_of_experience")) || 0;
@@ -1277,6 +1278,13 @@ export default function SignupPage() {
           {role === "nurse" && (
             <div className="card-section">
               <h4>Nursing Professional Details</h4>
+              <div className="form-group" style={{ marginBottom: 16 }}>
+                <label className="form-label">Nurse Duty Type *</label>
+                <div style={{ display: "flex", gap: 16 }}>
+                  <label className="form-checkbox"><input type="radio" name="nurse_type" value="full_time" /> Full Time (20 km priority coverage &amp; scheduled visits)</label>
+                  <label className="form-checkbox"><input type="radio" name="nurse_type" value="part_time" defaultChecked /> Part Time / On-Demand Local Visits</label>
+                </div>
+              </div>
               <div className="form-row">
                 <div className="form-group">
                   <label className="form-label">Nursing License Number *</label>

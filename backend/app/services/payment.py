@@ -147,19 +147,49 @@ class PaymentService:
         if not supabase:
             raise LookupError("Booking records are unavailable.")
 
-        rows = (
-            supabase.table("bookings")
-            .select("id, patient_id, total_price, final_amount")
-            .eq("id", booking_id)
-            .limit(1)
-            .execute()
-        ).data or []
+        try:
+            rows = (
+                supabase.table("bookings")
+                .select("id, patient_id, total_price, final_amount, series_id, service_type")
+                .eq("id", booking_id)
+                .limit(1)
+                .execute()
+            ).data or []
+        except Exception:
+            rows = (
+                supabase.table("bookings")
+                .select("id, patient_id, total_price, final_amount, service_type")
+                .eq("id", booking_id)
+                .limit(1)
+                .execute()
+            ).data or []
         if not rows:
             raise LookupError("Booking not found.")
 
         booking = rows[0]
         if str(booking.get("patient_id")) != str(patient_id):
             raise PermissionError("This booking belongs to another patient.")
+
+        # Multi-day nursing series billed together on primary booking checkout
+        if booking.get("series_id") and booking.get("service_type") == "nurse_visit":
+            try:
+                series_rows = (
+                    supabase.table("bookings")
+                    .select("total_price, final_amount, status")
+                    .eq("series_id", booking["series_id"])
+                    .eq("patient_id", patient_id)
+                    .not_.in_("status", ["cancelled", "slot_rejected"])
+                    .execute()
+                ).data or []
+                if len(series_rows) > 1:
+                    series_total = sum(
+                        float(r.get("final_amount") if r.get("final_amount") is not None else (r.get("total_price") or 0))
+                        for r in series_rows
+                    )
+                    if series_total > 0:
+                        return round(series_total, 2)
+            except Exception:
+                pass
 
         priced = (
             supabase.table("booking_tests")
@@ -378,6 +408,28 @@ class PaymentService:
                                 "payment_status": "paid",
                                 "updated_at": now,
                             }).eq("id", booking_id).in_("status", confirmable_statuses).execute()
+
+                            # Activate nursing visit dispatch / multi-day series synchronously upon verified payment
+                            b_meta = (
+                                supabase.table("bookings")
+                                .select("service_type")
+                                .eq("id", booking_id)
+                                .limit(1)
+                                .execute()
+                            ).data or []
+                            if b_meta and b_meta[0].get("service_type") == "nurse_visit":
+                                import asyncio
+                                from concurrent.futures import ThreadPoolExecutor
+                                from app.services.nurse_dispatch import NurseDispatchService
+                                try:
+                                    asyncio.get_running_loop()
+                                    with ThreadPoolExecutor(max_workers=1) as pool:
+                                        pool.submit(
+                                            asyncio.run,
+                                            NurseDispatchService.activate_paid_nurse_bookings(booking_id),
+                                        ).result(timeout=15)
+                                except RuntimeError:
+                                    asyncio.run(NurseDispatchService.activate_paid_nurse_bookings(booking_id))
                         except Exception as e:
                             logger.error(f"Failed to update booking {booking_id}: {e}")
 

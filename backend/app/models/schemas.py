@@ -280,6 +280,7 @@ class UserSignup(UserBase):
     service_radius_km: Optional[float] = None
 
     # Nurse-specific
+    nurse_type: Optional[PhlebType] = None
     nursing_license_number: Optional[str] = None
     nursing_specializations: Optional[List[str]] = None
 

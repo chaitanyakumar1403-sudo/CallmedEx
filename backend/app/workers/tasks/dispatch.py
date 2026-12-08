@@ -40,18 +40,48 @@ def expire_stale_dispatches(self):
         # issues a fresh round of offers, and keying on created_at cancelled
         # those brand-new offers in the very same sweep that created them.
         cutoff = (now - timedelta(minutes=DEFAULT_OFFER_WINDOW_MINUTES)).isoformat()
-        result = (
+        ist_today = (now + timedelta(hours=5, minutes=30)).date().isoformat()
+
+        # Fetch stale candidate dispatches first instead of blindly cancelling advance
+        # nursing visits scheduled for future dates/later today whose 30-min offer
+        # window or scheduled fallback hasn't fired yet.
+        stale_candidates = _rows(
             supabase.table("dispatch_requests")
-            .update({"status": "cancelled", "cancel_reason": "No provider available in your area. Please try again."})
+            .select("id, booking_id, patient_id, provider_type, assignment_mode, scheduled_for, updated_at")
             .in_("status", ["searching", "provider_notified"])
             .lte("updated_at", cutoff)
             .execute()
         )
-
-        for row in (result.data or []):
-            _alert_no_provider(row)
-
-        expired_count = len(result.data or [])
+        expired_count = 0
+        for row in stale_candidates:
+            sched_for = str(row.get("scheduled_for") or "")[:10]
+            if row.get("assignment_mode") == "advance" and sched_for and sched_for >= ist_today:
+                continue
+            # Do not cancel if an active pending offer is still within its expires_at window
+            try:
+                still_live = _rows(
+                    supabase.table("dispatch_offers")
+                    .select("id")
+                    .eq("dispatch_request_id", row["id"])
+                    .eq("status", "pending")
+                    .gt("expires_at", now.isoformat())
+                    .limit(1)
+                    .execute()
+                )
+                if still_live:
+                    continue
+            except Exception:
+                pass
+            cancelled = _rows(
+                supabase.table("dispatch_requests")
+                .update({"status": "cancelled", "cancel_reason": "No provider available in your area. Please try again."})
+                .eq("id", row["id"])
+                .in_("status", ["searching", "provider_notified"])
+                .execute()
+            )
+            if cancelled:
+                expired_count += 1
+                _alert_no_provider(cancelled[0])
         if expired_count > 0:
             logger.info(f"Expired {expired_count} stale dispatch requests")
 
@@ -329,6 +359,20 @@ def _try_re_fan_out(dispatch_id: str):
             return
 
         dispatch = dispatch_rows[0]
+
+        # Advance-mode nursing offers cascade through the nurse roster/city pool
+        # before widening to an unscheduled live radar.
+        if dispatch.get("provider_type") == "nurse" and dispatch.get("assignment_mode") == "advance":
+            import asyncio
+            from app.services.nurse_dispatch import NurseDispatchService
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(NurseDispatchService.reassign_nurse_dispatch(dispatch_id))
+            finally:
+                loop.close()
+            return
+
         fan_out_round = (dispatch.get("fan_out_round") or 0) + 1
 
         if fan_out_round > MAX_FAN_OUT_ROUNDS:
