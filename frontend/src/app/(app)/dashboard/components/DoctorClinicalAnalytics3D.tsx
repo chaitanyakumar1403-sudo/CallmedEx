@@ -9,6 +9,7 @@ type Modality = "all" | "walk_in" | "home_visit" | "online";
 interface BookingItem {
   id?: string;
   service_type?: string;
+  consultation_mode?: string;
   consultation_type?: string;
   mode?: string;
   status?: string;
@@ -293,22 +294,25 @@ export default function DoctorClinicalAnalytics3D({
   // Multiplier for demo projection if roster is empty
   const horizonMultiplier = timeHorizon === "today" ? 1 : timeHorizon === "week" ? 5 : 18;
 
+  const getModality = (b: BookingItem): "walk_in" | "home_visit" | "online" => {
+    const cm = String(b.consultation_mode || "").toLowerCase();
+    const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
+    if (cm === "online" || cm === "video" || s.includes("online") || s.includes("video") || s.includes("tele")) {
+      return "online";
+    }
+    if (cm === "home_visit" || s.includes("home") || s.includes("doorstep") || s.includes("nurse")) {
+      return "home_visit";
+    }
+    return "walk_in";
+  };
+
   // Calculate counts
   const stats = useMemo(() => {
-    let walkIn = bookings.filter((b) => {
-      const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-      return s.includes("walk") || s.includes("person") || s.includes("clinic") || s.includes("opd");
-    }).length;
+    let walkIn = bookings.filter((b) => getModality(b) === "walk_in").length;
 
-    let homeVisit = bookings.filter((b) => {
-      const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-      return s.includes("home") || s.includes("doorstep") || s.includes("visit");
-    }).length;
+    let homeVisit = bookings.filter((b) => getModality(b) === "home_visit").length;
 
-    let online = bookings.filter((b) => {
-      const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-      return s.includes("online") || s.includes("video") || s.includes("tele");
-    }).length;
+    let online = bookings.filter((b) => getModality(b) === "online").length;
 
     // Provide baseline realistic demonstration proportions when real scheduled roster is starting fresh
     if (bookings.length === 0) {

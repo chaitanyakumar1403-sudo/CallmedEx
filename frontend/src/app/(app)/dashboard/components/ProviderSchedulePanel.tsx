@@ -341,12 +341,15 @@ export default function ProviderSchedulePanel({
 
     setSavingShift(true);
     try {
-      const atOrg = shiftForm.consultation_mode === "in_person" && placeKey !== OWN && shiftForm.organization_id;
+      const isInPerson = shiftForm.consultation_mode === "in_person";
+      const atOrg = isInPerson && placeKey !== OWN && shiftForm.organization_id;
       const res = await fetch(`${apiBase}/api/providers/availability/shifts`, {
         method: "POST",
         headers: authHeaders(),
         body: JSON.stringify({
           ...shiftForm,
+          location_name: isInPerson ? shiftForm.location_name : "",
+          location_address: isInPerson ? shiftForm.location_address : "",
           organization_id: atOrg ? shiftForm.organization_id : undefined,
           branch_id: atOrg ? shiftForm.branch_id : undefined,
         }),
@@ -381,12 +384,15 @@ export default function ProviderSchedulePanel({
       return;
     }
     try {
+      const isInPerson = form.consultation_mode === "in_person";
       const res = await fetch(`${apiBase}/api/providers/availability`, {
         method: "POST",
         headers: authHeaders(),
         body: JSON.stringify({
           ...form,
-          organization_id: form.consultation_mode === "in_person" && placeKey !== OWN && form.organization_id ? form.organization_id : undefined,
+          location_name: isInPerson ? form.location_name : "",
+          location_address: isInPerson ? form.location_address : "",
+          organization_id: isInPerson && placeKey !== OWN && form.organization_id ? form.organization_id : undefined,
         }),
       });
       const data = await res.json();
@@ -1058,7 +1064,7 @@ export default function ProviderSchedulePanel({
                           </button>
                         </header>
 
-                        {group.location_name && (
+                        {m.value === "in_person" && group.location_name && (
                           <p className="cm-sched-loc">
                             <Icon as={MapPin} size={14} />
                             <span>

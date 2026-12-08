@@ -1521,49 +1521,56 @@ async def get_available_slots(
         else:
             avail_query = avail_base.eq("doctor_id", doc_ids[0])
         avail_query = avail_query.eq("day_of_week", db_day).eq("is_active", True)
-        if mode:
-            avail_query = avail_query.eq("consultation_mode", mode)
         avail_result = avail_query.execute()
 
-        # Branch-specific shift filtering
-        if org_id and org_id not in ("undefined", "null"):
-            # A walk-in at an organisation: only shifts at that exact branch.
-            # Without this the main facility (branch_id omitted) received every
-            # in-person shift the doctor had anywhere — other branches, their
-            # own clinic — so patients booked hours the doctor spends elsewhere.
-            want = branch_id if branch_id and branch_id not in ("all", "undefined", "null", "") else "main"
-            org_row = _rows(
-                supabase.table("organizations").select("id, user_id, organization_name")
-                .or_(f"id.eq.{org_id},user_id.eq.{org_id}").limit(1).execute()
+        if mode:
+            allowed_modes = (
+                ("online", "teleconsultation", "both")
+                if mode in ("online", "teleconsultation")
+                else ("in_person", "both")
+                if mode == "in_person"
+                else (mode,)
             )
-            if not org_row:
-                return {"success": True, "slots": [], "message": "Facility not found"}
-            o = org_row[0]
-            o_branches = [{"id": "main", "name": f"{o.get('organization_name') or ''} (Main Facility)"}] + [
-                {"id": str(b["id"]), "name": b.get("name")}
-                for b in _rows(supabase.table("provider_branches").select("id, name")
-                               .eq("provider_user_id", o.get("user_id")).eq("is_active", True).execute())
-            ]
             avail_result.data = [
                 a for a in (avail_result.data or [])
-                if a.get("consultation_mode") in ("in_person", "both")
-                and resolve_branch(a, o["id"], o.get("organization_name"), o_branches) == want
+                if (a.get("consultation_mode") or "in_person") in allowed_modes
             ]
-        elif branch_id and branch_id not in ("all", "undefined", "null", ""):
-            raw_avail = avail_result.data or []
-            if branch_id == "main":
-                filtered_avail = [
-                    a for a in raw_avail
-                    if not a.get("template_group_id") or "main" in (a.get("location_name") or "").lower()
+
+        # Branch-specific shift filtering applies only to physical in-person OP shifts
+        if mode in (None, "in_person", "both"):
+            if org_id and org_id not in ("undefined", "null"):
+                want = branch_id if branch_id and branch_id not in ("all", "undefined", "null", "") else "main"
+                org_row = _rows(
+                    supabase.table("organizations").select("id, user_id, organization_name")
+                    .or_(f"id.eq.{org_id},user_id.eq.{org_id}").limit(1).execute()
+                )
+                if not org_row:
+                    return {"success": True, "slots": [], "message": "Facility not found"}
+                o = org_row[0]
+                o_branches = [{"id": "main", "name": f"{o.get('organization_name') or ''} (Main Facility)"}] + [
+                    {"id": str(b["id"]), "name": b.get("name")}
+                    for b in _rows(supabase.table("provider_branches").select("id, name")
+                                   .eq("provider_user_id", o.get("user_id")).eq("is_active", True).execute())
                 ]
-            else:
-                filtered_avail = [
-                    a for a in raw_avail
-                    if a.get("template_group_id") == branch_id
+                avail_result.data = [
+                    a for a in (avail_result.data or [])
+                    if a.get("consultation_mode") in ("in_person", "both")
+                    and resolve_branch(a, o["id"], o.get("organization_name"), o_branches) == want
                 ]
-            # Use branch-filtered shifts if found, or if explicitly requested a non-main branch
-            if filtered_avail or branch_id != "main":
-                avail_result.data = filtered_avail
+            elif branch_id and branch_id not in ("all", "undefined", "null", ""):
+                raw_avail = avail_result.data or []
+                if branch_id == "main":
+                    filtered_avail = [
+                        a for a in raw_avail
+                        if not a.get("template_group_id") or "main" in (a.get("location_name") or "").lower()
+                    ]
+                else:
+                    filtered_avail = [
+                        a for a in raw_avail
+                        if a.get("template_group_id") == branch_id
+                    ]
+                if filtered_avail or branch_id != "main":
+                    avail_result.data = filtered_avail
     except Exception as e:
         logger.error(f"Error fetching availability: {e}")
         raise HTTPException(500, "Failed to fetch availability")

@@ -218,6 +218,7 @@ function BookingPageContent() {
   const [realDoctors, setRealDoctors] = useState<any[]>([]);
   // null = still loading; [] = the doctor has no published slots for that day.
   const [doctorRealSlots, setDoctorRealSlots] = useState<string[] | null>(null);
+  const [doctorSlotMeta, setDoctorSlotMeta] = useState<Record<string, { location?: string; location_address?: string; consultation_mode?: string }>>({});
   const [doctorSlotsError, setDoctorSlotsError] = useState(false);
   const [doctorSlotDuration, setDoctorSlotDuration] = useState<number>(10);
 
@@ -532,7 +533,8 @@ function BookingPageContent() {
           })
           .finally(() => setFetchingOrgs(false));
       } else if (bookingType === "video_consult" || bookingType === "home_doctor") {
-        fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/providers/search/doctors`)
+        const docModeParam = bookingType === "video_consult" ? "online" : "home_visit";
+        fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/providers/search/doctors?consultation_mode=${docModeParam}`)
           .then((r) => r.json())
           .then((data) => {
             if (data.success && data.doctors) {
@@ -634,24 +636,27 @@ function BookingPageContent() {
     }
   }, [selectedOrg?.id, bookingType]);
 
-  // Fetch real OP consultation slots for doctor based on their configured availability & slot duration
+  // Fetch real OP / Online / Home Visit consultation slots for doctor based on configured availability & slot duration
   useEffect(() => {
     const docId = doctorParam || selectedDoctor?.doctor_user_id || selectedDoctor?.id || selectedDoctor?.doctor_id;
-    const isDoc = bookingType === "doctor" || bookingType === "home_doctor" || typeParam === "doctor" || typeParam === "home_doctor" || Boolean(doctorParam);
+    const isVideoDoc = bookingType === "video_consult" || typeParam === "video_consult";
+    const isHomeDoc = bookingType === "home_doctor" || typeParam === "home_doctor";
+    const isDoc = bookingType === "doctor" || isHomeDoc || isVideoDoc || typeParam === "doctor" || Boolean(doctorParam);
     if (!docId || !selectedDate || !isDoc) {
       setDoctorRealSlots(null);
       return;
     }
-    const mode = (bookingType === "home_doctor" || typeParam === "home_doctor") ? "home_visit" : "in_person";
+    const mode = isVideoDoc ? "online" : isHomeDoc ? "home_visit" : "in_person";
     const bId = selectedBranch?.id || (typeof selectedBranch === "string" ? selectedBranch : "") || branchParam || "";
     const orgId = selectedOrg?.id || orgParam || "";
-    // At a facility, slots come from that exact branch only (main included).
+    // Facility & branch scoping only applies to physical in-person visits; online/video slots are clinic-agnostic.
     const scope = mode === "in_person" && orgId
       ? `&org_id=${encodeURIComponent(orgId)}${bId && bId !== "undefined" ? `&branch_id=${encodeURIComponent(bId)}` : ""}`
-      : (bId && bId !== "main" && bId !== "undefined") ? `&branch_id=${encodeURIComponent(bId)}` : "";
+      : (mode === "in_person" && bId && bId !== "main" && bId !== "undefined") ? `&branch_id=${encodeURIComponent(bId)}` : "";
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
     setDoctorRealSlots(null);
     setDoctorSlotsError(false);
-    fetch(`/api/providers/slots?provider_id=${encodeURIComponent(docId)}&target_date=${encodeURIComponent(selectedDate)}&mode=${mode}${scope}`)
+    fetch(`${apiBase}/api/providers/slots?provider_id=${encodeURIComponent(docId)}&target_date=${encodeURIComponent(selectedDate)}&mode=${mode}${scope}`)
       .then((r) => r.json())
       .then((data) => {
         if (!data.success || !Array.isArray(data.slots)) {
@@ -663,6 +668,15 @@ function BookingPageContent() {
         // they do not practise here that day, never "use generic hours".
         const open = data.slots.filter((s: any) => s.is_available !== false);
         setDoctorRealSlots(open.map((s: any) => s.time));
+        const metaMap: Record<string, { location?: string; location_address?: string; consultation_mode?: string }> = {};
+        open.forEach((s: any) => {
+          metaMap[s.time] = {
+            location: s.location || "",
+            location_address: s.location_address || "",
+            consultation_mode: s.consultation_mode || mode,
+          };
+        });
+        setDoctorSlotMeta(metaMap);
         if (data.slots.length >= 2) {
           const [h1, m1] = data.slots[0].time.split(":").map(Number);
           const [h2, m2] = data.slots[1].time.split(":").map(Number);
@@ -802,7 +816,7 @@ function BookingPageContent() {
         return;
       }
 
-      const isDoctorBooking = bookingType === "doctor" || bookingType === "home_doctor" || Boolean(selectedDoctor);
+      const isDoctorBooking = bookingType === "doctor" || bookingType === "home_doctor" || bookingType === "video_consult" || Boolean(selectedDoctor);
       const docIdVal = selectedDoctor?.doctor_user_id || selectedDoctor?.id || selectedDoctor?.doctor_id;
       const providerId = (isDoctorBooking && docIdVal) ? docIdVal : (selectedOrg?.id || selectedDoctor?.id || "");
       const providerType = isDoctorBooking ? "doctor" : "organization";
@@ -819,7 +833,14 @@ function BookingPageContent() {
 
       const slotKey = `${providerId}|${selectedDate}|${selectedSlot}`;
 
-      // Build notes with facility, branch, doctor, and test details
+      // Build notes with facility, branch, doctor, clinic location, home address, and test details
+      const pickedSlotMeta = selectedSlot ? doctorSlotMeta[selectedSlot] : undefined;
+      const slotLocNote = !selectedOrg && pickedSlotMeta?.location
+        ? `Clinic: ${pickedSlotMeta.location}${pickedSlotMeta.location_address ? ` (${pickedSlotMeta.location_address})` : ""} | `
+        : "";
+      const homeAddrNote = bookingType === "home_doctor" && dispatchAddress.trim()
+        ? ` | Home Visit Address: ${dispatchAddress.trim()}`
+        : "";
       const branchSuffix = selectedBranch?.name ? ` [Branch: ${selectedBranch.name}${selectedBranch.address ? `, ${selectedBranch.address}` : ""}]` : "";
       const facilityNotes = selectedOrg ? `Facility: ${selectedOrg.name}${branchSuffix}${selectedOrg.address ? ` (${selectedOrg.address})` : (selectedOrg.city ? ` (${selectedOrg.city})` : "")} | ` : "";
       const testNotes =
@@ -831,7 +852,7 @@ function BookingPageContent() {
       const bookingNotes = packageParam
         ? `Package: ${packageParam}`
         : selectedDoctor
-        ? `${facilityNotes}Doctor: ${selectedDoctor.name} (${selectedDoctor.specialization || "OP Specialist"})`
+        ? `${facilityNotes || slotLocNote}Doctor: ${selectedDoctor.name} (${selectedDoctor.specialization || "OP Specialist"})${homeAddrNote}`
         : testNotes;
 
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/bookings`, {
@@ -849,7 +870,7 @@ function BookingPageContent() {
           branch_id: (selectedBranch?.id && selectedBranch.id !== "main" && selectedBranch.id !== "undefined") ? selectedBranch.id : undefined,
           branch_name: selectedBranch?.name || undefined,
           branch_address: selectedBranch?.address || undefined,
-          consultation_mode: bookingType === "home_doctor" ? "home_visit" : (bookingType === "video_consult" ? "video" : "in_person"),
+          consultation_mode: bookingType === "home_doctor" ? "home_visit" : (bookingType === "video_consult" ? "online" : "in_person"),
           notes: bookingNotes,
           selected_tests: selectedTests.length > 0 ? selectedTests.map((t) => t.name) : undefined,
           total_price: selectedTests.length > 0 ? multiTestTotal : (packageParam ? (Number(priceParam) || 0) : selectedTest?.price || selectedDoctor?.fee || 0),
@@ -960,17 +981,28 @@ function BookingPageContent() {
         const yyyymmdd = now.toISOString().split("T")[0];
         const hhmm = now.toTimeString().split(" ")[0].substring(0, 5);
 
+        const docHomeProviderId = bookingType === "home_doctor" && selectedDoctor
+          ? (selectedDoctor.doctor_user_id || selectedDoctor.id || selectedDoctor.doctor_id || "on_demand")
+          : "on_demand";
+        const dispatchFee = selectedTests.length > 0
+          ? multiTestTotal
+          : selectedTest?.price || resolvedDocFee || selectedDoctor?.fee || 0;
+
         const bookingRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/bookings`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({
-            provider_id: "on_demand",
-            provider_type: providerTypeStr,
+            provider_id: docHomeProviderId,
+            provider_type: bookingType === "home_doctor" ? "doctor" : providerTypeStr,
             service_type: serviceTypeStr,
-            slot_id: `on_demand|${yyyymmdd}|${hhmm}`,
-            notes: `Urgent On-Demand: ${dispatchNotes}`,
+            consultation_mode: bookingType === "home_doctor" ? "home_visit" : "in_person",
+            slot_id: `${docHomeProviderId}|${yyyymmdd}|${hhmm}`,
+            notes: `Urgent On-Demand: ${dispatchNotes}${dispatchAddress ? ` | Home Visit Address: ${dispatchAddress.trim()}` : ""}`,
             selected_tests: selectedTests.length > 0 ? selectedTests.map((t) => t.name) : undefined,
-            total_price: selectedTests.length > 0 ? multiTestTotal : selectedTest?.price || selectedDoctor?.fee || 0,
+            total_price: dispatchFee,
+            collection_address: dispatchAddress.trim(),
+            collection_lat: lat,
+            collection_lng: lng,
           }),
         });
         if (bookingRes.ok) {
@@ -1049,8 +1081,15 @@ function BookingPageContent() {
   const isOnDemand = bookingType === "home_collection" || bookingType === "home_doctor" || bookingType === "nurse_visit" || isUrgentHomeLab;
   // ─── Pricing configuration ──────────────────────────────────────────────
   const slotPricing = selectedSlot ? getSlotPricing(selectedSlot) : null;
+  const resolvedDocFee = selectedDoctor
+    ? (bookingType === "video_consult"
+        ? (selectedDoctor.online_fee ?? selectedDoctor.fees?.online ?? selectedDoctor.fee ?? selectedDoctor.consultation_fee)
+        : bookingType === "home_doctor"
+        ? (selectedDoctor.home_visit_fee ?? selectedDoctor.fees?.home_visit ?? selectedDoctor.fee ?? selectedDoctor.consultation_fee)
+        : (selectedDoctor.in_person_fee ?? selectedDoctor.fees?.in_person ?? selectedDoctor.fee ?? selectedDoctor.consultation_fee))
+    : 0;
   // Base price: sum of selected tests / doctor fee / package price
-  const basePrice = selectedDoctor?.fee || (selectedTests.length > 0 ? multiTestTotal : selectedTest?.price) || (bookingType === "doctor" ? (selectedOrg?.consultation_fee || 300) : 0);
+  const basePrice = resolvedDocFee || (selectedTests.length > 0 ? multiTestTotal : selectedTest?.price) || (bookingType === "doctor" ? (selectedOrg?.consultation_fee || 300) : 0);
   // Standard pricing across all slots (no premium surcharge)
   const fee = basePrice;
 
@@ -1660,7 +1699,9 @@ function BookingPageContent() {
                         </button>
                       </div>
                       <div style={{ fontWeight: 800, color: "#059669", fontSize: "1.1rem" }}>
-                        ₹{doc.fees?.video || doc.fees?.in_person || doc.fee || 499}
+                        ₹{bookingType === "video_consult"
+                          ? (doc.online_fee ?? doc.fees?.online ?? doc.consultation_fee ?? 499)
+                          : (doc.home_visit_fee ?? doc.fees?.home_visit ?? doc.in_person_fee ?? doc.fees?.in_person ?? doc.fee ?? 499)}
                       </div>
                     </div>
                   </div>
@@ -2383,8 +2424,9 @@ function BookingPageContent() {
             {/* ── Time Slot Picker (all booking types) ── */}
             {selectedDate && (() => {
               const closed = isDayClosed(selectedDate);
-              const isDoctorBooking = bookingType === "doctor" || bookingType === "home_doctor" || Boolean(selectedDoctor);
-              const isDoctorWalkin = isDoctorBooking && (modeParam === "walkin" || Boolean(selectedOrg?.id) || Boolean(orgParam));
+              const isDoctorBooking = bookingType === "doctor" || bookingType === "home_doctor" || bookingType === "video_consult" || Boolean(selectedDoctor);
+              const isDoctorVideo = bookingType === "video_consult" || typeParam === "video_consult";
+              const isDoctorWalkin = isDoctorBooking && !isDoctorVideo && (modeParam === "walkin" || Boolean(selectedOrg?.id) || Boolean(orgParam));
               const isWalkin = (modeParam === "walkin" || Boolean(orgParam) || Boolean(selectedOrg?.id)) && !isDoctorBooking;
               const isHomeCollection = 
                 !isWalkin && !isDoctorBooking && (
@@ -2447,9 +2489,48 @@ function BookingPageContent() {
                       {isDoctorBooking && doctorSlotsError
                         ? "Please check your connection and pick the date again."
                         : isDoctorBooking
-                        ? `${selectedDoctor?.name ? `Dr. ${String(selectedDoctor.name).replace(/^Dr\.?\s*/i, "")}` : "The doctor"} has no open slots${selectedBranch?.name ? ` at ${selectedBranch.name}` : ""} on this date. Please select a different date.`
+                        ? `${selectedDoctor?.name ? `Dr. ${String(selectedDoctor.name).replace(/^Dr\.?\s*/i, "")}` : "The doctor"} has no open ${isDoctorVideo ? "online video " : ""}slots${selectedBranch?.name && !isDoctorVideo ? ` at ${selectedBranch.name}` : ""} on this date. Please select a different date.`
                         : "No available slots for this date. Please select a different date."}
                     </p>
+                    {selectedDate === dates[0]?.value && dates[1] && (
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedDate(dates[1].value); setSelectedSlot(""); }}
+                        style={{
+                          marginTop: 12,
+                          padding: "8px 16px",
+                          borderRadius: 8,
+                          border: "1px solid #d97706",
+                          background: "#ffffff",
+                          color: "#b45309",
+                          fontWeight: 700,
+                          fontSize: "0.82rem",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Check Tomorrow ({dates[1].label}) →
+                      </button>
+                    )}
+                    {bookingType === "home_doctor" && (
+                      <div style={{ marginTop: 12 }}>
+                        <button
+                          type="button"
+                          onClick={() => setStep(5)}
+                          style={{
+                            padding: "9px 18px",
+                            borderRadius: 8,
+                            border: "none",
+                            background: "#059669",
+                            color: "#ffffff",
+                            fontWeight: 700,
+                            fontSize: "0.82rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Request On-Demand Doctor Home Visit Today →
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               }
@@ -2466,8 +2547,70 @@ function BookingPageContent() {
 
               return (
                 <>
+                  {/* Online Video Consultation Banner */}
+                  {isDoctorVideo && (
+                    <div style={{
+                      padding: "14px 18px",
+                      backgroundColor: "rgba(239, 246, 255, 0.9)",
+                      border: "1.5px solid #bfdbfe",
+                      borderRadius: 14,
+                      marginBottom: 20,
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 12,
+                      fontSize: "0.85rem",
+                      color: "#1e40af",
+                    }}>
+                      <Stethoscope size={20} style={{ color: "#0284c7", flexShrink: 0, marginTop: 2 }} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontWeight: 800, fontSize: "0.95rem", color: "#1e3a8a", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span>Online Video Consultation (Encrypted HD)</span>
+                          <span style={{ fontSize: "0.72rem", padding: "2px 8px", borderRadius: 999, background: "#dbeafe", color: "#1d4ed8", fontWeight: 700 }}>
+                            {doctorSlotDuration}m Video Slots
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.8rem", color: "#1e40af", marginTop: 4 }}>
+                          Consulting Specialist: <strong>{selectedDoctor?.name || "Specialist Doctor"}</strong> ({selectedDoctor?.specialization || "Teleconsultation"})
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Doorstep Home Visit Address Banner (Doctor Home Visit) */}
+                  {bookingType === "home_doctor" && (
+                    <div style={{
+                      padding: "16px 18px",
+                      backgroundColor: "rgba(255, 251, 235, 0.92)",
+                      border: "1.5px solid #fde68a",
+                      borderRadius: 14,
+                      marginBottom: 20,
+                    }}>
+                      <div style={{ fontWeight: 800, fontSize: "0.95rem", color: "#92400e", marginBottom: 4 }}>
+                        Doorstep Home Visit — {selectedDoctor?.name || "Specialist Doctor"}
+                      </div>
+                      <p style={{ fontSize: "0.8rem", color: "#a16207", margin: "0 0 12px 0" }}>
+                        Enter the exact home address where the doctor should visit you.
+                      </p>
+                      <LocationPicker
+                        label="Complete Patient Home Address"
+                        required
+                        initialAddress={dispatchAddress}
+                        onLocationSelect={(loc) => {
+                          setDispatchAddress(loc.address);
+                          setCoords({ lat: loc.lat, lng: loc.lng });
+                          setError("");
+                        }}
+                      />
+                    </div>
+                  )}
+
                   {/* Doctor Walk-in OP Clinical Facility Banner */}
-                  {isDoctorWalkin && (
+                  {(isDoctorWalkin || (isDoctorBooking && !isDoctorVideo && bookingType !== "home_doctor")) && (() => {
+                    const firstSlotLoc = Object.values(doctorSlotMeta).find((m) => m.location);
+                    const pickedLoc = selectedSlot ? doctorSlotMeta[selectedSlot] : firstSlotLoc;
+                    const displayClinic = selectedOrg?.name || selectedOrg?.organization_name || pickedLoc?.location || "Doctor's Registered Clinic";
+                    const displayAddr = selectedOrg?.address || selectedOrg?.full_address || pickedLoc?.location_address || selectedOrg?.city || "";
+                    return (
                     <div style={{
                       padding: "14px 18px",
                       backgroundColor: "rgba(239, 246, 255, 0.9)",
@@ -2490,15 +2633,16 @@ function BookingPageContent() {
                           </span>
                         </div>
                         <div style={{ fontSize: "0.82rem", color: "#1e40af", marginTop: 4, fontWeight: 600 }}>
-                          {selectedOrg?.name || selectedOrg?.organization_name || "Verified Medical Facility"}
-                          {(selectedOrg?.address || selectedOrg?.full_address) ? ` • ${selectedOrg.address || selectedOrg.full_address}` : (selectedOrg?.city ? ` • ${selectedOrg.city}` : "")}
+                          {displayClinic}
+                          {displayAddr ? ` • ${displayAddr}` : ""}
                         </div>
                         <div style={{ fontSize: "0.78rem", color: "#3b82f6", marginTop: 4 }}>
                           Consulting Specialist: <strong>{selectedDoctor?.name || "Specialist Doctor"}</strong> ({selectedDoctor?.specialization || "Clinical Physician"})
                         </div>
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Diagnostic Centre Walk-in Banner (strictly for lab/test walkins) */}
                   {isWalkin && (
@@ -2538,7 +2682,7 @@ function BookingPageContent() {
                       }}>
                         <span style={{ fontSize: "1.1rem" }}>🌅</span> {
                           isDoctorBooking
-                            ? `Doctor OP Morning Slots (${doctorSlotDuration}m intervals)`
+                            ? `${isDoctorVideo ? "Video Consultation" : "Doctor OP"} Morning Slots (${doctorSlotDuration}m intervals)`
                             : isHomeCollection
                             ? "Home Sample Collection Window (6:00 AM – 11:00 AM)"
                             : isWalkin
@@ -2614,7 +2758,7 @@ function BookingPageContent() {
                       }}>
                         <span style={{ fontSize: "1.1rem" }}>🌆</span> {
                           isDoctorBooking
-                            ? `Doctor OP Afternoon & Evening Slots (${doctorSlotDuration}m intervals)`
+                            ? `${isDoctorVideo ? "Video Consultation" : "Doctor OP"} Afternoon & Evening Slots (${doctorSlotDuration}m intervals)`
                             : isWalkin
                             ? "Afternoon & Evening Walk-in Hours (12:00 PM – 8:30 PM)"
                             : "Afternoon & Evening Slots (12:00 PM – 8:00 PM)"
@@ -2739,8 +2883,14 @@ function BookingPageContent() {
               <button className="btn btn-secondary" onClick={() => setStep(bookingType === "lab" || bookingType === "video_consult" || bookingType === "home_doctor" ? 2 : 3)}>← Back</button>
               <button
                 className="btn btn-primary"
-                style={{ flex: 1, borderRadius: 10, backgroundColor: "#0284c7" }}
-                disabled={!selectedDate || !selectedSlot || isDayClosed(selectedDate) || loading}
+                style={{
+                  flex: 1,
+                  borderRadius: 10,
+                  backgroundColor: (!selectedDate || !selectedSlot || isDayClosed(selectedDate) || (bookingType === "home_doctor" && !dispatchAddress.trim()) || loading) ? "#94a3b8" : "#0284c7",
+                  opacity: (!selectedDate || !selectedSlot || isDayClosed(selectedDate) || (bookingType === "home_doctor" && !dispatchAddress.trim()) || loading) ? 0.65 : 1,
+                  cursor: (!selectedDate || !selectedSlot || isDayClosed(selectedDate) || (bookingType === "home_doctor" && !dispatchAddress.trim()) || loading) ? "not-allowed" : "pointer",
+                }}
+                disabled={!selectedDate || !selectedSlot || isDayClosed(selectedDate) || (bookingType === "home_doctor" && !dispatchAddress.trim()) || loading}
                 onClick={handleConfirm}
               >
                 {loading

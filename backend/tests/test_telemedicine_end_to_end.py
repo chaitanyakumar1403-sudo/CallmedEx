@@ -331,3 +331,231 @@ async def test_finalize_consultation_marks_booking_completed(monkeypatch):
     assert out["success"] is True
     assert fake_sb.tables["consultations"][0]["status"] == "completed"
     assert fake_sb.tables["bookings"][0]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_online_slots_returned_for_published_doctor_and_normalised_mode(monkeypatch):
+    import app.routers.provider_management as pm
+    from app.routers.bookings import _normalised_mode, _resolve_provider_fee
+
+    assert _normalised_mode("video") == "online"
+    assert _normalised_mode("online") == "online"
+
+    # Compute tomorrow IST date so slots never skip due to current time-of-day
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    tomorrow_ist = (datetime.now(timezone.utc).astimezone(ist_tz) + timedelta(days=1)).date()
+    db_day = (tomorrow_ist.weekday() + 1) % 7
+    target_date_str = tomorrow_ist.strftime("%Y-%m-%d")
+
+    class SlotFakeTable(InMemTable):
+        def or_(self, *args, **kwargs):
+            return self
+
+        @property
+        def not_(self):
+            class _Not:
+                def __init__(self, tbl):
+                    self.tbl = tbl
+                def in_(self, col, vals):
+                    vs = set(vals)
+                    self.tbl._filtered = [r for r in self.tbl._filtered if r.get(col) not in vs]
+                    return self.tbl
+            return _Not(self)
+
+        def gte(self, *args, **kwargs):
+            return self
+
+        def lte(self, *args, **kwargs):
+            return self
+
+    class SlotSB:
+        def __init__(self):
+            self.tables = {
+                "doctors": [{"id": "doc-row-1", "user_id": "doc-usr-1", "consultation_fee": 700}],
+                "doctor_blocked_dates": [],
+                "doctor_availability": [
+                    {
+                        "id": "av-inperson",
+                        "doctor_id": "doc-usr-1",
+                        "day_of_week": db_day,
+                        "start_time": "09:00",
+                        "end_time": "10:00",
+                        "slot_duration_minutes": 10,
+                        "consultation_mode": "in_person",
+                        "template_group_id": "branch-uuid-1",
+                        "is_active": True,
+                    },
+                    {
+                        "id": "av-online-am",
+                        "doctor_id": "doc-usr-1",
+                        "day_of_week": db_day,
+                        "start_time": "08:00",
+                        "end_time": "09:00",
+                        "slot_duration_minutes": 10,
+                        "consultation_mode": "online",
+                        "template_group_id": "random-group-uuid",
+                        "is_active": True,
+                    },
+                    {
+                        "id": "av-online-pm",
+                        "doctor_id": "doc-usr-1",
+                        "day_of_week": db_day,
+                        "start_time": "19:00",
+                        "end_time": "20:00",
+                        "slot_duration_minutes": 10,
+                        "consultation_mode": "online",
+                        "template_group_id": "random-group-uuid",
+                        "is_active": True,
+                    },
+                ],
+                "bookings": [],
+                "consultation_fees": [{"doctor_id": "doc-usr-1", "fee_type": "online", "amount": 500, "is_active": True}],
+            }
+
+        def table(self, name):
+            return SlotFakeTable(self.tables.setdefault(name, []))
+
+    slot_sb = SlotSB()
+    monkeypatch.setattr(pm, "supabase", slot_sb)
+    monkeypatch.setattr("app.routers.bookings.supabase", slot_sb)
+
+    # Online mode must return all 12 online slots (6 AM + 6 PM) and ignore any stray branch_id
+    res = await pm.get_available_slots(
+        provider_id="doc-usr-1",
+        target_date=target_date_str,
+        mode="online",
+        branch_id="main",
+    )
+    assert res["success"] is True
+    assert len(res["slots"]) == 12
+    assert res["slots"][0]["time"] == "08:00"
+    assert res["slots"][-1]["time"] == "19:50"
+    assert all(s["consultation_mode"] == "online" for s in res["slots"])
+
+    # Online consultation fee resolves Rs 500 (not walk-in Rs 700)
+    assert _resolve_provider_fee("doc-usr-1", "doctor", "online") == 500.0
+    assert _resolve_provider_fee("doc-usr-1", "doctor", "in_person") == 700.0
+
+
+@pytest.mark.asyncio
+async def test_walkin_home_visit_completion_and_eta_updates(monkeypatch):
+    import app.routers.provider_management as pm
+    import app.routers.bookings as bk_router
+
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    tomorrow_ist = (datetime.now(timezone.utc).astimezone(ist_tz) + timedelta(days=1)).date()
+    db_day = (tomorrow_ist.weekday() + 1) % 7
+    target_date_str = tomorrow_ist.strftime("%Y-%m-%d")
+
+    class FullTable(InMemTable):
+        def or_(self, *args, **kwargs):
+            return self
+
+        @property
+        def not_(self):
+            class _Not:
+                def __init__(self, tbl):
+                    self.tbl = tbl
+                def in_(self, col, vals):
+                    vs = set(vals)
+                    self.tbl._filtered = [r for r in self.tbl._filtered if r.get(col) not in vs]
+                    return self.tbl
+            return _Not(self)
+
+        def gte(self, *args, **kwargs):
+            return self
+
+        def lte(self, *args, **kwargs):
+            return self
+
+    class FullSB:
+        def __init__(self):
+            self.tables = {
+                "doctors": [{"id": "doc-row-1", "user_id": "doc-usr-1", "consultation_fee": 700, "home_visit_fee": 1200}],
+                "doctor_blocked_dates": [],
+                "doctor_availability": [
+                    {
+                        "id": "av-walkin",
+                        "doctor_id": "doc-usr-1",
+                        "day_of_week": db_day,
+                        "start_time": "09:00",
+                        "end_time": "10:00",
+                        "slot_duration_minutes": 15,
+                        "consultation_mode": "in_person",
+                        "location_name": "Visakha Clinic",
+                        "location_address": "MG Road, Vizag",
+                        "is_active": True,
+                    },
+                    {
+                        "id": "av-home",
+                        "doctor_id": "doc-usr-1",
+                        "day_of_week": db_day,
+                        "start_time": "16:00",
+                        "end_time": "17:00",
+                        "slot_duration_minutes": 30,
+                        "consultation_mode": "home_visit",
+                        "is_active": True,
+                    },
+                ],
+                "bookings": [
+                    {
+                        "id": "bk-walkin-1",
+                        "patient_id": "pat-1",
+                        "provider_id": "doc-usr-1",
+                        "service_type": "doctor_appointment",
+                        "consultation_mode": "in_person",
+                        "status": "confirmed",
+                    },
+                    {
+                        "id": "bk-home-1",
+                        "patient_id": "pat-1",
+                        "provider_id": "doc-usr-1",
+                        "service_type": "doctor_appointment",
+                        "consultation_mode": "home_visit",
+                        "status": "confirmed",
+                        "notes": "Doctor: Dr. Rao\nHome Visit Address: MVP Colony Sector 4, Vizag",
+                    },
+                ],
+                "booking_history": [],
+                "notifications": [],
+                "users": [{"id": "pat-1", "full_name": "Rohan", "email": "rohan@test.com"}],
+                "family_members": [],
+                "booking_subjects": [],
+            }
+
+        def table(self, name):
+            return FullTable(self.tables.setdefault(name, []))
+
+    fsb = FullSB()
+    monkeypatch.setattr(pm, "supabase", fsb)
+    monkeypatch.setattr(bk_router, "supabase", fsb)
+    monkeypatch.setattr("app.services.notification_engine.supabase", fsb)
+
+    # 1. Walk-in OP slots include clinic name/address metadata
+    walkin_res = await pm.get_available_slots(provider_id="doc-usr-1", target_date=target_date_str, mode="in_person")
+    assert len(walkin_res["slots"]) == 4
+    assert walkin_res["slots"][0]["location"] == "Visakha Clinic"
+
+    # 2. Home visit slots load strictly from home_visit mode
+    hv_res = await pm.get_available_slots(provider_id="doc-usr-1", target_date=target_date_str, mode="home_visit")
+    assert len(hv_res["slots"]) == 2
+    assert hv_res["slots"][0]["time"] == "16:00"
+
+    # 3. _enrich_bookings_with_patient_info extracts home_visit_address cleanly
+    enriched = bk_router._enrich_bookings_with_patient_info([dict(fsb.tables["bookings"][1])])
+    assert enriched[0]["home_visit_address"] == "MVP Colony Sector 4, Vizag"
+
+    # 4. Doctor can broadcast home visit ETA & arrival and complete booking
+    eta_res = await bk_router.update_home_visit_progress(
+        "bk-home-1",
+        bk_router.HomeVisitUpdateRequest(stage="en_route", eta_minutes=15),
+        {"sub": "doc-usr-1", "role": "doctor", "name": "Rao"},
+    )
+    assert eta_res.success is True
+    assert fsb.tables["bookings"][1]["status"] == "in_progress"
+
+    comp_res = await bk_router.complete_booking("bk-walkin-1", {"sub": "doc-usr-1", "role": "doctor"})
+    assert comp_res.success is True
+    assert fsb.tables["bookings"][0]["status"] == "completed"
+
+

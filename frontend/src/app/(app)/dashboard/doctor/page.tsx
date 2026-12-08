@@ -163,6 +163,38 @@ export default function DoctorDashboard() {
     }
   }, []);
 
+  const getModality = (b: any): "walk_in" | "home_visit" | "online" => {
+    const cm = String(b.consultation_mode || "").toLowerCase();
+    const sType = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
+    if (cm === "online" || cm === "video" || sType.includes("online") || sType.includes("video") || sType.includes("tele")) {
+      return "online";
+    }
+    if (cm === "home_visit" || sType.includes("home") || sType.includes("doorstep")) {
+      return "home_visit";
+    }
+    return "walk_in";
+  };
+
+  // Derive live doorstep home visit dispatches from real home_visit bookings
+  const syncHomeVisitDispatches = useCallback((bookingsList: any[]) => {
+    const hv = bookingsList
+      .filter((b) => getModality(b) === "home_visit" && b.status !== "cancelled" && b.status !== "slot_rejected")
+      .map((b) => ({
+        id: b.id,
+        patient_name: b.patient_name || "Patient",
+        patient_gender: b.patient_gender || "Adult",
+        patient_mobile: b.patient_mobile || "",
+        patient_email: b.patient_email || "",
+        tier: String(b.notes || "").toLowerCase().includes("urgent") ? "urgent" : "normal",
+        status: b.status === "completed" ? "completed" : b.status === "in_progress" ? "en route" : "scheduled",
+        address: b.home_visit_address || b.collection_address || (b.notes?.match(/Home Visit Address:\s*([^\n|]+)/i)?.[1]?.trim()) || "Address in booking notes",
+        chief_complaint: b.notes || "Doorstep Clinical Consultation",
+        eta_mins: b.status === "in_progress" ? 15 : b.status === "completed" ? 0 : 30,
+        requested_at: b.slot_time || "Today",
+      }));
+    setActiveDispatches(hv);
+  }, []);
+
   const fetchTodayBookings = useCallback(async (tf?: string) => {
     try {
       const activeTf = tf || rosterTimeframe;
@@ -174,14 +206,60 @@ export default function DoctorDashboard() {
       const data = await res.json();
       if (data.success && Array.isArray(data.data?.bookings)) {
         setTodayBookings(data.data.bookings);
+        syncHomeVisitDispatches(data.data.bookings);
       } else {
         setTodayBookings([]);
+        syncHomeVisitDispatches([]);
       }
     } catch (e) {
       console.error("Failed to fetch bookings:", e);
       setTodayBookings([]);
     }
-  }, [rosterTimeframe]);
+  }, [rosterTimeframe, syncHomeVisitDispatches]);
+
+  const handleCompleteBooking = async (bookingId: string) => {
+    try {
+      const token = getToken();
+      if (!token) return;
+      const res = await fetch(`${apiBase}/api/bookings/${bookingId}/complete`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setStatusMsg({ text: "Appointment marked as completed.", type: "success" });
+        fetchTodayBookings();
+      } else {
+        setStatusMsg({ text: data?.detail || "Could not complete appointment.", type: "error" });
+      }
+    } catch {
+      setStatusMsg({ text: "Network error completing appointment.", type: "error" });
+    }
+  };
+
+  const handleHomeVisitProgress = async (bookingId: string, stage: "en_route" | "arrived" | "completed", etaMinutes?: number) => {
+    setEtaUpdatingId(bookingId);
+    try {
+      const token = getToken();
+      if (!token) return;
+      const res = await fetch(`${apiBase}/api/bookings/${bookingId}/home-visit-update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ stage, eta_minutes: etaMinutes }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setStatusMsg({ text: data.message || "Patient notified with live visit update.", type: "success" });
+        fetchTodayBookings();
+      } else {
+        setStatusMsg({ text: data?.detail || "Failed to update home visit status.", type: "error" });
+      }
+    } catch {
+      setStatusMsg({ text: "Network error sending home visit update.", type: "error" });
+    } finally {
+      setEtaUpdatingId(null);
+    }
+  };
 
   const fetchEarnings = useCallback(async () => {
     try {
@@ -406,16 +484,7 @@ export default function DoctorDashboard() {
     }
     // Sub-modality filter
     if (modalityFilter !== "all") {
-      const sType = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-      if (modalityFilter === "walk_in") {
-        return sType.includes("walk") || sType.includes("person") || sType.includes("clinic") || sType.includes("opd");
-      }
-      if (modalityFilter === "home_visit") {
-        return sType.includes("home") || sType.includes("doorstep") || sType.includes("visit");
-      }
-      if (modalityFilter === "online") {
-        return sType.includes("online") || sType.includes("video") || sType.includes("tele");
-      }
+      return getModality(b) === modalityFilter;
     }
     return true;
   });
@@ -1733,26 +1802,17 @@ export default function DoctorDashboard() {
               {
                 id: "walk_in",
                 label: "Walk-In Clinic OPD",
-                count: todayBookings.filter((b) => {
-                  const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-                  return s.includes("walk") || s.includes("person") || s.includes("clinic") || s.includes("opd");
-                }).length,
+                count: todayBookings.filter((b) => getModality(b) === "walk_in").length,
               },
               {
                 id: "home_visit",
                 label: "Doorstep Home Visits",
-                count: todayBookings.filter((b) => {
-                  const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-                  return s.includes("home") || s.includes("doorstep") || s.includes("visit");
-                }).length,
+                count: todayBookings.filter((b) => getModality(b) === "home_visit").length,
               },
               {
                 id: "online",
                 label: "Online Teleconsultation",
-                count: todayBookings.filter((b) => {
-                  const s = String(b.service_type || b.consultation_type || b.mode || "").toLowerCase();
-                  return s.includes("online") || s.includes("video") || s.includes("tele");
-                }).length,
+                count: todayBookings.filter((b) => getModality(b) === "online").length,
               },
             ].map((tab) => {
               const isActive = modalityFilter === tab.id;
@@ -1834,7 +1894,12 @@ export default function DoctorDashboard() {
                     </div>
 
                     <div style={{ display: "flex", gap: 16, fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", flexWrap: "wrap" }}>
-                      <span>Mode: <strong style={{ color: "var(--cm-ink)" }}>{b.service_type || "Consultation"}</strong></span>
+                      <span>Mode: <strong style={{ color: "var(--cm-ink)" }}>{getModality(b) === "online" ? "Online Video" : getModality(b) === "home_visit" ? "Home Visit" : "Walk-In OP"}</strong></span>
+                      {b.home_visit_address && (
+                        <span style={{ display: "flex", alignItems: "center", gap: 4, color: "#b45309" }}>
+                          <MapPin size={12} /> {b.home_visit_address}
+                        </span>
+                      )}
                       {b.patient_email && (
                         <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--cm-active)" }}>
                           <Mail size={12} /> {b.patient_email}
@@ -1848,7 +1913,7 @@ export default function DoctorDashboard() {
                     </div>
                   </div>
 
-                  <div className="cm-mc-actions" style={{ display: "flex", gap: 8 }}>
+                  <div className="cm-mc-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -1868,14 +1933,26 @@ export default function DoctorDashboard() {
                     >
                       <FileText size={14} /> Draft &amp; Transmit e-Rx
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/dashboard/doctor/consult/${b.id || "instant"}`)}
-                      className="cm-btn cm-btn--primary cm-btn--sm"
-                      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                    >
-                      <Video size={14} /> Open Exam Room
-                    </button>
+                    {getModality(b) === "online" && b.status !== "completed" && b.status !== "cancelled" && (
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/dashboard/doctor/consult/${b.id || "instant"}`)}
+                        className="cm-btn cm-btn--primary cm-btn--sm"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                      >
+                        <Video size={14} /> Open Exam Room
+                      </button>
+                    )}
+                    {b.status !== "completed" && b.status !== "cancelled" && (
+                      <button
+                        type="button"
+                        onClick={() => handleCompleteBooking(b.id)}
+                        className="cm-btn cm-btn--secondary cm-btn--sm"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}
+                      >
+                        <CheckCircle2 size={14} /> Mark Completed
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1990,7 +2067,20 @@ export default function DoctorDashboard() {
 
               <button
                 type="button"
-                onClick={() => setHomeVisitOnDuty(!homeVisitOnDuty)}
+                onClick={async () => {
+                  const nextDuty = !homeVisitOnDuty;
+                  setHomeVisitOnDuty(nextDuty);
+                  try {
+                    await fetch(`${apiBase}/api/dispatch/toggle-duty`, {
+                      method: "POST",
+                      headers: authHeaders(),
+                      body: JSON.stringify({ is_on_duty: nextDuty, provider_type: "doctor" }),
+                    });
+                    setStatusMsg({ text: nextDuty ? "Doctor home visit duty enabled." : "Doctor home visit duty paused.", type: "success" });
+                  } catch {
+                    setStatusMsg({ text: "Could not sync duty status.", type: "error" });
+                  }
+                }}
                 className={`cm-btn cm-btn--sm ${homeVisitOnDuty ? "cm-btn--secondary" : "cm-btn--primary"}`}
                 style={{ fontWeight: 600, padding: "8px 18px" }}
               >
@@ -2111,8 +2201,17 @@ export default function DoctorDashboard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setStatusMsg({ text: `Urgent priority home visit fee set to ₹${urgentVisitFee}.`, type: "success" });
+                  onClick={async () => {
+                    try {
+                      await fetch(`${apiBase}/api/providers/fees`, {
+                        method: "POST",
+                        headers: authHeaders(),
+                        body: JSON.stringify({ fee_type: "urgent_home_visit", amount: Number(urgentVisitFee) }),
+                      });
+                      setStatusMsg({ text: `Urgent priority home visit fee saved as ₹${urgentVisitFee}.`, type: "success" });
+                    } catch {
+                      setStatusMsg({ text: "Failed to save urgent home visit fee.", type: "error" });
+                    }
                   }}
                   className="cm-btn cm-btn--primary cm-btn--sm"
                   style={{ fontWeight: 600, padding: "8px 16px" }}
@@ -2224,20 +2323,8 @@ export default function DoctorDashboard() {
                           <button
                             key={mins}
                             type="button"
-                            disabled={etaUpdatingId === dispatch.id}
-                            onClick={() => {
-                              setEtaUpdatingId(dispatch.id);
-                              setTimeout(() => {
-                                setActiveDispatches((prev) =>
-                                  prev.map((d) => (d.id === dispatch.id ? { ...d, eta_mins: mins, status: "en route" } : d))
-                                );
-                                setEtaUpdatingId(null);
-                                setStatusMsg({
-                                  text: `Live ETA of ${mins} minutes broadcasted to ${dispatch.patient_name} via CallMedex SMS & Patient App.`,
-                                  type: "success",
-                                });
-                              }, 400);
-                            }}
+                            disabled={etaUpdatingId === dispatch.id || dispatch.status === "completed"}
+                            onClick={() => handleHomeVisitProgress(dispatch.id, "en_route", mins)}
                             style={{
                               padding: "4px 10px",
                               borderRadius: 6,
@@ -2255,15 +2342,8 @@ export default function DoctorDashboard() {
                         ))}
                         <button
                           type="button"
-                          onClick={() => {
-                            setActiveDispatches((prev) =>
-                              prev.map((d) => (d.id === dispatch.id ? { ...d, eta_mins: 0, status: "arrived" } : d))
-                            );
-                            setStatusMsg({
-                              text: `Doctor marked as ARRIVED at ${dispatch.patient_name}'s bedside.`,
-                              type: "success",
-                            });
-                          }}
+                          disabled={etaUpdatingId === dispatch.id || dispatch.status === "completed"}
+                          onClick={() => handleHomeVisitProgress(dispatch.id, "arrived", 0)}
                           style={{
                             padding: "4px 10px",
                             borderRadius: 6,
@@ -2278,6 +2358,25 @@ export default function DoctorDashboard() {
                         >
                           Arrived
                         </button>
+                        {dispatch.status !== "completed" && (
+                          <button
+                            type="button"
+                            disabled={etaUpdatingId === dispatch.id}
+                            onClick={() => handleHomeVisitProgress(dispatch.id, "completed", 0)}
+                            style={{
+                              padding: "4px 10px",
+                              borderRadius: 6,
+                              border: "1px solid #0284c7",
+                              background: "#e0f2fe",
+                              color: "#0369a1",
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Complete Visit
+                          </button>
+                        )}
                       </div>
 
                       <div style={{ display: "flex", gap: 8 }}>

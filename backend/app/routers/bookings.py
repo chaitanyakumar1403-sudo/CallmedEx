@@ -9,6 +9,7 @@ import secrets
 from datetime import datetime, timezone, date, time, timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
+from pydantic import BaseModel
 from app.models.schemas import (
     BookingCreate, BookingResponse, APIResponse,
     BookingStatus, ServiceType,
@@ -235,9 +236,25 @@ def _resolve_provider_fee(
     Returns None when this provider type publishes no rate, leaving the
     caller's existing behaviour exactly as it was.
     """
+    norm_mode = "online" if consultation_mode in ("online", "video", "teleconsultation") else consultation_mode
     table = PROVIDER_FEE_TABLE.get((provider_type or "").lower())
     if not table or not supabase or not provider_user_id:
         return None
+    if table == "doctors" and norm_mode in ("online", "in_person", "home_visit"):
+        try:
+            cf_rows = _rows(
+                supabase.table("consultation_fees")
+                .select("fee_type, amount")
+                .eq("doctor_id", provider_user_id)
+                .eq("is_active", True)
+                .execute()
+            )
+            wanted_types = ("online", "teleconsultation") if norm_mode == "online" else (norm_mode,)
+            for cf in cf_rows:
+                if cf.get("fee_type") in wanted_types and float(cf.get("amount") or 0) > 0:
+                    return float(cf["amount"])
+        except Exception:
+            pass
     try:
         rows = _rows(
             supabase.table(table)
@@ -254,7 +271,7 @@ def _resolve_provider_fee(
     if not rows:
         return None
 
-    column = "home_visit_fee" if consultation_mode == "home_visit" else "consultation_fee"
+    column = "home_visit_fee" if norm_mode == "home_visit" else "consultation_fee"
     try:
         fee = float(rows[0].get(column) or 0)
     except (TypeError, ValueError):
@@ -271,6 +288,8 @@ _CONSULTATION_MODES = {"in_person", "online", "home_visit"}
 
 
 def _normalised_mode(mode: Optional[str]) -> str:
+    if mode in ("video", "teleconsultation"):
+        return "online"
     return mode if mode in _CONSULTATION_MODES else "in_person"
 
 
@@ -374,6 +393,15 @@ def _enrich_bookings_with_patient_info(bookings: list[dict]) -> list[dict]:
                 pass
         if b.get("slot_start"):
             b["slot_date"] = b["slot_start"][:10]
+        if not b.get("home_visit_address"):
+            notes_txt = b.get("notes") or ""
+            for marker in ("Home Visit Address:", "Collection address:"):
+                if marker in notes_txt:
+                    b["home_visit_address"] = notes_txt.split(marker, 1)[1].splitlines()[0].strip()
+                    break
+            else:
+                if b.get("collection_address"):
+                    b["home_visit_address"] = b["collection_address"]
 
     return bookings
 
@@ -1013,6 +1041,13 @@ async def create_booking(
                         logger.info(f"Pre-insert geocoded collection coordinates for booking: ({glat}, {glng})")
                 except Exception as e:
                     logger.warning(f"Pre-insert geocoding failed: {e}")
+    elif booking_data.get("consultation_mode") == "home_visit" or booking.collection_address:
+        if booking.collection_lat is not None and booking.collection_lat != 0:
+            booking_data["collection_lat"] = booking.collection_lat
+        if booking.collection_lng is not None and booking.collection_lng != 0:
+            booking_data["collection_lng"] = booking.collection_lng
+        if booking.collection_address and "Home Visit Address:" not in (booking_data.get("notes") or "") and "Collection address:" not in (booking_data.get("notes") or ""):
+            booking_data["notes"] = ((booking_data.get("notes") or "").strip() + f"\nHome Visit Address: {booking.collection_address}").strip()
 
     if supabase:
         # Same patient, same slot, still live → this is a re-submit, not a
@@ -1551,7 +1586,9 @@ async def create_booking(
 
                         slot_when = booking_data.get("slot_start", "")
                         _svc_type = booking_data.get("service_type", "")
+                        _cmode = booking_data.get("consultation_mode", "in_person")
                         _is_video = _svc_type == "video_consult"
+                        _is_home_visit = _cmode == "home_visit"
                         await NotificationEngine.send_multi(
                             user_id=prov_user_id,
                             channels=["in_app", "push"],
@@ -1560,11 +1597,13 @@ async def create_booking(
                                 if _awaiting_review
                                 else "New Video Consultation Booked"
                                 if _is_video
+                                else "New Doctor Home Visit Booked"
+                                if _is_home_visit
                                 else "New booking assigned to you"
                             ),
                             body=(
                                 f"{p_name} booked "
-                                f"{(_svc_type or 'an appointment').replace('_', ' ')}"
+                                f"{('doctor home visit' if _is_home_visit else (_svc_type or 'an appointment').replace('_', ' '))}"
                                 + (
                                     " and is waiting for you to allot a time slot."
                                     if _awaiting_review
@@ -1574,16 +1613,18 @@ async def create_booking(
                                         else "."
                                     )
                                 )
+                                + (f" Address: {booking.collection_address}" if _is_home_visit and booking.collection_address else "")
                             ),
                             data={
                                 "booking_id": booking_id,
                                 "service_type": _svc_type,
+                                "consultation_mode": _cmode,
                                 "patient_name": p_name,
                                 "slot_time": slot_when,
                                 "action_url": (
                                     f"/dashboard/doctor/consult/{booking_id}"
                                     if _is_video
-                                    else ""
+                                    else "/dashboard/doctor"
                                 ),
                                 "channel_id": CHANNEL_APPOINTMENTS,
                             },
@@ -2207,20 +2248,50 @@ async def checkin_patient(
     raise HTTPException(status_code=404, detail="Booking not found")
 
 
+class HomeVisitUpdateRequest(BaseModel):
+    stage: str  # en_route | arrived | completed
+    eta_minutes: Optional[int] = None
+
+
+def _is_booking_owner(booking_row: dict, current_user: dict) -> bool:
+    role = current_user.get("role")
+    if role in ("staff", "organization", "admin"):
+        return True
+    uid = current_user.get("sub")
+    prov_id = booking_row.get("provider_id")
+    if prov_id == uid:
+        return True
+    if supabase and prov_id:
+        try:
+            d_res = _rows(supabase.table("doctors").select("id, user_id").eq("user_id", uid).limit(1).execute())
+            if d_res and d_res[0].get("id") == prov_id:
+                return True
+        except Exception:
+            pass
+    return False
+
+
 @router.patch("/{booking_id}/complete", response_model=APIResponse)
 async def complete_booking(
     booking_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Mark a booking as completed. Staff/Org-admin only."""
+    """Mark a booking as completed by the assigned provider, staff, org, or admin."""
     role = current_user.get("role")
-    if role not in ("staff", "organization", "admin"):
-        raise HTTPException(status_code=403, detail="Only staff can complete bookings")
+    if role not in ("staff", "organization", "admin", "doctor", "dietitian", "physiotherapist", "nurse", "phlebotomist"):
+        raise HTTPException(status_code=403, detail="Not authorized to complete bookings")
 
     now = datetime.now(timezone.utc).isoformat()
 
     if not supabase:
         raise HTTPException(status_code=503, detail="Database connection unavailable")
+
+    existing_rows = _rows(supabase.table("bookings").select("*").eq("id", booking_id).limit(1).execute())
+    if not existing_rows:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    existing_bk = existing_rows[0]
+    if not _is_booking_owner(existing_bk, current_user):
+        raise HTTPException(status_code=403, detail="You are not the assigned provider for this booking")
 
     try:
         result = (
@@ -2230,12 +2301,87 @@ async def complete_booking(
             .execute()
         )
         if result.data:
+            _record_booking_history(booking_id, existing_bk.get("status", "confirmed"), "completed", current_user.get("sub"))
+            if existing_bk.get("patient_id"):
+                try:
+                    from app.services.notification_engine import NotificationEngine
+                    await NotificationEngine.send_multi(
+                        user_id=existing_bk["patient_id"],
+                        channels=["in_app", "push"],
+                        title="Consultation Completed",
+                        body="Your appointment has been marked completed by your doctor. Check Health Records for your summary.",
+                        data={"booking_id": booking_id, "type": "booking_completed", "action_url": "/dashboard/patient"},
+                    )
+                except Exception:
+                    pass
             return APIResponse(success=True, message="Booking completed", data=result.data[0])
     except Exception as e:
         logger.error(f"Supabase complete failed: {e}")
         raise HTTPException(status_code=500, detail="Failed to complete booking")
 
     raise HTTPException(status_code=404, detail="Booking not found")
+
+
+@router.post("/{booking_id}/home-visit-update", response_model=APIResponse)
+async def update_home_visit_progress(
+    booking_id: str,
+    req: HomeVisitUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Allow an assigned doctor/provider to broadcast home-visit ETA, arrival, or completion."""
+    if not supabase:
+        raise HTTPException(status_code=503, detail="Database connection unavailable")
+    rows = _rows(supabase.table("bookings").select("*").eq("id", booking_id).limit(1).execute())
+    if not rows:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    bk = rows[0]
+    if not _is_booking_owner(bk, current_user):
+        raise HTTPException(status_code=403, detail="Not authorized for this booking")
+
+    stage = (req.stage or "").strip().lower()
+    if stage not in ("en_route", "arrived", "completed"):
+        raise HTTPException(status_code=400, detail="stage must be 'en_route', 'arrived', or 'completed'")
+
+    new_status = "completed" if stage == "completed" else "in_progress"
+    now = datetime.now(timezone.utc).isoformat()
+    supabase.table("bookings").update({"status": new_status, "updated_at": now}).eq("id", booking_id).execute()
+    _record_booking_history(booking_id, bk.get("status", "confirmed"), new_status, current_user.get("sub"))
+
+    doc_name = current_user.get("name") or "Your Doctor"
+    if stage == "en_route":
+        eta_label = f"{req.eta_minutes} mins" if req.eta_minutes else "soon"
+        p_title = f"Doctor En Route — ETA {eta_label}"
+        p_body = f"Dr. {doc_name.replace('Dr. ', '')} is on the way for your doorstep home visit (ETA {eta_label})."
+    elif stage == "arrived":
+        p_title = "Doctor Has Arrived"
+        p_body = f"Dr. {doc_name.replace('Dr. ', '')} has arrived at your doorstep for your home visit."
+    else:
+        p_title = "Home Visit Completed"
+        p_body = f"Your home visit with Dr. {doc_name.replace('Dr. ', '')} is complete."
+
+    if bk.get("patient_id"):
+        try:
+            from app.services.notification_engine import NotificationEngine
+            await NotificationEngine.send_multi(
+                user_id=bk["patient_id"],
+                channels=["in_app", "push"],
+                title=p_title,
+                body=p_body,
+                data={
+                    "booking_id": booking_id,
+                    "type": f"home_visit_{stage}",
+                    "eta_minutes": req.eta_minutes,
+                    "action_url": "/dashboard/patient",
+                },
+            )
+        except Exception as ne:
+            logger.warning(f"Home visit ETA notification failed: {ne}")
+
+    return APIResponse(
+        success=True,
+        message=p_title,
+        data={"booking_id": booking_id, "status": new_status, "stage": stage, "eta_minutes": req.eta_minutes},
+    )
 
 
 @router.get("/{booking_id}", response_model=APIResponse)
