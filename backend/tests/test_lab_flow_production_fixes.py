@@ -340,7 +340,7 @@ def test_roster_pass_geocodes_and_assigns_a_booking_saved_without_a_location(db,
     import app.services.geocoding as geo
     db.db.setdefault("phlebotomists", []).append({
         "user_id": "ph-1", "processing_center_id": "pc-1", "base_lat": 17.70,
-        "base_lng": 83.21, "phleb_type": "full_time",
+        "base_lng": 83.21, "phleb_type": "full_time", "verification_status": "verified",
     })
     db.db.setdefault("users", []).append({"id": "ph-1", "role": "phlebotomist", "email": "ph1@example.com"})
     bid = _locationless_booking(db)

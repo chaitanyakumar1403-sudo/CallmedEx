@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import LocationPicker from "../../../../components/LocationPicker";
 import { PhlebotomistRadar } from "../../dashboard/components/PhlebotomistRadar";
@@ -20,6 +20,8 @@ import {
   Wallet,
   Zap,
 } from "lucide-react";
+
+import { gatewayAvailable, settleBookingPayment, type PlatformPaymentConfig } from "@/components/PaymentModeSelector";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -84,10 +86,14 @@ interface PaymentConfig {
   payments_enabled: boolean;
   testing_bypass_enabled: boolean;
   online_razorpay_enabled: boolean;
+  cashfree_enabled?: boolean;
+  phonepe_enabled?: boolean;
   cash_on_visit_enabled: boolean;
   show_payment_options: boolean;
   show_price_breakdown: boolean;
   razorpay_configured?: boolean;
+  cashfree_configured?: boolean;
+  phonepe_configured?: boolean;
   require_upfront_payment?: {
     nurse_visit?: boolean;
   };
@@ -125,6 +131,11 @@ interface TrackingPayload {
     distance_km?: number | null;
     speed_kmh?: number | null;
     location_source?: string;
+    qualification?: string | null;
+    years_of_experience?: number | null;
+    rating?: number | null;
+    rating_count?: number;
+    profile_photo_url?: string | null;
   };
 }
 
@@ -301,9 +312,15 @@ export default function NurseBookingPage() {
     show_payment_options: true,
     show_price_breakdown: true,
   });
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cash" | "test_bypass">("razorpay");
+  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cashfree" | "phonepe" | "cash" | "test_bypass">("razorpay");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // The banner sits at the top of a long page; on phones a failed submit far
+  // below looked like nothing happened. Bring each new error into view.
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [error]);
 
   // Step 5: Live Radar & Tracking Result
   const [bookingResult, setBookingResult] = useState<NurseBookingResult | null>(null);
@@ -328,8 +345,10 @@ export default function NurseBookingPage() {
           setPayConfig(cfg);
           if (!cfg.payments_enabled || cfg.testing_bypass_enabled) {
             setPaymentMethod(cfg.testing_bypass_enabled && !cfg.razorpay_configured ? "test_bypass" : "razorpay");
-          } else if (!cfg.online_razorpay_enabled && cfg.cash_on_visit_enabled) {
-            setPaymentMethod("cash");
+          } else if (!cfg.online_razorpay_enabled) {
+            const live = (["cashfree", "phonepe"] as const).find((g) => gatewayAvailable(cfg, g));
+            if (live) setPaymentMethod(live);
+            else if (cfg.cash_on_visit_enabled) setPaymentMethod("cash");
           }
         }
       })
@@ -422,7 +441,7 @@ export default function NurseBookingPage() {
         }
         if (!cancelled && otpRes.ok) {
           const oData = await otpRes.json();
-          if (oData?.otp_code) setPatientOtp(oData.otp_code);
+          if (oData?.otp) setPatientOtp(oData.otp);
         }
       } catch {
         // Ignore polling errors
@@ -430,10 +449,15 @@ export default function NurseBookingPage() {
     };
 
     poll();
-    const timer = setInterval(poll, 4000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") poll();
+    }, 4000);
+    const onVisible = () => { if (document.visibilityState === "visible") poll(); };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [step, bookingResult?.dispatch_id]);
 
@@ -517,6 +541,42 @@ export default function NurseBookingPage() {
       if (!res.ok) {
         setError(data?.detail || "Could not create nursing visit booking.");
         setSubmitting(false);
+        return;
+      }
+
+      if (data.requires_payment && (paymentMethod === "cashfree" || paymentMethod === "phonepe")) {
+        const payRes = await settleBookingPayment({
+          bookingId: data.booking_id,
+          amount: data.total_amount || totalAmount,
+          description: `CallMedex Home Nursing: ${selectedService.service_name} (${totalDays} day${totalDays > 1 ? "s" : ""})`,
+          method: paymentMethod,
+          payConfig: payConfig as PlatformPaymentConfig,
+          token,
+        });
+        if (!payRes.ok) {
+          setError(payRes.error || "Payment was not completed.");
+          setSubmitting(false);
+          return;
+        }
+        if (payRes.redirected) return;
+        try {
+          const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (fbRes.ok) {
+            const fbData = await fbRes.json();
+            if (fbData?.dispatch_id) {
+              data.dispatch_id = fbData.dispatch_id;
+              data.dispatch_mode = fbData.assignment_mode === "advance" ? "advance_assign" : "urgent_radar";
+            }
+          }
+        } catch {
+          // Dashboard tracker picks it up
+        }
+        if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
+        if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
+        setBookingResult(data);
+        setStep(5);
         return;
       }
 
@@ -713,7 +773,7 @@ export default function NurseBookingPage() {
         </div>
 
         {error && (
-          <div className="cm-nb-alert" role="alert">
+          <div ref={errorRef} className="cm-nb-alert" role="alert">
             <AlertTriangle size={18} />
             <span>{error}</span>
           </div>
@@ -1018,6 +1078,7 @@ export default function NurseBookingPage() {
                             key={slot.time}
                             type="button"
                             disabled={disabled}
+                            aria-pressed={active}
                             onClick={() => {
                               setBookingMode("slot");
                               setSelectedSlot(slot.time);
@@ -1175,6 +1236,7 @@ export default function NurseBookingPage() {
                       <button
                         type="button"
                         onClick={() => setPaymentMethod("razorpay")}
+                        aria-pressed={paymentMethod === "razorpay"}
                         className={paymentMethod === "razorpay" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
                       >
                         <strong>
@@ -1188,11 +1250,29 @@ export default function NurseBookingPage() {
                       </button>
                     )}
 
+                    {(["cashfree", "phonepe"] as const)
+                      .filter((g) => gatewayAvailable(payConfig as PlatformPaymentConfig, g))
+                      .map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setPaymentMethod(g)}
+                          aria-pressed={paymentMethod === g}
+                          className={paymentMethod === g ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                        >
+                          <strong>
+                            <CreditCard size={16} /> {g === "cashfree" ? "Pay Online (Cashfree)" : "Pay with PhonePe"}
+                          </strong>
+                          <p className="cm-nb-card__sub">UPI, Card, NetBanking · Dispatches nurse after verified payment</p>
+                        </button>
+                      ))}
+
                     {payConfig.cash_on_visit_enabled &&
                       (!payConfig.require_upfront_payment?.nurse_visit || payConfig.testing_bypass_enabled) && (
                       <button
                         type="button"
                         onClick={() => setPaymentMethod("cash")}
+                        aria-pressed={paymentMethod === "cash"}
                         className={paymentMethod === "cash" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
                       >
                         <strong>
@@ -1208,6 +1288,7 @@ export default function NurseBookingPage() {
                       <button
                         type="button"
                         onClick={() => setPaymentMethod("test_bypass")}
+                        aria-pressed={paymentMethod === "test_bypass"}
                         className={paymentMethod === "test_bypass" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
                       >
                         <strong>
@@ -1240,6 +1321,8 @@ export default function NurseBookingPage() {
                       ? "Confirming & Dispatching…"
                       : !payConfig.payments_enabled || paymentMethod === "test_bypass"
                       ? "Confirm Test Booking & Dispatch Nurse"
+                      : paymentMethod === "cashfree" || paymentMethod === "phonepe"
+                      ? `Pay ₹${totalAmount} & Dispatch Nurse`
                       : paymentMethod === "razorpay"
                       ? payConfig.testing_bypass_enabled && !payConfig.razorpay_configured
                         ? `Simulate ₹${totalAmount} Payment & Dispatch Nurse`
@@ -1264,6 +1347,55 @@ export default function NurseBookingPage() {
                     <p className="cm-nb-card__sub">{bookingResult.message}</p>
                   </div>
                 </div>
+
+                {trackingData?.provider?.name && (
+                  <div
+                    className="cm-nb-card"
+                    aria-label="Your assigned nurse"
+                    style={{ display: "flex", alignItems: "center", gap: 14, margin: "12px 0", padding: 14 }}
+                  >
+                    {trackingData.provider.profile_photo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={trackingData.provider.profile_photo_url}
+                        alt=""
+                        width={56}
+                        height={56}
+                        style={{ borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+                      />
+                    ) : (
+                      <div
+                        aria-hidden
+                        style={{
+                          width: 56, height: 56, borderRadius: "50%", flexShrink: 0,
+                          display: "grid", placeItems: "center", background: "#e0f2fe", color: "#0369a1",
+                          fontWeight: 800, fontSize: "1.3rem",
+                        }}
+                      >
+                        {trackingData.provider.name.charAt(0)}
+                      </div>
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div className="cm-nb-card__sub">Your nurse</div>
+                      <strong style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        {trackingData.provider.name} <ShieldCheck size={15} color="#059669" aria-label="Verified" />
+                      </strong>
+                      <div className="cm-nb-card__sub">
+                        {[
+                          trackingData.provider.qualification,
+                          trackingData.provider.years_of_experience
+                            ? `${trackingData.provider.years_of_experience} yrs experience`
+                            : null,
+                          trackingData.provider.rating
+                            ? `★ ${Number(trackingData.provider.rating).toFixed(1)} (${trackingData.provider.rating_count || 0})`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {bookingResult.dispatch_id && (
                   <PhlebotomistRadar

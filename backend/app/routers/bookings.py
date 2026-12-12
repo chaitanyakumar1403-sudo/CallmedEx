@@ -258,7 +258,7 @@ def _resolve_provider_fee(
     try:
         rows = _rows(
             supabase.table(table)
-            .select("consultation_fee, home_visit_fee")
+            .select("*")  # naming a column this DB lacks failed the lookup and let the client price through
             .or_(f"user_id.eq.{provider_user_id},id.eq.{provider_user_id}")
             .limit(1).execute()
         )
@@ -730,8 +730,7 @@ async def create_booking(
         slot_provider, slot_date, slot_time = slot_parts
         slot_start = f"{slot_date}T{slot_time}:00+05:30"
         try:
-            hour = int(slot_time.split(":")[0])
-            slot_end = f"{slot_date}T{hour:02d}:30:00+05:30"
+            slot_end = (datetime.fromisoformat(slot_start) + timedelta(minutes=30)).isoformat()
         except ValueError:
             slot_end = f"{slot_date}T23:59:59+05:30"
     elif len(slot_parts) == 3 or booking.preferred_date:
@@ -1085,6 +1084,39 @@ async def create_booking(
         except Exception as dup_err:
             logger.warning(f"Duplicate-booking check failed: {dup_err}")
 
+        # A doctor's slot holds one patient. The slot picker hides taken slots,
+        # but two patients submitting together (or a stale page) both reached
+        # the insert. database/doctor_slot_unique_guard.sql closes the race.
+        if (
+            resolved_provider_type == "doctor"
+            and slot_has_time
+            and not needs_org_review
+            and booking_data.get("slot_start")
+        ):
+            clash_ids = {resolved_provider_id}
+            try:
+                d_row = _rows(
+                    supabase.table("doctors").select("id")
+                    .eq("user_id", resolved_provider_id).limit(1).execute()
+                )
+                if d_row:
+                    clash_ids.add(d_row[0]["id"])
+                taken = _rows(
+                    supabase.table("bookings").select("id")
+                    .in_("provider_id", [i for i in clash_ids if i])
+                    .eq("slot_start", booking_data["slot_start"])
+                    .not_.in_("status", ["cancelled", "slot_rejected", "expired"])
+                    .limit(1).execute()
+                )
+            except Exception as clash_err:
+                logger.warning(f"Doctor slot clash check failed: {clash_err}")
+                taken = []
+            if taken:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This slot was just booked by another patient. Please pick another time.",
+                )
+
         # Capacity check for home collection: a slot in a city is full once it
         # holds as many live bookings as there are collectors available there.
         if is_home_collection and slot_has_time:
@@ -1388,7 +1420,7 @@ async def create_booking(
         except Exception as e:
             error_msg = str(e).lower()
             if "23505" in error_msg or "duplicate key" in error_msg:
-                raise HTTPException(status_code=409, detail="You have already booked this slot. Please choose a different time.")
+                raise HTTPException(status_code=409, detail="This slot has just been booked. Please choose a different time.")
             logger.error(f"Supabase insert failed: {e}")
             raise HTTPException(status_code=500, detail="Database insertion failed")
     else:

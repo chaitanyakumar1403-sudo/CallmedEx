@@ -2,6 +2,7 @@
 import ipaddress
 import socket
 import uuid
+from typing import Optional
 import logging
 import urllib.error
 import urllib.request
@@ -223,6 +224,15 @@ class StorageService:
         except Exception as e:
             logger.error(f"Document download from storage path '{source}' failed: {e}")
             return b""
+
+    @staticmethod
+    def report_link(value: Optional[str], expires: int = 3600) -> Optional[str]:
+        """A browser-openable link for samples.report_url: legacy rows hold a
+        full URL; uploaded reports hold a private lab-reports object path,
+        which is signed on every read so the file never sits on a public URL."""
+        if not value or value.startswith(("http://", "https://")):
+            return value
+        return StorageService.signed_url(value, expires=expires, bucket=settings.REPORTS_BUCKET) or None
 
     @staticmethod
     def signed_url(path: str, expires: int = 3600, bucket: str = None) -> str:

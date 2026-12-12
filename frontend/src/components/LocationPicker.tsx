@@ -419,6 +419,7 @@ export default function LocationPicker({
               onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleManualSubmit(); } }}
               style={{
                 flex: 1,
+                minWidth: 0, // lets it shrink; otherwise the row overflows phones
                 padding: "10px 14px",
                 borderRadius: 8,
                 border: "1px solid #d1d5db",

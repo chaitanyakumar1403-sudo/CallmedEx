@@ -62,6 +62,16 @@ class Settings:
     OPENROUTER_ANALYSIS_MODEL: str = os.getenv("OPENROUTER_ANALYSIS_MODEL", "deepseek/deepseek-v4-flash-0731")
     OPENROUTER_FALLBACK_MODEL: str = os.getenv("OPENROUTER_FALLBACK_MODEL", "deepseek/deepseek-v4-pro")
     RAZORPAY_KEY_SECRET: str = os.getenv("RAZORPAY_KEY_SECRET", "")
+    # Cashfree / PhonePe — off until keys are set AND the admin enables them.
+    CASHFREE_APP_ID: str = os.getenv("CASHFREE_APP_ID", "")
+    CASHFREE_SECRET_KEY: str = os.getenv("CASHFREE_SECRET_KEY", "")
+    CASHFREE_ENV: str = os.getenv("CASHFREE_ENV", "production" if os.getenv("APP_ENV", "development").lower() == "production" else "sandbox").lower()
+    PHONEPE_CLIENT_ID: str = os.getenv("PHONEPE_CLIENT_ID", "")
+    PHONEPE_CLIENT_SECRET: str = os.getenv("PHONEPE_CLIENT_SECRET", "")
+    PHONEPE_CLIENT_VERSION: str = os.getenv("PHONEPE_CLIENT_VERSION", "1")
+    PHONEPE_ENV: str = os.getenv("PHONEPE_ENV", "production" if os.getenv("APP_ENV", "development").lower() == "production" else "sandbox").lower()
+    PHONEPE_WEBHOOK_USERNAME: str = os.getenv("PHONEPE_WEBHOOK_USERNAME", "")
+    PHONEPE_WEBHOOK_PASSWORD: str = os.getenv("PHONEPE_WEBHOOK_PASSWORD", "")
     ABDM_CLIENT_ID: str = os.getenv("ABDM_CLIENT_ID", "")
     ABDM_CLIENT_SECRET: str = os.getenv("ABDM_CLIENT_SECRET", "")
     ABDM_SANDBOX_URL: str = os.getenv(
@@ -125,6 +135,9 @@ class Settings:
     # messaging (report delivery + operational notifications). CallMedex
     # reaches it only through this signed REST contract — see
     # docs/integrations/mediassist-ai/.
+    # Kriya AI / MediAssist is suspended. OFF pauses every outbound call and
+    # rejects inbound callbacks; the code stays so it can be switched back on.
+    MEDIASSIST_ENABLED: bool = os.getenv("MEDIASSIST_ENABLED", "false").lower() in ("true", "1", "yes")
     MEDIASSIST_BASE_URL: str = os.getenv("MEDIASSIST_BASE_URL", "http://localhost:8000")
     MEDIASSIST_BEARER_TOKEN: str = os.getenv("MEDIASSIST_BEARER_TOKEN", "")
     MEDIASSIST_HMAC_SECRET: str = os.getenv("MEDIASSIST_HMAC_SECRET", "")

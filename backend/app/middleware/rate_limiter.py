@@ -36,6 +36,7 @@ SKIP_PATHS = {"/api/health", "/api/docs", "/api/redoc", "/openapi.json", "/"}
 SKIP_PATH_PREFIXES = {
     "/api/v1/integrations/mediassist",
     "/webhooks",
+    "/api/payments/webhook",
 }
 SKIP_IPS = {"127.0.0.1", "::1", "localhost", "testclient"}
 

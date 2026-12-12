@@ -1,20 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, CreditCard, Wallet } from "lucide-react";
+import { CheckCircle2, CreditCard, Smartphone, Wallet } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-export type SelectedPaymentMethod = "razorpay" | "cash" | "test_bypass";
+export type SelectedPaymentMethod = "razorpay" | "cashfree" | "phonepe" | "cash" | "test_bypass";
 
 export interface PlatformPaymentConfig {
   payments_enabled: boolean;
   testing_bypass_enabled: boolean;
   online_razorpay_enabled: boolean;
+  cashfree_enabled?: boolean;
+  phonepe_enabled?: boolean;
   cash_on_visit_enabled: boolean;
   show_payment_options: boolean;
   show_price_breakdown: boolean;
   razorpay_configured?: boolean;
+  cashfree_configured?: boolean;
+  phonepe_configured?: boolean;
   require_upfront_payment?: Record<string, boolean>;
 }
 
@@ -59,6 +63,105 @@ export async function loadRazorpayCheckoutScript(): Promise<boolean> {
   });
 }
 
+/** A gateway is offered only when the admin switched it on AND the server has its keys. */
+export function gatewayAvailable(cfg: PlatformPaymentConfig, g: "cashfree" | "phonepe"): boolean {
+  return g === "cashfree"
+    ? Boolean(cfg.cashfree_enabled && cfg.cashfree_configured)
+    : Boolean(cfg.phonepe_enabled && cfg.phonepe_configured);
+}
+
+/** First live online option, else pay-on-visit. */
+export function defaultLiveMethod(cfg: PlatformPaymentConfig): SelectedPaymentMethod {
+  if (cfg.online_razorpay_enabled) return "razorpay";
+  if (gatewayAvailable(cfg, "cashfree")) return "cashfree";
+  if (gatewayAvailable(cfg, "phonepe")) return "phonepe";
+  return "cash";
+}
+
+function loadScript(src: string, globalName: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve(false);
+    if ((window as unknown as Record<string, unknown>)[globalName]) return resolve(true);
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
+/** Ask the server (which asks the gateway) whether an order is paid. */
+export async function verifyGatewayOrder(
+  orderId: string,
+  token: string,
+): Promise<{ ok: boolean; status?: string; bookingId?: string; error?: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/payments/gateway/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ order_id: orderId }),
+    });
+    const d = await res.json();
+    if (!res.ok) return { ok: false, error: d?.detail || "Could not confirm payment." };
+    return { ok: Boolean(d?.data?.verified), status: d?.data?.status, bookingId: d?.data?.booking_id, error: d?.data?.error };
+  } catch {
+    return { ok: false, error: "Network error confirming payment." };
+  }
+}
+
+async function payWithGateway(
+  gateway: "cashfree" | "phonepe",
+  bookingId: string,
+  amount: number,
+  description: string,
+  token: string,
+): Promise<{ ok: boolean; error?: string; redirected?: boolean }> {
+  const res = await fetch(`${API_BASE}/api/payments/gateway/create-order`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ booking_id: bookingId, gateway, amount, description }),
+  });
+  const json = await res.json().catch(() => ({}));
+  const order = json?.order;
+  if (!res.ok || !order?.order_id) {
+    return { ok: false, error: json?.detail || "Online payment is unavailable. Please choose another option." };
+  }
+
+  if (gateway === "phonepe") {
+    // PhonePe Standard Checkout is a full-page redirect; /payment/return confirms it.
+    window.location.assign(order.redirect_url);
+    return { ok: true, redirected: true };
+  }
+
+  const loaded = await loadScript("https://sdk.cashfree.com/js/v3/cashfree.js", "Cashfree");
+  const CashfreeFactory = (window as unknown as {
+    Cashfree?: (o: { mode: string }) => {
+      checkout: (o: { paymentSessionId: string; redirectTarget: string }) => Promise<{ error?: { message?: string }; redirect?: boolean }>;
+    };
+  }).Cashfree;
+  if (!loaded || !CashfreeFactory) return { ok: false, error: "Could not load Cashfree Checkout." };
+
+  const result = await CashfreeFactory({ mode: order.mode }).checkout({
+    paymentSessionId: order.payment_session_id,
+    redirectTarget: "_modal",
+  });
+  if (result?.redirect) return { ok: true, redirected: true };
+  if (result?.error) {
+    // The modal can close with an error even after a late success; ask the server once.
+    const v = await verifyGatewayOrder(order.order_id, token);
+    return v.ok ? { ok: true } : { ok: false, error: result.error.message || "Payment was not completed." };
+  }
+  const v = await verifyGatewayOrder(order.order_id, token);
+  if (v.ok) return { ok: true };
+  return {
+    ok: false,
+    error: v.status === "pending"
+      ? "Payment is still processing. Your booking will confirm automatically once it completes."
+      : v.error || "Payment was not completed.",
+  };
+}
+
 export async function settleBookingPayment({
   bookingId,
   amount,
@@ -73,9 +176,13 @@ export async function settleBookingPayment({
   method: SelectedPaymentMethod;
   payConfig: PlatformPaymentConfig;
   token: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; redirected?: boolean }> {
   if (!bookingId || amount <= 0) return { ok: true };
   if (!payConfig.payments_enabled || method === "cash") return { ok: true };
+
+  if (method === "cashfree" || method === "phonepe") {
+    return payWithGateway(method, bookingId, amount, description, token);
+  }
 
   if (method === "test_bypass" || (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured)) {
     const res = await fetch(`${API_BASE}/api/payments/test-confirm`, {
@@ -212,6 +319,30 @@ export function PaymentModeSelector({
               </div>
             </button>
           )}
+
+          {(["cashfree", "phonepe"] as const).filter((g) => gatewayAvailable(config, g)).map((g) => (
+            <button
+              key={g}
+              type="button"
+              onClick={() => onChange(g)}
+              aria-pressed={value === g}
+              style={{
+                textAlign: "left",
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: value === g ? "2px solid #6d28d9" : "1px solid #cbd5e1",
+                background: value === g ? "#f5f3ff" : "#ffffff",
+                cursor: "pointer",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.82rem", color: "#0f172a" }}>
+                <Smartphone size={15} color="#6d28d9" /> {g === "cashfree" ? "Pay Online (Cashfree)" : "Pay with PhonePe"}
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: 2 }}>
+                {g === "cashfree" ? "UPI, Cards, NetBanking, Wallets" : "PhonePe UPI, Cards, NetBanking"}
+              </div>
+            </button>
+          ))}
 
           {config.cash_on_visit_enabled && (!upfrontRequired || config.testing_bypass_enabled) && (
             <button

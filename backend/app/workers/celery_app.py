@@ -76,6 +76,10 @@ celery_app.conf.update(
     },
 
     # Results
+    # Every task is fire-and-forget (nothing reads a result back). Keeping
+    # results made each .delay() subscribe to the Redis result store, whose
+    # 20×1s reconnect loop held a booking request ~19s when Redis was down.
+    task_ignore_result=True,
     result_expires=3600,               # Results kept for 1 hour
     task_always_eager=False,           # Always use real async workers
 

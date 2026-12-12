@@ -235,6 +235,11 @@ class MediAssistClient:
         audit_action: Optional[str] = None,
         audit_entity_type: Optional[str] = None,
     ) -> Dict[str, Any]:
+        if not settings.MEDIASSIST_ENABLED:
+            raise MediAssistUnavailableError(
+                "MediAssist / Kriya AI integration is paused (MEDIASSIST_ENABLED=false)",
+                correlation_id=correlation_id,
+            )
         if not self._base_url:
             # An empty base URL makes httpx build a relative URL and raise
             # httpx.UnsupportedProtocol, which is not a MediAssistError and

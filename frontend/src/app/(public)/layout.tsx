@@ -42,7 +42,7 @@ export default function PublicLayout({
         <div className="container">
           <div className="footer__grid">
             <div className="footer__brand">
-              <h3><img src="/logo.png" alt="CallMedex Logo" style={{ height: '48px', width: 'auto', verticalAlign: 'middle', marginRight: '10px' }} /></h3>
+              <h3><img src="/logo-nav.png" alt="CallMedex Logo" width={59} height={48} loading="lazy" decoding="async" style={{ height: '48px', width: 'auto', verticalAlign: 'middle', marginRight: '10px' }} /></h3>
               <p>India&apos;s most advanced AI-native healthcare orchestration platform. ABHA-first, WhatsApp-native, real-time dispatch for home healthcare services.</p>
             </div>
             <div className="footer__column">

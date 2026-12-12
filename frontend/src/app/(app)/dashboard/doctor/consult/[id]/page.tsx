@@ -68,17 +68,11 @@ export default function DoctorConsultationRoom({
   const recognitionRef = useRef<any>(null);
 
   // e-Prescription Form State
-  const [diagnosis, setDiagnosis] = useState("Acute Upper Respiratory Infection (J06.9)");
+  // Start empty: a pre-filled diagnosis/drug would be issued to every patient
+  // whose doctor concludes without editing the pad.
+  const [diagnosis, setDiagnosis] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
-  const [medicines, setMedicines] = useState<PrescribedMedicine[]>([
-    {
-      generic_name: "Paracetamol 650mg",
-      dosage: "1 tablet",
-      frequency: "TID (3 times daily)",
-      duration: "3 days",
-      instructions: "After meals",
-    },
-  ]);
+  const [medicines, setMedicines] = useState<PrescribedMedicine[]>([]);
   const [newMed, setNewMed] = useState<PrescribedMedicine>({
     generic_name: "",
     dosage: "1 tablet",
@@ -859,7 +853,7 @@ export default function DoctorConsultationRoom({
             >
               <div>
                 {/* Header: Patient Monogram + Details */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 24 }}>
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 18 }}>
                     {/* Patient Monogram Avatar */}
                     <div style={{ position: "relative", flexShrink: 0 }}>
@@ -1524,6 +1518,7 @@ export default function DoctorConsultationRoom({
                           outline: "none",
                         }}
                       >
+                        <option value="">Select diagnosis…</option>
                         <option value="Acute Upper Respiratory Infection (J06.9)">
                           Acute Upper Respiratory Infection (J06.9)
                         </option>

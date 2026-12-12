@@ -116,6 +116,12 @@ async def submit_report_job_to_mediassist(
     - Single-source implementation shared between patient uploads & PC verification.
     - FSM state transition validation and exponential backoff retry scheduling.
     """
+    from app.config import settings as _settings
+    if not _settings.MEDIASSIST_ENABLED:
+        # Paused: reports reach patients via the processing centre's own
+        # upload (pc_operations.deliver_lab_report), not via Kriya AI.
+        return {"status": "skipped", "reason": "mediassist_paused"}
+
     if client is None:
         client = mediassist_client
     if db is None:

@@ -320,6 +320,24 @@ def test_home_visit_is_charged_at_the_published_home_rate(monkeypatch):
     assert bookings_mod._resolve_provider_fee(physio, "physiotherapist", "online") == 400.0
 
 
+def test_published_fee_survives_a_missing_home_fee_column(monkeypatch):
+    """Naming a column the DB lacks failed the lookup, so the client's price stood."""
+    import app.routers.bookings as bookings_mod
+    from unittest.mock import MagicMock
+
+    sb = MagicMock()
+    def select(cols):
+        if "home_visit_fee" in cols:
+            raise RuntimeError("column doctors.home_visit_fee does not exist")
+        q = MagicMock()
+        q.or_.return_value.limit.return_value.execute.return_value = MagicMock(data=[{"consultation_fee": 400}])
+        q.eq.return_value.eq.return_value.execute.return_value = MagicMock(data=[])
+        return q
+    sb.table.return_value.select.side_effect = select
+    monkeypatch.setattr(bookings_mod, "supabase", sb)
+    assert bookings_mod._resolve_provider_fee("doc", "doctor", "online") == 400.0
+
+
 def test_a_provider_type_with_no_published_rate_is_left_alone(monkeypatch):
     """Organisations price through slot allotment — the caller's figure stands."""
     import app.routers.bookings as bookings_mod

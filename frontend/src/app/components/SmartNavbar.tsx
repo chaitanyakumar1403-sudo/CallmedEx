@@ -182,7 +182,7 @@ export default function SmartNavbar() {
       <div className="navbar__wide-container">
         <div className="navbar__brand-nav-group">
           <Link href={getDashboardLink()} className="navbar__logo" style={{ display: "flex", alignItems: "center" }}>
-            <img src="/logo.png" alt="CallMedex Logo" style={{ height: "55px", width: "auto", objectFit: "contain" }} />
+            <img src="/logo-nav.png" alt="CallMedex Logo" width={68} height={55} decoding="async" style={{ height: "55px", width: "auto", objectFit: "contain" }} />
           </Link>
           <ul className="navbar__nav--unified">
             <li><Link href="/about">About</Link></li>

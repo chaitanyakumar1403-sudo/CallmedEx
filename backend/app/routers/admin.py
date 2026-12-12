@@ -484,6 +484,9 @@ async def admin_retry_report_job(
 ):
     """Manually retry a failed or dead-letter ReportJob."""
     check_admin_access(current_user)
+    from app.config import settings as _settings
+    if not _settings.MEDIASSIST_ENABLED:
+        raise HTTPException(status_code=409, detail="Kriya AI / MediAssist is paused. Reports are published by processing centres directly.")
 
     if not supabase:
         raise HTTPException(status_code=500, detail="Database uninitialized.")
@@ -543,6 +546,9 @@ async def admin_batch_retry_failed_report_jobs(
 ):
     """Batch retry all failed/retryable ReportJobs past their next_retry_at."""
     check_admin_access(current_user)
+    from app.config import settings as _settings
+    if not _settings.MEDIASSIST_ENABLED:
+        raise HTTPException(status_code=409, detail="Kriya AI / MediAssist is paused. Reports are published by processing centres directly.")
 
     if not supabase:
         raise HTTPException(status_code=500, detail="Database uninitialized.")
@@ -614,6 +620,8 @@ class PaymentControlsUpdate(BaseModel):
     payments_enabled: Optional[bool] = None
     testing_bypass_enabled: Optional[bool] = None
     online_razorpay_enabled: Optional[bool] = None
+    cashfree_enabled: Optional[bool] = None
+    phonepe_enabled: Optional[bool] = None
     cash_on_visit_enabled: Optional[bool] = None
     show_payment_options: Optional[bool] = None
     show_price_breakdown: Optional[bool] = None

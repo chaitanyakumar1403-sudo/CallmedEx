@@ -393,47 +393,8 @@ class PaymentService:
                 if result.data:
                     payment = result.data[0]
 
-                    # Also update booking status to confirmed, but ONLY if
-                    # the booking is in a pre-confirmation state (not cancelled/completed)
                     booking_id = payment.get("booking_id")
-                    if booking_id:
-                        try:
-                            # Only confirm bookings that are awaiting payment
-                            confirmable_statuses = [
-                                "pending", "pending_review", "slot_allotted",
-                                "slot_accepted", "pending_payment",
-                            ]
-                            supabase.table("bookings").update({
-                                "status": "confirmed",
-                                "payment_status": "paid",
-                                "updated_at": now,
-                            }).eq("id", booking_id).in_("status", confirmable_statuses).execute()
-
-                            # Activate nursing visit dispatch / multi-day series synchronously upon verified payment
-                            b_meta = (
-                                supabase.table("bookings")
-                                .select("service_type")
-                                .eq("id", booking_id)
-                                .limit(1)
-                                .execute()
-                            ).data or []
-                            if b_meta and b_meta[0].get("service_type") == "nurse_visit":
-                                import asyncio
-                                from concurrent.futures import ThreadPoolExecutor
-                                from app.services.nurse_dispatch import NurseDispatchService
-                                try:
-                                    asyncio.get_running_loop()
-                                    with ThreadPoolExecutor(max_workers=1) as pool:
-                                        pool.submit(
-                                            asyncio.run,
-                                            NurseDispatchService.activate_paid_nurse_bookings(booking_id),
-                                        ).result(timeout=15)
-                                except RuntimeError:
-                                    asyncio.run(NurseDispatchService.activate_paid_nurse_bookings(booking_id))
-                        except Exception as e:
-                            logger.error(f"Failed to update booking {booking_id}: {e}")
-
-                    PaymentService._notify_payment_receipt(payment)
+                    PaymentService.finalize_capture(payment)
 
                     return {
                         "verified": True,
@@ -451,6 +412,53 @@ class PaymentService:
                 return {"verified": False, "error": "Could not record payment"}
 
         return {"verified": False, "error": "Payment record not found"}
+
+    @staticmethod
+    def finalize_capture(payment: Dict[str, Any]) -> None:
+        """Confirm the booking a freshly captured payment belongs to, activate
+        nurse dispatch, and send the receipt. Shared by every gateway."""
+        # Also update booking status to confirmed, but ONLY if
+        # the booking is in a pre-confirmation state (not cancelled/completed)
+        booking_id = payment.get("booking_id")
+        now = datetime.now(timezone.utc).isoformat()
+        if booking_id and supabase:
+            try:
+                # Only confirm bookings that are awaiting payment
+                confirmable_statuses = [
+                    "pending", "pending_review", "slot_allotted",
+                    "slot_accepted", "pending_payment",
+                ]
+                supabase.table("bookings").update({
+                    "status": "confirmed",
+                    "payment_status": "paid",
+                    "updated_at": now,
+                }).eq("id", booking_id).in_("status", confirmable_statuses).execute()
+
+                # Activate nursing visit dispatch / multi-day series synchronously upon verified payment
+                b_meta = (
+                    supabase.table("bookings")
+                    .select("service_type")
+                    .eq("id", booking_id)
+                    .limit(1)
+                    .execute()
+                ).data or []
+                if b_meta and b_meta[0].get("service_type") == "nurse_visit":
+                    import asyncio
+                    from concurrent.futures import ThreadPoolExecutor
+                    from app.services.nurse_dispatch import NurseDispatchService
+                    try:
+                        asyncio.get_running_loop()
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            pool.submit(
+                                asyncio.run,
+                                NurseDispatchService.activate_paid_nurse_bookings(booking_id),
+                            ).result(timeout=15)
+                    except RuntimeError:
+                        asyncio.run(NurseDispatchService.activate_paid_nurse_bookings(booking_id))
+            except Exception as e:
+                logger.error(f"Failed to update booking {booking_id}: {e}")
+
+        PaymentService._notify_payment_receipt(payment)
 
     @staticmethod
     def _notify_payment_receipt(payment: Dict[str, Any]) -> None:

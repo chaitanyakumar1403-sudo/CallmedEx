@@ -45,6 +45,7 @@ export default function PCTestingReportsPanel() {
   // Delivery modal
   const [deliverySample, setDeliverySample] = useState<any | null>(null);
   const [reportUrl, setReportUrl] = useState("");
+  const [reportFile, setReportFile] = useState<File | null>(null);
   const [reportNotes, setReportNotes] = useState("");
   const [delivering, setDelivering] = useState(false);
 
@@ -79,29 +80,39 @@ export default function PCTestingReportsPanel() {
 
   const handleOpenDeliverModal = (sample: any) => {
     setDeliverySample(sample);
-    setReportUrl(sample.report_url || "");
+    setReportUrl("");
+    setReportFile(null);
     setReportNotes(sample.notes || "");
   };
 
   const handleDeliverReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deliverySample) return;
-    if (!reportUrl.trim()) {
-      toast.error("Please enter a valid report URL or PDF link");
+    if (!reportFile && !reportUrl.trim()) {
+      toast.error("Choose the report file (PDF, JPG or PNG) to upload");
+      return;
+    }
+    if (reportFile && reportFile.size > 10 * 1024 * 1024) {
+      toast.error("Report file must be 10 MB or smaller");
       return;
     }
 
     setDelivering(true);
     try {
-      await pcAPI.deliverReport(deliverySample.id, {
-        report_url: reportUrl.trim(),
-        notes: reportNotes.trim() || undefined,
-      });
+      if (reportFile) {
+        await pcAPI.uploadReport(deliverySample.id, reportFile, reportNotes.trim());
+      } else {
+        await pcAPI.deliverReport(deliverySample.id, {
+          report_url: reportUrl.trim(),
+          notes: reportNotes.trim() || undefined,
+        });
+      }
       toast.success(
         `Diagnostic report delivered for sample [${deliverySample.barcode || deliverySample.id.slice(0, 8)}]!`
       );
       setDeliverySample(null);
       setReportUrl("");
+      setReportFile(null);
       setReportNotes("");
       fetchSamples();
     } catch (e: any) {
@@ -578,12 +589,26 @@ export default function PCTestingReportsPanel() {
 
             <form onSubmit={handleDeliverReport} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#334155", marginBottom: 4 }}>
-                  Report Document / PDF URL *
+                <label htmlFor="pc-report-file" style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#334155", marginBottom: 4 }}>
+                  Report File (PDF, JPG or PNG, up to 10 MB) *
                 </label>
                 <input
+                  id="pc-report-file"
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                  onChange={(e) => setReportFile(e.target.files?.[0] || null)}
+                  style={{ width: "100%", padding: "10px 0", fontSize: "0.85rem", minHeight: 44 }}
+                />
+                <span style={{ display: "block", fontSize: "0.72rem", color: "#64748b", marginBottom: 10 }}>
+                  Goes straight to the patient&apos;s dashboard and notifies them. Stored privately.
+                </span>
+                <label htmlFor="pc-report-url" style={{ display: "block", fontSize: "0.74rem", fontWeight: 600, color: "#64748b", marginBottom: 4 }}>
+                  Or paste a LIMS report link instead
+                </label>
+                <input
+                  id="pc-report-url"
                   type="url"
-                  required
+                  disabled={Boolean(reportFile)}
                   placeholder="https://.../diagnostic-report.pdf"
                   value={reportUrl}
                   onChange={(e) => setReportUrl(e.target.value)}
@@ -595,9 +620,6 @@ export default function PCTestingReportsPanel() {
                     fontSize: "0.85rem",
                   }}
                 />
-                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>
-                  Link to signed diagnostic PDF or lab information management system (LIMS) report.
-                </span>
               </div>
 
               <div>

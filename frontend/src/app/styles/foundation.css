@@ -9286,7 +9286,7 @@ input[type="radio"] {
 }
 @media (max-width: 900px) {
   .cm-nb-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .cm-nb-card {
@@ -9637,3 +9637,21 @@ input[type="radio"] {
 }
 
 
+
+/* Phones: the login form comes before the brand showcase, not ~1100px below it. */
+@media (max-width: 767px) {
+  .cm-login-card-col { order: -1; }
+}
+
+/* Phones: the four metric cards stacked one per row filled the whole first
+   screen above every dashboard tab. Show them as a compact 2×2 grid. */
+@media (max-width: 767px) {
+  .cm-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cm-2); margin-bottom: var(--cm-4); }
+  .cm-metric-strip .cm-metric-card { padding: var(--cm-3); }
+  .cm-metric-strip .cm-metric-card__meta { display: none; }
+}
+
+/* Phones: two time pickers side by side clipped "09:00 AM" to "09:00 A". */
+@media (max-width: 420px) {
+  .cm-sched-grid-2--tight { grid-template-columns: 1fr; }
+}

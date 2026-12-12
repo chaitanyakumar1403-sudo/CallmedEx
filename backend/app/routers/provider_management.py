@@ -2767,7 +2767,7 @@ async def search_doctors(
                 "consultation_fee": (fees.get("home_visit") if consultation_mode == "home_visit" else None) or fees.get("in_person") or fees.get("online") or doc.get("consultation_fee") or 500,
                 "home_visit_fee": fees.get("home_visit") or doc.get("home_visit_fee"),
                 "in_person_fee": fees.get("in_person") or doc.get("consultation_fee") or 500,
-                "online_fee": fees.get("online") or fees.get("teleconsultation") or 500,
+                "online_fee": fees.get("online") or fees.get("teleconsultation") or doc.get("consultation_fee") or 500,  # same fallback bookings charges
                 "languages": doc.get("languages_spoken", ["English"]),
             })
 
@@ -2873,7 +2873,7 @@ async def get_doctor_presentation(doctor_id: str):
                 "consultation_fee": fees.get("in_person") or doc.get("consultation_fee") or 500,
                 "home_visit_fee": fees.get("home_visit") or doc.get("home_visit_fee"),
                 "in_person_fee": fees.get("in_person") or doc.get("consultation_fee") or 500,
-                "online_fee": fees.get("online") or fees.get("teleconsultation") or 500,
+                "online_fee": fees.get("online") or fees.get("teleconsultation") or doc.get("consultation_fee") or 500,  # same fallback bookings charges
                 "verification_status": doc.get("verification_status", "verified"),
                 "city": user.get("city", ""),
                 "district": user.get("district", ""),

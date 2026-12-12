@@ -23,6 +23,7 @@ import StateDistrictPicker from "@/components/StateDistrictPicker";
 import LocationPicker from "@/components/LocationPicker";
 import {
   PaymentModeSelector,
+  defaultLiveMethod,
   SelectedPaymentMethod,
   settleBookingPayment,
   usePaymentConfig,
@@ -124,11 +125,11 @@ function TherapyBookingInner() {
 
   useEffect(() => {
     if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
-      setPaymentMethod(payConfig.online_razorpay_enabled ? "razorpay" : "cash");
+      setPaymentMethod(defaultLiveMethod(payConfig));
     } else if (payConfig.testing_bypass_enabled) {
       setPaymentMethod("test_bypass");
     }
-  }, [payConfig.payments_enabled, payConfig.testing_bypass_enabled, payConfig.online_razorpay_enabled]);
+  }, [payConfig]);
 
   const roleMeta = ROLES.find((r) => r.value === role) || ROLES[0];
 
@@ -255,6 +256,7 @@ function TherapyBookingInner() {
             setSubmitting(false);
             return;
           }
+          if (payRes.redirected) return; // gateway page takes over; /payment/return confirms
         }
 
         // A home visit also raises a dispatch to the chosen therapist. Carry

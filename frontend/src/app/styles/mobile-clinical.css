@@ -131,3 +131,28 @@
   .cm-pharm-kpi__icon { display: none; }
   .cm-mc-ctitle { font-size: 0.95rem !important; }
 }
+
+/* ── Patient video room (≤768): own the whole visible screen like a phone call ──
+   100vh on mobile includes the browser chrome, which pushed the controls below
+   the fold; dvh + fixed overlay keeps HUD, video and End Call on screen. */
+body:has(.video-room) .chat-widget,
+body:has(.video-room) .cm-hud { display: none !important; }
+@media (max-width: 768px) {
+  .video-room {
+    position: fixed; inset: 0; z-index: 1000;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+  }
+  .video-room__topbar { padding: 8px 12px; gap: 8px; }
+  .video-room__info { gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .video-room__meta { display: none; }
+  .video-room__frame { padding: 0; }
+  .video-room__frame iframe { border-radius: 0 !important; }
+  .video-room__controls {
+    justify-content: space-around; gap: 6px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+  .video-control { min-width: 48px; min-height: 48px; justify-content: center; }
+  /* The overlay is already full screen; iOS cannot fullscreen a div anyway. */
+  .video-control--fs { display: none; }
+}

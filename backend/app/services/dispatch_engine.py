@@ -547,30 +547,12 @@ class UniversalDispatchEngine:
                 r["user_id"] for r in (getattr(binding, "data", None) or [])
                 if isinstance(r, dict) and r.get("user_id")
             }
-            # Fallback: if no centre members are currently online/available, broadcast to all
-            available_uids = {p.get("user_id") or p.get("users", {}).get("id") for p in providers}
-            if not any(uid in centre_members for uid in available_uids):
-                logger.warning(f"No phlebotomists from centre {processing_center_id} are online. Falling back to radius-bound, cross-centre-excluded broadcast.")
-                # "Broadcast to everyone" must still stop at two boundaries:
-                # (1) distance — re-engage the radius filter below, since we're
-                #     no longer trusting a single centre's affiliation as a
-                #     stand-in for GPS accuracy; unbounded, this silently
-                #     becomes "fallback to nationwide."
-                # (2) centre exclusivity — a phlebo already bound to a
-                #     DIFFERENT specific centre physically cannot submit tubes
-                #     to this one, however close they are. Only exclude those;
-                #     phlebos with no centre binding at all remain eligible.
-                ignore_radius = False
-                other_binding = supabase.table("phlebotomists") \
-                    .select("user_id, processing_center_id") \
-                    .in_("user_id", [uid for uid in available_uids if uid]) \
-                    .execute()
-                bound_to_another_centre = {
-                    r["user_id"] for r in (getattr(other_binding, "data", None) or [])
-                    if isinstance(r, dict) and r.get("processing_center_id")
-                    and r.get("processing_center_id") != processing_center_id
-                }
-                centre_members = available_uids - bound_to_another_centre
+            # Strictly centre-bound: only this centre's own collectors may take
+            # its collections (they deliver the tubes there). When none is
+            # online the booking is not broadcast to outsiders; it lands in the
+            # centre's manual-assignment queue instead.
+            from app.services.roster import held_phlebo_ids
+            centre_members -= held_phlebo_ids(centre_members)
 
         # Verification is authoritative on the ROLE table
         # (phlebotomists/nurses.verification_status), not on users — the users
@@ -699,6 +681,11 @@ class UniversalDispatchEngine:
                     "lng": float(p_lng),
                     "location_source": location_source,
                     "provider_type": provider_type,
+                    "is_full_time": bool(
+                        provider_type == "phlebotomist"
+                        and (phleb_types.get(user_id) or p.get("phleb_type") or "").lower()
+                        in ("full_time", "full-time", "ft")
+                    ),
                 })
 
         # Rank by distance first, then by rating. Distance stays dominant —
@@ -721,6 +708,8 @@ class UniversalDispatchEngine:
 
         candidates.sort(
             key=lambda x: (
+                # Full-time collectors are offered first, then nearest.
+                not x.get("is_full_time", False),
                 round(x["distance_km"]),
                 -(x["rating"] if x["rating"] is not None else 3.0),
                 x["distance_km"],
@@ -2516,21 +2505,28 @@ class UniversalDispatchEngine:
                 except Exception as fb_err:
                     logger.warning(f"Fallback provider lookup failed for {dispatch_id}: {fb_err}")
 
-            if provider_location and dispatch.get("provider_type") == "nurse":
-                try:
-                    n_res = (
-                        supabase.table("nurses")
-                        .select("qualification, years_of_experience, nursing_license_number")
-                        .eq("user_id", dispatch["assigned_provider_id"])
-                        .limit(1)
-                        .execute()
-                    )
-                    if n_res.data:
-                        nr = n_res.data[0]
-                        provider_location["qualification"] = nr.get("qualification") or "Registered Nurse"
-                        provider_location["years_of_experience"] = nr.get("years_of_experience")
-                except Exception:
-                    pass
+        # Who is coming: shown as soon as a nurse is assigned, scheduled or live.
+        if provider_location and dispatch.get("provider_type") == "nurse" and supabase:
+            try:
+                n_res = (
+                    supabase.table("nurses")
+                    .select("qualification, years_of_experience, nursing_license_number")
+                    .eq("user_id", dispatch["assigned_provider_id"])
+                    .limit(1)
+                    .execute()
+                )
+                if n_res.data:
+                    nr = n_res.data[0]
+                    provider_location["qualification"] = nr.get("qualification") or "Registered Nurse"
+                    provider_location["years_of_experience"] = nr.get("years_of_experience")
+                from app.services import ratings as _ratings
+                r_sum = (_ratings.get_summaries([dispatch["assigned_provider_id"]], db=supabase) or {}).get(
+                    dispatch["assigned_provider_id"]
+                ) or {}
+                provider_location["rating"] = r_sum.get("average_stars")
+                provider_location["rating_count"] = r_sum.get("rating_count", 0)
+            except Exception:
+                pass
 
         if provider_location and dispatch.get("assigned_provider_id") and supabase:
             try:

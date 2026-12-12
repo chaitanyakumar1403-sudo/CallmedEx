@@ -30,6 +30,7 @@ MAX_REQUEST_SIZE = 10 * 1024 * 1024
 SKIP_SANITIZE_PATHS = {
     "/api/verification/upload",
     "/webhooks/razorpay",
+    "/api/payments/webhook",  # gateway signatures are over the raw bytes
     "/api/admin/upload",
     "/api/v1/integrations/mediassist",
 }

@@ -6,6 +6,7 @@ import LocationPicker from "../../../components/LocationPicker";
 import StateDistrictPicker from "@/components/StateDistrictPicker";
 import {
   PaymentModeSelector,
+  defaultLiveMethod,
   SelectedPaymentMethod,
   settleBookingPayment,
   usePaymentConfig,
@@ -244,11 +245,11 @@ function BookingPageContent() {
 
   useEffect(() => {
     if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
-      setPaymentMethod(payConfig.online_razorpay_enabled ? "razorpay" : "cash");
+      setPaymentMethod(defaultLiveMethod(payConfig));
     } else if (payConfig.testing_bypass_enabled) {
       setPaymentMethod("test_bypass");
     }
-  }, [payConfig.payments_enabled, payConfig.testing_bypass_enabled, payConfig.online_razorpay_enabled]);
+  }, [payConfig]);
 
   // Multi-test toggle helper
   const toggleTest = (test: any) => {
@@ -924,6 +925,7 @@ function BookingPageContent() {
           setLoading(false);
           return;
         }
+        if (payRes.redirected) return; // gateway page takes over; /payment/return confirms
       }
 
       setBookingResult(data.data);

@@ -228,7 +228,7 @@ const PROACTIVE_PC_NOTIFICATIONS: PatientNotification[] = [
     id: "proactive-pc-4",
     title: "Analyzer Interface & LIMS Bridge Synced",
     message:
-      "Kriya AI / MediAssist LIMS integration channel online. Ready for batch result ingestion, report verification, and patient delivery.",
+      "Upload finished reports from Lab Testing & Reports. Each upload is published to the patient's dashboard instantly.",
     category: "medication",
     time: "2 hours ago",
     timestamp: Date.now() - 2 * 3600 * 1000,
@@ -303,6 +303,16 @@ function mapRawNotification(row: RawNotification, neutral = false): PatientNotif
   if (neutral) {
     actionHref = undefined;
     actionLabel = "";
+  }
+
+  // The backend addresses each notification to its recipient and sends the
+  // exact page (e.g. the doctor's /dashboard/doctor/consult/<id> room); the
+  // guesses above sent doctors to the public /consultation page. Internal
+  // paths only — never follow an absolute or protocol-relative URL.
+  const backendUrl = typeof data.action_url === "string" ? data.action_url : "";
+  if (backendUrl.startsWith("/") && !backendUrl.startsWith("//")) {
+    actionHref = backendUrl;
+    if (!actionLabel) actionLabel = "Open";
   }
 
   return {

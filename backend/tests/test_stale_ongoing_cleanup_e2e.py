@@ -190,7 +190,7 @@ async def test_my_tasks_keeps_valid_advance_task_created_days_ago_and_expires_pa
         {"id": str(uuid.uuid4()), "booking_id": b_past, "status": "pending_collection"},
     ]
 
-    res = await dispatch_mod.get_my_tasks(current_user={"sub": "phleb-1", "role": "phlebotomist"})
+    res = dispatch_mod.get_my_tasks(current_user={"sub": "phleb-1", "role": "phlebotomist"})
     returned_ids = [t["id"] for t in res["tasks"]]
 
     # Advance task for TODAY (booked 3 days ago) MUST stay active

@@ -23,6 +23,9 @@ DEFAULT_PAYMENT_CONTROLS: Dict[str, Any] = {
     "payments_enabled": True,
     "testing_bypass_enabled": True,
     "online_razorpay_enabled": True,
+    # New gateways ship OFF; the owner turns them on from the admin switchboard.
+    "cashfree_enabled": False,
+    "phonepe_enabled": False,
     "cash_on_visit_enabled": True,
     "show_payment_options": True,
     "show_price_breakdown": True,
@@ -49,6 +52,8 @@ def _normalize_controls(raw: Any) -> Dict[str, Any]:
         "payments_enabled",
         "testing_bypass_enabled",
         "online_razorpay_enabled",
+        "cashfree_enabled",
+        "phonepe_enabled",
         "cash_on_visit_enabled",
         "show_payment_options",
         "show_price_breakdown",
@@ -110,6 +115,8 @@ class PaymentControlsService:
             "payments_enabled",
             "testing_bypass_enabled",
             "online_razorpay_enabled",
+            "cashfree_enabled",
+            "phonepe_enabled",
             "cash_on_visit_enabled",
             "show_payment_options",
             "show_price_breakdown",
@@ -171,9 +178,13 @@ class PaymentControlsService:
     @staticmethod
     def get_public_config() -> Dict[str, Any]:
         controls = PaymentControlsService.get_controls()
+        from app.services.payment_gateways import cashfree_configured, phonepe_configured
+
         razorpay_configured = bool(settings.RAZORPAY_KEY_ID and settings.RAZORPAY_KEY_SECRET)
         return {
             **controls,
             "razorpay_configured": razorpay_configured,
+            "cashfree_configured": cashfree_configured(),
+            "phonepe_configured": phonepe_configured(),
             "app_env": settings.APP_ENV,
         }

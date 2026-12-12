@@ -129,9 +129,14 @@ async def update_my_scope(
 
     if supabase:
         try:
-            supabase.table(table).update(update_data).eq("user_id", current_user["sub"]).execute()
+            res = supabase.table(table).update(update_data).eq("user_id", current_user["sub"]).execute()
         except Exception as e:
-            pass
+            # Reporting success here told providers their services were saved
+            # when nothing was, so dispatch kept matching the old list.
+            logger.error(f"Scope update failed for {current_user['sub']}: {e}")
+            raise HTTPException(status_code=500, detail="Could not save your services. Please try again.")
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Your provider profile was not found. Complete registration first.")
 
     # Update local fallback
     for p in _local_profiles.get(table, []):

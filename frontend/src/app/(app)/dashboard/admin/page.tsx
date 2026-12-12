@@ -151,11 +151,15 @@ export default function AdminDashboard() {
     payments_enabled: boolean;
     testing_bypass_enabled: boolean;
     online_razorpay_enabled: boolean;
+    cashfree_enabled: boolean;
+    phonepe_enabled: boolean;
     cash_on_visit_enabled: boolean;
     show_payment_options: boolean;
     show_price_breakdown: boolean;
     platform_fee_percent: number;
     razorpay_configured?: boolean;
+    cashfree_configured?: boolean;
+    phonepe_configured?: boolean;
     app_env?: string;
     require_upfront_payment: {
       nurse_visit: boolean;
@@ -168,6 +172,8 @@ export default function AdminDashboard() {
     payments_enabled: true,
     testing_bypass_enabled: true,
     online_razorpay_enabled: true,
+    cashfree_enabled: false,
+    phonepe_enabled: false,
     cash_on_visit_enabled: true,
     show_payment_options: true,
     show_price_breakdown: true,
@@ -302,11 +308,15 @@ export default function AdminDashboard() {
             payments_enabled: d.payments_enabled ?? prev.payments_enabled,
             testing_bypass_enabled: d.testing_bypass_enabled ?? prev.testing_bypass_enabled,
             online_razorpay_enabled: d.online_razorpay_enabled ?? prev.online_razorpay_enabled,
+            cashfree_enabled: d.cashfree_enabled ?? prev.cashfree_enabled,
+            phonepe_enabled: d.phonepe_enabled ?? prev.phonepe_enabled,
             cash_on_visit_enabled: d.cash_on_visit_enabled ?? prev.cash_on_visit_enabled,
             show_payment_options: d.show_payment_options ?? prev.show_payment_options,
             show_price_breakdown: d.show_price_breakdown ?? prev.show_price_breakdown,
             platform_fee_percent: d.platform_fee_percent ?? prev.platform_fee_percent,
             razorpay_configured: d.razorpay_configured,
+            cashfree_configured: d.cashfree_configured,
+            phonepe_configured: d.phonepe_configured,
             app_env: d.app_env,
             require_upfront_payment: d.require_upfront_payment || prev.require_upfront_payment,
           }));
@@ -826,11 +836,15 @@ export default function AdminDashboard() {
           payments_enabled: d.payments_enabled ?? prev.payments_enabled,
           testing_bypass_enabled: d.testing_bypass_enabled ?? prev.testing_bypass_enabled,
           online_razorpay_enabled: d.online_razorpay_enabled ?? prev.online_razorpay_enabled,
+          cashfree_enabled: d.cashfree_enabled ?? prev.cashfree_enabled,
+          phonepe_enabled: d.phonepe_enabled ?? prev.phonepe_enabled,
           cash_on_visit_enabled: d.cash_on_visit_enabled ?? prev.cash_on_visit_enabled,
           show_payment_options: d.show_payment_options ?? prev.show_payment_options,
           show_price_breakdown: d.show_price_breakdown ?? prev.show_price_breakdown,
           platform_fee_percent: d.platform_fee_percent ?? prev.platform_fee_percent,
           razorpay_configured: d.razorpay_configured,
+          cashfree_configured: d.cashfree_configured,
+          phonepe_configured: d.phonepe_configured,
           app_env: d.app_env,
           require_upfront_payment: d.require_upfront_payment || prev.require_upfront_payment,
         }));
@@ -2147,6 +2161,20 @@ export default function AdminDashboard() {
                   key: 'online_razorpay_enabled' as const,
                   title: 'Online Checkout (Razorpay UPI / Cards)',
                   desc: 'Displays and allows Razorpay online checkout across Home Nursing and supported booking screens.',
+                  onLabel: 'Visible & Active',
+                  offLabel: 'Disabled',
+                },
+                {
+                  key: 'cashfree_enabled' as const,
+                  title: `Online Checkout (Cashfree)${paymentControls.cashfree_configured ? '' : ' — keys missing'}`,
+                  desc: 'Cashfree UPI / Cards / NetBanking / Wallets. Shown to patients only when ON and server keys are set. Keep OFF during testing.',
+                  onLabel: 'Visible & Active',
+                  offLabel: 'Disabled',
+                },
+                {
+                  key: 'phonepe_enabled' as const,
+                  title: `Online Checkout (PhonePe)${paymentControls.phonepe_configured ? '' : ' — keys missing'}`,
+                  desc: 'PhonePe Standard Checkout (redirect). Shown to patients only when ON and server keys are set. Keep OFF during testing.',
                   onLabel: 'Visible & Active',
                   offLabel: 'Disabled',
                 },

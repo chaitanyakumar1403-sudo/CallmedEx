@@ -270,6 +270,7 @@ def _load_verified_nurses() -> List[dict]:
             "service_radius_km": effective_radius,
             "rating": r_sum.get("average_stars") if r_sum.get("average_stars") is not None else n.get("rating"),
             "rating_count": r_sum.get("rating_count", 0),
+            "offered_services": offered_service_ids(n.get("scope_of_services")),
         })
     return enriched
 
@@ -428,18 +429,62 @@ def _is_nurse_free_at_slot(
     return True
 
 
+# The nurse dashboard once saved its own NUR-xx codes instead of catalog ids.
+LEGACY_SCOPE_CODES = {
+    "NUR-01": "nurse_injection",
+    "NUR-02": "nurse_minor_dressing",
+    "NUR-03": "nurse_iv_cannulation",
+    "NUR-04": "nurse_catheter",
+    "NUR-05": "nurse_ryles_tube",
+    "NUR-06": "nurse_tracheostomy",
+    "NUR-07": "nurse_shift_12hr",
+}
+
+
+def offered_service_ids(scope: Any) -> Optional[set]:
+    """Catalog ids a nurse has switched ON, or None when they never set a
+    scope (treated as offering everything, so existing nurses keep getting work)."""
+    if not isinstance(scope, list) or not scope:
+        return None
+    ids = set()
+    legacy_only = True
+    for item in scope:
+        if not isinstance(item, dict):
+            continue
+        sid = item.get("id") or item.get("code")
+        if sid and sid not in LEGACY_SCOPE_CODES:
+            legacy_only = False
+        if not sid or item.get("is_active", item.get("enabled", True)) is False:
+            continue
+        ids.add(LEGACY_SCOPE_CODES.get(sid, sid))
+    if legacy_only:
+        # The old list never showed the other catalog treatments, so silence
+        # there is not an opt-out; keep offering them until the nurse re-saves.
+        ids |= {i["id"] for i in NURSE_MASTER_CATALOG} - set(LEGACY_SCOPE_CODES.values())
+    return ids
+
+
+def _offers(nurse: dict, service_id: Optional[str]) -> bool:
+    offered = nurse.get("offered_services")
+    return not service_id or offered is None or service_id in offered
+
+
 def _match_local_and_city_nurses(
     nurses: List[dict],
     patient_lat: float,
     patient_lng: float,
     city: Optional[str] = None,
+    service_id: Optional[str] = None,
 ) -> Tuple[List[dict], List[dict]]:
-    """Return (strict_local_nurses, city_fallback_nurses) ranked by proximity + FT preference."""
+    """Return (strict_local_nurses, city_fallback_nurses) ranked by proximity + FT preference.
+    With service_id, only nurses who offer that treatment are considered."""
     strict_local: List[dict] = []
     city_fallback: List[dict] = []
     clean_city = (city or "").strip().lower()
 
     for n in nurses:
+        if not _offers(n, service_id):
+            continue
         lat, lng = n.get("lat"), n.get("lng")
         if lat is not None and lng is not None:
             dist = UniversalDispatchEngine.haversine_km(patient_lat, patient_lng, lat, lng)
@@ -489,7 +534,9 @@ class NurseDispatchService:
         dur_mins = svc["duration_minutes"] if svc else 45
 
         all_verified = await asyncio.to_thread(_load_verified_nurses)
-        strict_local, city_fb = _match_local_and_city_nurses(all_verified, patient_lat, patient_lng, city or district)
+        strict_local, city_fb = _match_local_and_city_nurses(
+            all_verified, patient_lat, patient_lng, city or district, svc["id"] if svc else None
+        )
 
         pool = strict_local if strict_local else city_fb
         is_city_fallback = bool(not strict_local and city_fb)
@@ -741,7 +788,7 @@ class NurseDispatchService:
         # Pre-check registered nurse pool
         all_verified = await asyncio.to_thread(_load_verified_nurses)
         strict_local, city_fb = _match_local_and_city_nurses(
-            all_verified, resolved_lat, resolved_lng, resolved_city or resolved_district
+            all_verified, resolved_lat, resolved_lng, resolved_city or resolved_district, svc["id"]
         )
         pool = strict_local if strict_local else city_fb
 
@@ -941,7 +988,7 @@ class NurseDispatchService:
         """Execute tiered dispatch for one or more nurse bookings (single or daily series)."""
         all_verified = await asyncio.to_thread(_load_verified_nurses)
         strict_local, city_fb = _match_local_and_city_nurses(
-            all_verified, patient_lat, patient_lng, city or district
+            all_verified, patient_lat, patient_lng, city or district, svc.get("id")
         )
         pool = strict_local if strict_local else city_fb
         dur_mins = int(svc.get("duration_minutes") or 45)
@@ -1156,7 +1203,10 @@ class NurseDispatchService:
                 b_city = b_res[0].get("collection_city") or ""
 
         all_verified = await asyncio.to_thread(_load_verified_nurses)
-        strict_local, city_fb = _match_local_and_city_nurses(all_verified, patient_lat, patient_lng, b_city)
+        strict_local, city_fb = _match_local_and_city_nurses(
+            all_verified, patient_lat, patient_lng, b_city,
+            (resolve_nursing_service(dr.get("service_subtype")) or {}).get("id"),
+        )
         pool = [n for n in (strict_local + city_fb) if n["user_id"] not in excluded]
 
         next_nurse = await asyncio.to_thread(
@@ -1248,6 +1298,13 @@ def _safe_insert_booking(row: dict) -> dict:
                 continue
             if "provider_id" in err_str.lower() and payload.get("provider_id") is None:
                 payload["provider_id"] = payload.get("patient_id")
+                continue
+            # A database whose booking_kind check predates nurse visits
+            # (database/nurse_booking_kind.sql not applied) rejects
+            # 'nurse_visit'; nothing reads that value, so fall back rather
+            # than fail every nurse booking.
+            if "booking_kind_check" in err_str and payload.get("booking_kind") not in (None, "legacy"):
+                payload["booking_kind"] = "legacy"
                 continue
             raise
     return payload

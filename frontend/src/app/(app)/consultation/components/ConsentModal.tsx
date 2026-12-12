@@ -27,7 +27,7 @@ export default function ConsentModal({ doctorName, onConsent, onCancel, isLoadin
       alignItems: 'center',
       justifyContent: 'center',
       zIndex: 9999,
-      padding: '20px',
+      padding: '12px',
       animation: 'fadeIn 0.2s ease-out'
     }}>
       <div style={{
@@ -35,8 +35,10 @@ export default function ConsentModal({ doctorName, onConsent, onCancel, isLoadin
         borderRadius: '20px',
         width: '100%',
         maxWidth: '560px',
+        // Taller than a phone screen; scroll inside so "I Agree & Join" stays reachable.
+        maxHeight: 'calc(100dvh - 24px)',
         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-        overflow: 'hidden',
+        overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',
       }}>

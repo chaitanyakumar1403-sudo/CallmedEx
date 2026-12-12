@@ -122,6 +122,12 @@ export default function VideoRoom({
     }
   }, []);
 
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
   // Build iframe URL WITHOUT mutating Daily URL on state changes so the WebRTC session stays uninterrupted
   const videoIframeUrl = useMemo(() => {
     if (!roomUrl) return '';
@@ -279,7 +285,7 @@ export default function VideoRoom({
 
         <button
           type="button"
-          className="video-control"
+          className="video-control video-control--fs"
           onClick={toggleFullscreen}
           title="Fullscreen"
         >
@@ -291,10 +297,10 @@ export default function VideoRoom({
           type="button"
           className="video-control video-control--end"
           onClick={handleEndCall}
-          title="End consultation"
+          title="Leave consultation" aria-label="Leave consultation"
         >
           <PhoneOff size={18} />
-          <span>End Call</span>
+          <span>Leave</span>
         </button>
       </div>
     </div>

@@ -653,6 +653,17 @@ class TelemedicineService:
                     .execute()
                 )
                 if result.data:
+                    # The visit happened. Left "confirmed", the stale-booking
+                    # sweep cancels it overnight if the AI step never finishes.
+                    bk_id = result.data[0].get("booking_id")
+                    if bk_id:
+                        try:
+                            supabase.table("bookings").update({
+                                "status": "completed",
+                                "updated_at": now,
+                            }).eq("id", bk_id).execute()
+                        except Exception as bk_err:
+                            logger.error(f"Consult ended but booking {bk_id} not completed: {bk_err}")
                     return {"success": True, "message": "Consultation ended"}
                 return {"success": False, "message": "Consultation not found or already ended"}
             except Exception as e:
@@ -743,13 +754,21 @@ class TelemedicineService:
                 try:
                     bk_res = (
                         supabase.table("bookings")
-                        .select("id, service_type, slot_start, notes")
+                        .select("id, service_type, slot_start, notes, status")
                         .in_("id", booking_ids)
                         .execute()
                     )
                     booking_map = {b["id"]: b for b in (bk_res.data or [])}
                 except Exception as be:
                     logger.warning(f"Failed to load bookings for active consults: {be}")
+
+            # A consult nobody formally ended keeps its live status forever; once
+            # its booking is closed the patient is no longer waiting.
+            consultations = [
+                c for c in consultations
+                if (booking_map.get(c.get("booking_id")) or {}).get("status")
+                not in ("cancelled", "completed", "expired", "no_show")
+            ]
 
             now_utc = datetime.now(timezone.utc)
             for c in consultations:

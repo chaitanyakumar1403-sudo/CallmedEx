@@ -32,7 +32,7 @@ import {
   ChevronRight,
 } from "@/components/ui/icons";
 import { Modal } from "@/components/ui";
-import { mergeSavedScope, toScopePayload, splitFee } from "./nurseScope.mjs";
+import { catalogToProcedures, mergeSavedScope, toScopePayload, splitFee } from "./nurseScope.mjs";
 
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
 import DashboardProfile from "../components/DashboardProfile";
@@ -241,14 +241,19 @@ export default function NurseDashboard() {
   // Bedside Vitals Studio State (bound dynamically to real assigned visits)
   const [activeBookingId, setActiveBookingId] = useState("");
   const [vitalsPatient, setVitalsPatient] = useState("");
-  const [bpSystolic, setBpSystolic] = useState("120");
-  const [bpDiastolic, setBpDiastolic] = useState("80");
-  const [pulse, setPulse] = useState("74");
-  const [spo2, setSpo2] = useState("98");
-  const [temp, setTemp] = useState("98.6");
-  const [glucose, setGlucose] = useState("110");
-  const [gcs, setGcs] = useState("15");
+  const [bpSystolic, setBpSystolic] = useState("");
+  const [bpDiastolic, setBpDiastolic] = useState("");
+  const [pulse, setPulse] = useState("");
+  const [spo2, setSpo2] = useState("");
+  const [temp, setTemp] = useState("");
+  const [glucose, setGlucose] = useState("");
+  const [gcs, setGcs] = useState("");
   const [bedsideNotes, setBedsideNotes] = useState("");
+  // Readings belong to one patient: never carry them over to the next visit.
+  const clearVitals = () => {
+    [setBpSystolic, setBpDiastolic, setPulse, setSpo2, setTemp, setGlucose, setGcs, setBedsideNotes].forEach((set) => set(""));
+    setSyncStatus(null);
+  };
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -282,18 +287,23 @@ export default function NurseDashboard() {
         setProfile(nurseData);
 
 
-        // Fetch Saved Scope of Services
+        // Defaults are the treatments patients can book, so what a nurse
+        // switches on here is exactly what dispatch matches them for.
         try {
-          const scopeRes = await fetch(`${apiBase}/api/providers/me/scope`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
+          const [catRes, scopeRes] = await Promise.all([
+            fetch(`${apiBase}/api/providers/catalog/nurse`),
+            fetch(`${apiBase}/api/providers/me/scope`, {
+              headers: { Authorization: `Bearer ${token}` },
+            }),
+          ]);
+          const catalog = catRes.ok ? catalogToProcedures((await catRes.json()).data?.catalog) : [];
+          const defaults = catalog.length > 0 ? catalog : DEFAULT_EXCEL_PROCEDURES;
+          let savedList: unknown[] = [];
           if (scopeRes.ok) {
             const scopeData = await scopeRes.json();
-            const savedList = scopeData.data?.scope_of_services;
-            if (Array.isArray(savedList) && savedList.length > 0) {
-              setProcedures(mergeSavedScope(DEFAULT_EXCEL_PROCEDURES, savedList));
-            }
+            if (Array.isArray(scopeData.data?.scope_of_services)) savedList = scopeData.data.scope_of_services;
           }
+          setProcedures(savedList.length > 0 ? mergeSavedScope(defaults, savedList) : defaults);
         } catch (err) {
           console.error("Could not fetch provider scope:", err);
         }
@@ -618,6 +628,9 @@ export default function NurseDashboard() {
         className: "cm-nurse-triage-pill cm-nurse-triage-pill--alert",
       };
     }
+    if ([sys, dia, ox, pr, tempF, gcsVal].some(Number.isNaN)) {
+      return { level: "pending", label: "Enter readings to assess", className: "cm-nurse-badge-council" };
+    }
     return {
       level: "normal",
       label: "Normal Clinical Stability",
@@ -631,25 +644,33 @@ export default function NurseDashboard() {
       setSyncStatus("Please select an active or scheduled visit booking first.");
       return;
     }
+    if (!bpSystolic !== !bpDiastolic) {
+      setSyncStatus("Enter both blood pressure numbers, or leave both empty.");
+      return;
+    }
+    // Only what the nurse entered is sent: an unmeasured vital is left out, never defaulted.
+    const vitals: Record<string, number | string> = {};
+    const entered: [string, string][] = [
+      ["bp_systolic", bpSystolic], ["bp_diastolic", bpDiastolic], ["heart_rate", pulse], ["pulse", pulse],
+      ["spo2", spo2], ["temperature_f", temp], ["blood_glucose", glucose], ["gcs", gcs],
+    ];
+    entered.forEach(([key, raw]) => {
+      if (raw.trim() && Number.isFinite(Number(raw))) vitals[key] = Number(raw);
+    });
+    if (bpSystolic && bpDiastolic) vitals.blood_pressure = `${bpSystolic}/${bpDiastolic}`;
+    if (Object.keys(vitals).length === 0 && !bedsideNotes.trim()) {
+      setSyncStatus("Enter at least one reading or a note before saving.");
+      return;
+    }
     setIsSyncing(true);
     setSyncStatus("Encrypting and syncing vitals to patient EHR and supervising physician...");
     const token = getToken();
 
     try {
       const payload = {
-        vitals: {
-          bp_systolic: parseInt(bpSystolic, 10) || 120,
-          bp_diastolic: parseInt(bpDiastolic, 10) || 80,
-          blood_pressure: `${bpSystolic}/${bpDiastolic}`,
-          heart_rate: parseInt(pulse, 10) || 72,
-          pulse: parseInt(pulse, 10) || 72,
-          spo2: parseInt(spo2, 10) || 98,
-          temperature_f: parseFloat(temp) || 98.6,
-          blood_glucose: parseInt(glucose, 10) || 110,
-          gcs: parseInt(gcs, 10) || 15,
-        },
+        vitals,
         procedure_notes: bedsideNotes,
-        wound_care_notes: bedsideNotes || "Aseptic technique maintained.",
+        wound_care_notes: bedsideNotes || null,
       };
 
       const res = await fetch(`${apiBase}/api/nurse/visits/${activeBookingId}/vitals`, {
@@ -678,6 +699,7 @@ export default function NurseDashboard() {
   // Teleport from Schedule to Bedside Studio
   const handleStartBedsideVisit = (job: NurseJob) => {
     if (job.booking_id) setActiveBookingId(job.booking_id);
+    if (job.booking_id !== activeBookingId) clearVitals();
     setVitalsPatient(`${job.patient_name || "Patient"}${job.patient_age_gender ? ` (${job.patient_age_gender})` : ""}`);
     setBedsideNotes(
       `Doorstep visit for ${job.service_name || job.procedure || "Clinical Nursing Care"} at ${job.patient_address || "patient residence"}.`
@@ -1162,6 +1184,7 @@ export default function NurseDashboard() {
                     onChange={(e) => {
                       const bId = e.target.value;
                       setActiveBookingId(bId);
+                      clearVitals();
                       const matched = scheduledJobs.find((j) => j.booking_id === bId);
                       if (matched) {
                         setVitalsPatient(`${matched.patient_name || "Patient"}${matched.patient_age_gender ? ` (${matched.patient_age_gender})` : ""}`);
@@ -1210,6 +1233,7 @@ export default function NurseDashboard() {
                 <div className="cm-nurse-bp-row">
                   <input
                     type="number"
+                    aria-label="Systolic blood pressure"
                     value={bpSystolic}
                     onChange={(e) => setBpSystolic(e.target.value)}
                     className="cm-nurse-bp-input"
@@ -1217,6 +1241,7 @@ export default function NurseDashboard() {
                   <span>/</span>
                   <input
                     type="number"
+                    aria-label="Diastolic blood pressure"
                     value={bpDiastolic}
                     onChange={(e) => setBpDiastolic(e.target.value)}
                     className="cm-nurse-bp-input"
@@ -1229,7 +1254,7 @@ export default function NurseDashboard() {
                       : "cm-nurse-vital-status-tag"
                   }
                 >
-                  {parseInt(bpSystolic, 10) >= 140
+                  {!bpSystolic ? "Not recorded" : parseInt(bpSystolic, 10) >= 140
                     ? "Stage 2 Hypertension"
                     : parseInt(bpSystolic, 10) < 90
                     ? "Hypotension"
@@ -1244,6 +1269,7 @@ export default function NurseDashboard() {
                 </div>
                 <input
                   type="number"
+                  aria-label="Pulse rate"
                   value={pulse}
                   onChange={(e) => setPulse(e.target.value)}
                   className="cm-nurse-vital-input"
@@ -1255,7 +1281,7 @@ export default function NurseDashboard() {
                       : "cm-nurse-vital-status-tag"
                   }
                 >
-                  {parseInt(pulse, 10) > 100
+                  {!pulse ? "Not recorded" : parseInt(pulse, 10) > 100
                     ? "Tachycardia (>100)"
                     : parseInt(pulse, 10) < 55
                     ? "Bradycardia (<55)"
@@ -1270,6 +1296,7 @@ export default function NurseDashboard() {
                 </div>
                 <input
                   type="number"
+                  aria-label="Oxygen saturation"
                   value={spo2}
                   onChange={(e) => setSpo2(e.target.value)}
                   className="cm-nurse-vital-input"
@@ -1283,7 +1310,7 @@ export default function NurseDashboard() {
                       : "cm-nurse-vital-status-tag"
                   }
                 >
-                  {parseInt(spo2, 10) < 90
+                  {!spo2 ? "Not recorded" : parseInt(spo2, 10) < 90
                     ? "Critical Hypoxia (<90%)"
                     : parseInt(spo2, 10) < 95
                     ? "Borderline SpO2"
@@ -1299,6 +1326,7 @@ export default function NurseDashboard() {
                 <input
                   type="number"
                   step="0.1"
+                  aria-label="Body temperature"
                   value={temp}
                   onChange={(e) => setTemp(e.target.value)}
                   className="cm-nurse-vital-input"
@@ -1310,7 +1338,7 @@ export default function NurseDashboard() {
                       : "cm-nurse-vital-status-tag"
                   }
                 >
-                  {parseFloat(temp) >= 100.4 ? "Pyrexia / Fever" : "Afebrile Norm"}
+                  {!temp ? "Not recorded" : parseFloat(temp) >= 100.4 ? "Pyrexia / Fever" : "Afebrile Norm"}
                 </div>
               </div>
 
@@ -1321,6 +1349,7 @@ export default function NurseDashboard() {
                 </div>
                 <input
                   type="number"
+                  aria-label="Random glucose"
                   value={glucose}
                   onChange={(e) => setGlucose(e.target.value)}
                   className="cm-nurse-vital-input"
@@ -1332,7 +1361,7 @@ export default function NurseDashboard() {
                       : "cm-nurse-vital-status-tag"
                   }
                 >
-                  {parseInt(glucose, 10) > 180
+                  {!glucose ? "Not recorded" : parseInt(glucose, 10) > 180
                     ? "Elevated Glycemia"
                     : parseInt(glucose, 10) < 70
                     ? "Hypoglycemia Alert"
@@ -1349,6 +1378,7 @@ export default function NurseDashboard() {
                   type="number"
                   min="3"
                   max="15"
+                  aria-label="GCS score"
                   value={gcs}
                   onChange={(e) => setGcs(e.target.value)}
                   className="cm-nurse-vital-input"
@@ -1360,7 +1390,7 @@ export default function NurseDashboard() {
                       : "cm-nurse-vital-status-tag"
                   }
                 >
-                  {parseInt(gcs, 10) === 15 ? "Fully Alert & Oriented" : "Altered Sensorium"}
+                  {!gcs ? "Not recorded" : parseInt(gcs, 10) === 15 ? "Fully Alert & Oriented" : "Altered Sensorium"}
                 </div>
               </div>
             </div>

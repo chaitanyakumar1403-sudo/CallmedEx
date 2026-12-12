@@ -204,6 +204,9 @@ async def my_samples(user: dict = Depends(get_current_user)):
 
         # Leak guard — only expose safe fields
         safe = {k: s.get(k) for k in PATIENT_SAFE_FIELDS if k in s}
+        if safe.get("report_url"):
+            from app.services.storage import StorageService
+            safe["report_url"] = StorageService.report_link(safe["report_url"])
 
         expected = s.get("expected_tube_type_code", "")
         tube_info = tube_map.get(expected, {})

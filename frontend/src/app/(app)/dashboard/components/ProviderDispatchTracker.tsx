@@ -301,8 +301,16 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
     fetchOffers();
     fetchEarnings();
     fetchAssignedCentre();
-    taskIntervalRef.current = setInterval(() => { fetchTasks(); fetchOffers(); }, 5000);
+    // Skip polls while the tab is in the background (saves the collector's
+    // mobile data and battery); catch up the moment they come back.
+    const refresh = () => { fetchTasks(); fetchOffers(); };
+    taskIntervalRef.current = setInterval(() => {
+      if (document.visibilityState !== "hidden") refresh();
+    }, 5000);
+    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       if (taskIntervalRef.current) clearInterval(taskIntervalRef.current);
       if (locationIntervalRef.current) clearInterval(locationIntervalRef.current);
     };

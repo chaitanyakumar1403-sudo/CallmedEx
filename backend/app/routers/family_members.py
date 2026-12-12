@@ -42,7 +42,24 @@ def ensure_self_member(account_user_id: str, full_name: str) -> dict:
         .eq("account_user_id", account_user_id).eq("is_self", True)
         .limit(1).execute()
     )
+    if existing and (existing[0].get("full_name") or "").strip():
+        return existing[0]
+
+    # The JWT carries no name, so callers often pass "" — that left the
+    # patient's own row nameless ("(Self)" with no name on every booking
+    # form). Take it from the account instead, and repair rows saved blank.
+    if not (full_name or "").strip():
+        acct = _rows(
+            supabase.table("users").select("full_name, gender, date_of_birth, mobile")
+            .eq("id", account_user_id).limit(1).execute()
+        )
+        if acct:
+            full_name = acct[0].get("full_name") or ""
     if existing:
+        if full_name:
+            supabase.table("family_members").update({"full_name": full_name}) \
+                .eq("id", existing[0]["id"]).execute()
+            existing[0]["full_name"] = full_name
         return existing[0]
 
     created = _rows(

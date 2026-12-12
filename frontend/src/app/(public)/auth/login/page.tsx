@@ -217,8 +217,8 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Right: Glassmorphic Login Card */}
-        <div>
+        {/* Right: Glassmorphic Login Card (first on phones — see foundation.css) */}
+        <div className="cm-login-card-col">
           <div className="cm-login-glass-card">
             {/* Top Cyan Accent Stripe */}
             <div className="cm-login-glass-stripe" />

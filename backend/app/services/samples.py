@@ -1094,14 +1094,6 @@ class SampleService:
 
         profile = SampleService._phlebo_profile(phlebotomist_user_id)
         centre_id = profile.get("processing_center_id")
-        if not centre_id:
-            return {
-                "success": False,
-                "message": (
-                    "You are not attached to a processing centre yet. "
-                    "Ask your centre admin to add you before submitting a run."
-                ),
-            }
 
         try:
             query = (
@@ -1122,6 +1114,22 @@ class SampleService:
                 "success": False,
                 "message": "No collected tubes are waiting in your possession.",
             }
+
+        if not centre_id:
+            # A collector the centre removed (or paused and unbound) mid-run
+            # must still be able to return tubes already in hand to the centre
+            # that provisioned them; otherwise those samples are stranded.
+            tube_centres = {o.get("processing_center_id") for o in owned if o.get("processing_center_id")}
+            if len(tube_centres) == 1:
+                centre_id = tube_centres.pop()
+            else:
+                return {
+                    "success": False,
+                    "message": (
+                        "You are not attached to a processing centre yet. "
+                        "Ask your centre admin to add you before submitting a run."
+                    ),
+                }
 
         # A tube provisioned for another centre must not be walked into this
         # one — its booking, its report route and its billing all sit there.

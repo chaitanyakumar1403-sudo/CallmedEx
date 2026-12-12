@@ -377,3 +377,99 @@ async def test_admin_and_pc_admin_staff_password_reset(mock_db):
     assert user_tech["token_version"] == 2
     assert verify_password("CallMedex@2026", user_tech["password_hash"]) is True
 
+
+
+@pytest.mark.asyncio
+async def test_pc_uploads_report_file_straight_to_patient(mock_db, monkeypatch):
+    """Kriya AI paused: the centre uploads the PDF and it lands on the patient's dashboard."""
+    import io
+    from starlette.datastructures import UploadFile
+    from app.routers.pc_operations import upload_lab_report
+    from app.services.storage import StorageService
+
+    center_id, sample_id = str(uuid.uuid4()), str(uuid.uuid4())
+    mock_db.db["samples"] = [{
+        "id": sample_id, "status": "verified", "processing_center_id": center_id,
+        "barcode": "CMX-1", "patient_id": "pat-1", "booking_id": None,
+    }]
+    mock_db.db["report_jobs"] = []
+    stored = {}
+
+    def fake_upload(owner, data, ext, bucket=None):
+        stored["path"] = f"{owner}/r.{ext}"
+        return stored["path"]
+
+    monkeypatch.setattr(StorageService, "upload_document", staticmethod(fake_upload))
+    monkeypatch.setattr(StorageService, "signed_url", staticmethod(lambda p, expires=3600, bucket=None: f"https://signed/{p}"))
+    staff = {"processing_center_id": center_id, "user_id": "tech-1", "pc_role": "technician"}
+
+    res = await upload_lab_report(
+        sample_id, file=UploadFile(io.BytesIO(b"%PDF-1.4 x"), filename="cbc.pdf"), notes="", staff=staff,
+    )
+    assert res["status"] == "report_ready"
+    assert mock_db.db["samples"][0]["report_url"] == stored["path"]  # private path, not a public URL
+    assert res["report_url"].startswith("https://signed/")
+
+    # wrong file type and someone else's sample are refused
+    with pytest.raises(HTTPException) as e:
+        await upload_lab_report(sample_id, file=UploadFile(io.BytesIO(b"x"), filename="a.exe"), notes="", staff=staff)
+    assert e.value.status_code == 400
+    with pytest.raises(HTTPException) as e:
+        await upload_lab_report(
+            sample_id, file=UploadFile(io.BytesIO(b"%PDF"), filename="a.pdf"), notes="",
+            staff={**staff, "processing_center_id": "other"},
+        )
+    assert e.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_report_refused_for_rejected_sample(mock_db):
+    center_id, sample_id = str(uuid.uuid4()), str(uuid.uuid4())
+    mock_db.db["samples"] = [{"id": sample_id, "status": "rejected", "processing_center_id": center_id}]
+    with pytest.raises(HTTPException) as e:
+        await deliver_lab_report(
+            sample_id=sample_id, body=DeliverReportRequest(report_url="https://x/r.pdf"),
+            staff={"processing_center_id": center_id, "user_id": "t"},
+        )
+    assert e.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_pc_pause_releases_jobs_and_blocks_new_work(mock_db, monkeypatch):
+    from app.routers.pc_operations import (
+        set_phlebotomist_status, remove_phlebotomist_from_centre, PhleboStatusUpdate,
+    )
+    import app.services.roster as roster_mod
+    monkeypatch.setattr(roster_mod, "supabase", mock_db)
+    centre = str(uuid.uuid4())
+    mock_db.db["phlebotomists"] = [{
+        "user_id": "ph-1", "processing_center_id": centre, "on_duty": True,
+        "verification_status": "verified", "base_lat": 17.7, "base_lng": 83.2, "phleb_type": "full_time",
+    }]
+    mock_db.db["provider_locations"] = []
+    mock_db.db["dispatch_requests"] = [
+        {"id": "d-future", "assigned_provider_id": "ph-1", "status": "provider_accepted", "scheduled_for": "2999-01-01"},
+        {"id": "d-enroute", "assigned_provider_id": "ph-1", "status": "en_route", "scheduled_for": "2999-01-01"},
+    ]
+    admin = {"processing_center_id": centre, "user_id": "adm", "pc_role": "admin"}
+
+    res = await set_phlebotomist_status("ph-1", PhleboStatusUpdate(status="paused"), admin)
+    assert res["jobs_released"] == 1
+    phlebo = mock_db.db["phlebotomists"][0]
+    assert phlebo["pc_status"] == "paused" and phlebo["on_duty"] is False
+    by_id = {d["id"]: d for d in mock_db.db["dispatch_requests"]}
+    assert by_id["d-future"]["status"] == "needs_manual_assignment"
+    assert by_id["d-enroute"]["assigned_provider_id"] == "ph-1"   # work under way stays
+    assert roster_mod.held_phlebo_ids(["ph-1"]) == {"ph-1"}
+
+    # another centre's admin cannot touch them
+    with pytest.raises(HTTPException) as e:
+        await set_phlebotomist_status("ph-1", PhleboStatusUpdate(status="active"),
+                                      {**admin, "processing_center_id": "other"})
+    assert e.value.status_code == 404
+
+    await set_phlebotomist_status("ph-1", PhleboStatusUpdate(status="active"), admin)
+    assert roster_mod.held_phlebo_ids(["ph-1"]) == set()
+
+    await remove_phlebotomist_from_centre("ph-1", admin)
+    assert mock_db.db["phlebotomists"][0]["processing_center_id"] is None

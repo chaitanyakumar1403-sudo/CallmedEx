@@ -392,6 +392,10 @@ async def track_sample(
     if role != "admin" and uid not in permitted:
         raise HTTPException(403, "You do not have access to this sample")
 
+    if trail.get("report_url"):
+        from app.services.storage import StorageService
+        trail["report_url"] = StorageService.report_link(trail["report_url"])
+
     if role == "patient":
         events = trail.get("events", [])
         trail = {k: trail[k] for k in PATIENT_SAMPLE_FIELDS if k in trail}

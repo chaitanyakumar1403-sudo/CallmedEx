@@ -96,3 +96,31 @@ def test_schema_sync_patch_includes_waiting_status():
     assert "consultations_status_check" in content
     # Look for status check with 'waiting'
     assert "'waiting'" in content, "schema_sync_patch.sql must include 'waiting' in consultations status check"
+
+
+@pytest.mark.asyncio
+async def test_consult_with_a_closed_booking_is_not_waiting():
+    """A room nobody ended stayed in the doctor's queue after its booking was cancelled."""
+    from app.services.telemedicine import TelemedicineService
+
+    data = {
+        "consultations": [
+            {"id": "live", "patient_id": "p", "booking_id": "b-live", "status": "waiting"},
+            {"id": "ghost", "patient_id": "p", "booking_id": "b-dead", "status": "in_progress"},
+            {"id": "unbooked", "patient_id": "p", "booking_id": None, "status": "waiting"},
+        ],
+        "bookings": [{"id": "b-live", "status": "confirmed"}, {"id": "b-dead", "status": "cancelled"}],
+    }
+
+    def table(name):
+        q = MagicMock()
+        for m in ("select", "eq", "in_", "order", "limit"):
+            getattr(q, m).return_value = q
+        q.execute.return_value = MagicMock(data=data.get(name, []))
+        return q
+
+    sb = MagicMock()
+    sb.table.side_effect = table
+    with patch("app.services.telemedicine.supabase", sb):
+        results = await TelemedicineService.get_active_consultations(doctor_id="doc")
+    assert [c["id"] for c in results] == ["live", "unbooked"]

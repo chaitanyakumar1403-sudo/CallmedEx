@@ -82,6 +82,7 @@ def _seed_phlebo(fake, centre="c1", base=(17.38, 78.48), phleb_type="full_time")
     fake.db.setdefault("phlebotomists", []).append({
         "user_id": uid, "processing_center_id": centre,
         "base_lat": base[0], "base_lng": base[1], "phleb_type": phleb_type,
+        "verification_status": "verified",
     })
     # A real collector account (roster only assigns confirmed phlebotomists).
     fake.db.setdefault("users", []).append({"id": uid, "role": "phlebotomist", "email": f"{uid}@example.com"})

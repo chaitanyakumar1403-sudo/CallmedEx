@@ -134,7 +134,10 @@ class NotificationEngine:
             query = query.neq("status", "read")
 
         try:
-            result = query.execute()
+            # Off the event loop: the client is synchronous, and this is polled
+            # by every signed-in user, so a blocking call here stalls everyone.
+            import asyncio
+            result = await asyncio.to_thread(query.execute)
             return result.data or []
         except Exception as e:
             logger.warning(f"Failed to fetch user notifications: {e}")

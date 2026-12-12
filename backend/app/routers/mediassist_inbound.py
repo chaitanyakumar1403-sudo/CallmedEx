@@ -64,10 +64,17 @@ def _parse_biomarker_value(raw_val: str):
     return num, unit
 
 
+def _require_integration_enabled() -> None:
+    from fastapi import HTTPException
+    from app.config import settings
+    if not settings.MEDIASSIST_ENABLED:
+        raise HTTPException(status_code=503, detail="MediAssist / Kriya AI integration is paused.")
+
+
 router = APIRouter(
     prefix="/api/v1/integrations/mediassist",
     tags=["MediAssist AI Integration — Inbound"],
-    dependencies=[Depends(verify_mediassist_signature)],
+    dependencies=[Depends(_require_integration_enabled), Depends(verify_mediassist_signature)],
 )
 
 

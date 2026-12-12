@@ -60,7 +60,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
 
   const paramDocName = searchParams.get('name') || 'Doctor';
   const paramSpec = searchParams.get('spec') || '';
-  const paramFee = searchParams.get('fee') || '499';
+  const paramFee = searchParams.get('fee') || '';
   const bookingId = searchParams.get('booking_id') || searchParams.get('bookingId') || undefined;
 
   const [doctorName, setDoctorName] = useState(paramDocName);
@@ -344,7 +344,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
                       {doctorName}
                     </h3>
                     <p style={{ fontSize: '0.85rem', color: 'var(--color-gray-500)', margin: 0 }}>
-                      {specialization || 'Teleconsultation'} · ₹{fee}
+                      {specialization || 'Teleconsultation'}{Number(fee) > 0 ? ` · ₹${fee}` : ''}
                       {timing?.slot_display_ist ? ` · ${timing.slot_display_ist}` : ''}
                     </p>
                   </div>
@@ -424,12 +424,21 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
               <div style={{ color: '#059669', marginBottom: 14, display: 'flex', justifyContent: 'center' }}>
                 <CheckCircle2 size={46} />
               </div>
-              <h2 style={{ marginBottom: 8 }}>Video Consultation Ended</h2>
+              <h2 style={{ marginBottom: 8 }}>You left the consultation</h2>
               <p style={{ color: 'var(--color-gray-500)', marginBottom: 24, lineHeight: 1.6 }}>
-                Your session with <strong>{doctorName}</strong> has ended. Once your doctor finalizes and signs your digital e-Prescription, it will appear under your Health Records and arrive via email.
+                If you left by mistake, tap Rejoin Call while your doctor is still in the room. Once your doctor finalizes and signs your digital e-Prescription, it will appear under your Health Records and arrive via email.
               </p>
 
               <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+                {roomUrl && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setPhase('in_call')}
+                  >
+                    <Video size={16} /> Rejoin Call
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-primary"

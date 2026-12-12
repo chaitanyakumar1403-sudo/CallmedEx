@@ -453,7 +453,7 @@ async def update_dispatch_status(
 
 
 @router.get("/offers/pending")
-async def get_pending_offers(
+def get_pending_offers(
     current_user: dict = Depends(get_current_user),
 ):
     """Get pending dispatch offers for the current provider."""
@@ -507,7 +507,7 @@ async def get_pending_offers(
 
 
 @router.get("/my-tasks")
-async def get_my_tasks(
+def get_my_tasks(
     current_user: dict = Depends(get_current_user),
 ):
     """Get active dispatch tasks assigned to the current provider (any type)."""
@@ -575,7 +575,7 @@ async def get_my_tasks(
 # ═══════════════════════════════════════════════════════════════════════════
 
 @router.get("/active")
-async def get_active_dispatches(
+def get_active_dispatches(
     current_user: dict = Depends(get_current_user),
 ):
     """Get all active dispatches (admin/org view)."""
@@ -625,6 +625,17 @@ class LegacyDutyToggle(BaseModel):
     lng: Optional[float] = None
 
 
+def _refuse_duty_if_held(user_id: str, role: str, going_online: bool) -> None:
+    if not going_online or role != "phlebotomist":
+        return
+    from app.services.roster import held_phlebo_ids
+    if user_id in held_phlebo_ids([user_id]):
+        raise HTTPException(
+            status_code=403,
+            detail="Your processing centre has paused your account. Contact the centre to resume.",
+        )
+
+
 @router.post("/duty")
 async def legacy_toggle_duty(
     toggle: LegacyDutyToggle,
@@ -634,6 +645,7 @@ async def legacy_toggle_duty(
     if current_user.get("role") != "phlebotomist":
         raise HTTPException(status_code=403, detail="Only phlebotomists can toggle duty")
 
+    _refuse_duty_if_held(current_user["sub"], "phlebotomist", toggle.on_duty)
     # UniversalDispatchEngine.toggle_online already handles updating both
     # provider_locations (universal) and phlebotomists (legacy) tables.
     # No need for a second DispatchService call — that was a double write.
@@ -671,6 +683,7 @@ async def toggle_duty_simple(
     # nurses.is_online. Duplicating that here wrote a non-existent
     # phlebotomists.is_online column, so the phlebotomist toggle silently no-op'd
     # while dispatch matching kept reading on_duty.
+    _refuse_duty_if_held(current_user["sub"], current_user.get("role", "phlebotomist"), body.is_online)
     await UniversalDispatchEngine.toggle_online(
         user_id=current_user["sub"],
         provider_type=current_user.get("role", "phlebotomist"),

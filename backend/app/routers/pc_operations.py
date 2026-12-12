@@ -21,15 +21,17 @@ import uuid
 from datetime import datetime, date, timedelta, timezone
 from typing import Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.database import supabase
 from app.middleware.pc_auth import get_current_pc_staff, require_pc_admin
 from app.models.schemas import ConnectorType
 from app.services.processing_center import create_canonical_report_job_for_sample
 from app.services.report_submission import submit_report_job_to_mediassist
 from app.services.samples import validate_sample_transition
+from app.services.storage import StorageService
 from app.utils.db_helpers import _rows
 
 logger = logging.getLogger(__name__)
@@ -263,6 +265,8 @@ async def list_samples(
         tube_info = tube_map.get(expected, {})
         s["expected_tube_name"] = tube_info.get("name", expected)
         s["expected_cap_colour"] = tube_info.get("cap_colour", "")
+        if s.get("report_url"):
+            s["report_url"] = StorageService.report_link(s["report_url"])
 
     return {"samples": samples, "count": len(samples)}
 
@@ -1247,7 +1251,7 @@ async def list_pc_staff(staff: dict = Depends(get_current_pc_staff)):
     try:
         raw_phlebos = _rows(
             supabase.table("phlebotomists")
-            .select("user_id, on_duty, verification_status")
+            .select("*")
             .eq("processing_center_id", centre_id)
             .execute()
         )
@@ -1265,6 +1269,8 @@ async def list_pc_staff(staff: dict = Depends(get_current_pc_staff)):
                         "mobile": pu.get("mobile") or "",
                         "on_duty": p.get("on_duty", False),
                         "verification_status": p.get("verification_status", "verified"),
+                        "pc_status": p.get("pc_status") or "active",
+                        "phleb_type": p.get("phleb_type") or "full_time",
                         "role": "phlebotomist",
                     })
     except Exception as e:
@@ -1461,6 +1467,116 @@ class PCStaffPasswordResetRequest(BaseModel):
     password: Optional[str] = None
 
 
+class PhleboStatusUpdate(BaseModel):
+    status: str = Field(..., pattern="^(active|paused|suspended)$")
+    reason: Optional[str] = ""
+
+
+def _centre_phlebo(centre_id: str, user_id: str) -> dict:
+    rows = _rows(
+        supabase.table("phlebotomists").select("*")
+        .eq("user_id", user_id).eq("processing_center_id", centre_id).limit(1).execute()
+    )
+    if not rows:
+        raise HTTPException(404, "This phlebotomist is not attached to your centre.")
+    return rows[0]
+
+
+def _release_unstarted_jobs(user_id: str) -> int:
+    """Hand a held/removed collector's not-yet-started collections back to the
+    centre's manual-assignment queue, so no patient waits on someone who will
+    not come. Work already under way (en route, arrived, collected) stays."""
+    today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+    jobs = _rows(
+        supabase.table("dispatch_requests").select("id, scheduled_for, status")
+        .eq("assigned_provider_id", user_id)
+        .in_("status", ["provider_accepted", "assigned"])
+        .execute()
+    )
+    released = 0
+    for j in jobs:
+        if (j.get("scheduled_for") or today) < today:
+            continue
+        supabase.table("dispatch_requests").update({
+            "status": "needs_manual_assignment",
+            "assigned_provider_id": None,
+            "updated_at": _now_iso(),
+        }).eq("id", j["id"]).eq("assigned_provider_id", user_id).execute()
+        released += 1
+    return released
+
+
+def _take_offline(user_id: str) -> None:
+    supabase.table("phlebotomists").update({"on_duty": False}).eq("user_id", user_id).execute()
+    try:
+        supabase.table("provider_locations").update({"is_online": False}) \
+            .eq("user_id", user_id).execute()
+    except Exception as e:
+        logger.warning(f"Could not take {user_id} offline in provider_locations: {e}")
+
+
+@router.patch("/phlebotomists/{user_id}/status")
+async def set_phlebotomist_status(
+    user_id: str,
+    body: PhleboStatusUpdate,
+    staff: dict = Depends(require_pc_admin),
+):
+    """Pause, suspend or reactivate one of this centre's phlebotomists.
+
+    paused / suspended: receives no new collections (live offers, rostering or
+    manual assignment), is taken off duty, and their unstarted jobs go back to
+    the centre's queue. active: eligible again."""
+    centre_id = staff["processing_center_id"]
+    _centre_phlebo(centre_id, user_id)
+    try:
+        supabase.table("phlebotomists").update({"pc_status": body.status}) \
+            .eq("user_id", user_id).eq("processing_center_id", centre_id).execute()
+    except Exception as e:
+        logger.error(f"pc_status update failed (migration database/phlebotomist_pc_status.sql applied?): {e}")
+        raise HTTPException(500, "Could not update the phlebotomist's status. Please try again.")
+    released = 0
+    if body.status != "active":
+        _take_offline(user_id)
+        released = _release_unstarted_jobs(user_id)
+    try:
+        from app.services.audit import AuditService
+        AuditService.log(
+            action=f"pc.phlebotomist_{body.status}", entity_type="phlebotomist",
+            entity_id=user_id, actor_id=staff["user_id"],
+            details={"processing_center_id": centre_id, "reason": body.reason or "",
+                     "jobs_released": released},
+        )
+    except Exception:
+        pass
+    return {"success": True, "status": body.status, "jobs_released": released}
+
+
+@router.delete("/phlebotomists/{user_id}")
+async def remove_phlebotomist_from_centre(
+    user_id: str,
+    staff: dict = Depends(require_pc_admin),
+):
+    """Remove a phlebotomist from this centre. Their account and history are
+    kept (records stay auditable); they simply stop receiving this centre's
+    collections, and their unstarted jobs go back to the centre's queue."""
+    centre_id = staff["processing_center_id"]
+    _centre_phlebo(centre_id, user_id)
+    _take_offline(user_id)
+    released = _release_unstarted_jobs(user_id)
+    supabase.table("phlebotomists").update({"processing_center_id": None}) \
+        .eq("user_id", user_id).eq("processing_center_id", centre_id).execute()
+    try:
+        from app.services.audit import AuditService
+        AuditService.log(
+            action="pc.phlebotomist_removed", entity_type="phlebotomist",
+            entity_id=user_id, actor_id=staff["user_id"],
+            details={"processing_center_id": centre_id, "jobs_released": released},
+        )
+    except Exception:
+        pass
+    return {"success": True, "jobs_released": released}
+
+
 @router.post("/staff/{user_id}/reset-password")
 async def reset_pc_staff_password(
     user_id: str,
@@ -1558,6 +1674,54 @@ async def start_sample_processing(
     return {"success": True, "status": "processing", "message": "Sample testing started."}
 
 
+REPORTABLE_STATUSES = ("received", "verified", "batched", "sent_to_lab", "processing", "report_ready")
+REPORT_UPLOAD_EXTS = {"pdf", "jpg", "jpeg", "png"}
+MAX_REPORT_BYTES = 10 * 1024 * 1024
+
+
+@router.post("/samples/{sample_id}/upload-report")
+async def upload_lab_report(
+    sample_id: str,
+    file: UploadFile = File(...),
+    notes: str = Form(""),
+    staff: dict = Depends(get_current_pc_staff),
+):
+    """Upload the finished report file (PDF/JPG/PNG) and publish it straight to
+    the patient's dashboard. This is the report path while Kriya AI is paused."""
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower()
+    if ext not in REPORT_UPLOAD_EXTS:
+        raise HTTPException(400, "Upload a PDF, JPG or PNG report.")
+    data = await file.read(MAX_REPORT_BYTES + 1)
+    if not data:
+        raise HTTPException(400, "The file is empty.")
+    if len(data) > MAX_REPORT_BYTES:
+        raise HTTPException(413, "Report file must be 10 MB or smaller.")
+
+    # Check ownership/status before storing anything.
+    rows = _rows(
+        supabase.table("samples").select("id, status, processing_center_id")
+        .eq("id", sample_id).limit(1).execute()
+    )
+    if not rows:
+        raise HTTPException(404, "Sample not found.")
+    if rows[0].get("processing_center_id") != staff["processing_center_id"]:
+        raise HTTPException(403, "This sample does not belong to your centre.")
+    if rows[0].get("status") not in REPORTABLE_STATUSES:
+        raise HTTPException(409, f"Cannot publish a report for a sample that is '{rows[0].get('status')}'.")
+
+    path = StorageService.upload_document(
+        f"pc-{staff['processing_center_id']}", data, ext, bucket=settings.REPORTS_BUCKET
+    )
+    if not path:
+        raise HTTPException(400, "Could not store the report. Check the file is a valid PDF or image.")
+
+    result = await deliver_lab_report(
+        sample_id, DeliverReportRequest(report_url=path, notes=notes), staff
+    )
+    result["report_url"] = StorageService.report_link(path)
+    return result
+
+
 @router.post("/samples/{sample_id}/deliver-report")
 async def deliver_lab_report(
     sample_id: str,
@@ -1584,13 +1748,14 @@ async def deliver_lab_report(
     if sample.get("processing_center_id") != centre_id:
         raise HTTPException(403, "This sample does not belong to your centre.")
 
+    # A report belongs to a tube the centre has actually checked in. The old
+    # check swallowed its own error, so a report could be published against a
+    # rejected or never-collected sample. report_ready → re-upload a correction.
+    if sample.get("status") not in REPORTABLE_STATUSES:
+        raise HTTPException(
+            409, f"Cannot publish a report for a sample that is '{sample.get('status')}'."
+        )
     now = _now_iso()
-    try:
-        if sample.get("status") == "verified":
-            validate_sample_transition("verified", "processing")
-        validate_sample_transition("processing", "report_ready")
-    except ValueError:
-        pass
 
     supabase.table("samples").update({
         "status": "report_ready",
@@ -1627,7 +1792,7 @@ async def deliver_lab_report(
                 channel="in_app",
                 title="Your Lab Report is Ready",
                 body=f"Your laboratory diagnostic test report for sample {barcode} is ready to view.",
-                data={"sample_id": sample_id, "barcode": barcode, "report_url": report_url},
+                data={"sample_id": sample_id, "barcode": barcode, "action_url": "/dashboard/patient/reports"},
             )
         except Exception as notif_err:
             logger.warning(f"Failed to notify patient of report delivery: {notif_err}")

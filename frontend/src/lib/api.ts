@@ -386,6 +386,9 @@ export const pcAPI = {
     api.patch(`/pc/staff/${userId}`, data),
   deleteStaff: (userId: string, permanent: boolean = false) =>
     api.delete(`/pc/staff/${userId}${permanent ? '?permanent=true' : ''}`),
+  setPhlebotomistStatus: (userId: string, status: 'active' | 'paused' | 'suspended', reason?: string) =>
+    api.patch(`/pc/phlebotomists/${userId}/status`, { status, reason }),
+  removePhlebotomist: (userId: string) => api.delete(`/pc/phlebotomists/${userId}`),
   resetStaffPassword: (userId: string, password?: string) =>
     api.post(`/pc/staff/${userId}/reset-password`, { password }),
   // Lab Testing & Report Delivery
@@ -393,6 +396,21 @@ export const pcAPI = {
     api.post(`/pc/samples/${sampleId}/start-processing`),
   deliverReport: (sampleId: string, data: { report_url: string; notes?: string }) =>
     api.post(`/pc/samples/${sampleId}/deliver-report`, data),
+  // Multipart, so it bypasses the JSON helper; the server stores the file privately.
+  uploadReport: async (sampleId: string, file: File, notes?: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('notes', notes || '');
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const res = await fetch(`${API_BASE}/pc/samples/${sampleId}/upload-report`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d?.detail || 'Report upload failed');
+    return d;
+  },
 };
 
 // ─── Phlebotomist doorstep API (Spec 3) ──────────────────────────────────

@@ -40,6 +40,9 @@ def _run_async(coro):
 @celery_app.task(name="app.workers.tasks.report_retry.retry_due_report_jobs", bind=True)
 def retry_due_report_jobs(self):
     """Re-submit every ReportJob whose next_retry_at has come due."""
+    from app.config import settings as _settings
+    if not _settings.MEDIASSIST_ENABLED:
+        return {"scanned": 0, "retried": 0, "failed": 0, "paused": True}
     if not supabase:
         logger.warning("ReportJob retry sweep skipped: database unavailable")
         return {"scanned": 0, "retried": 0, "failed": 0}

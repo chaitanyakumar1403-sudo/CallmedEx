@@ -460,6 +460,23 @@ export default function DoctorDashboard() {
   // Calculate real waiting queue count (active telemed + waiting bookings)
   const waitingCount = activeConsultations.length + todayBookings.filter((b) => b.status === "waiting").length;
 
+  // A consultation must belong to a patient, so a patient-less "instant" room is
+  // always refused by the server. Open whoever is waiting, else today's next
+  // online appointment.
+  const openNextExamRoom = () => {
+    const today = new Date().toDateString();
+    const next = activeConsultations[0] ?? todayBookings
+      .filter((b) => getModality(b) === "online" && !["completed", "cancelled", "no_show"].includes(b.status)
+        && b.slot_start && new Date(b.slot_start).toDateString() === today)
+      .sort((x, y) => +new Date(x.slot_start) - +new Date(y.slot_start))[0];
+    if (next) {
+      router.push(`/dashboard/doctor/consult/${next.booking_id || next.id}`);
+      return;
+    }
+    setActiveTab("radar");
+    setStatusMsg({ text: "No patient is waiting and no online appointments are left today. The room opens once a patient books or joins.", type: "error" });
+  };
+
   const tabs = [
     { id: "appointments", label: "Appointments", icon: Clock },
     { id: "schedule", label: "Slots & Availability", icon: Calendar },
@@ -503,7 +520,7 @@ export default function DoctorDashboard() {
         <button
           type="button"
           className="cm-btn cm-btn--primary"
-          onClick={() => router.push("/dashboard/doctor/consult/instant")}
+          onClick={openNextExamRoom}
         >
           <Video size={16} /> Instant teleconsult room
         </button>
@@ -651,7 +668,7 @@ export default function DoctorDashboard() {
               </button>
               <button
                 type="button"
-                onClick={() => router.push("/dashboard/doctor/consult/instant")}
+                onClick={openNextExamRoom}
                 className="cm-btn cm-btn--primary cm-btn--sm"
                 style={{
                   display: "inline-flex",

@@ -128,15 +128,15 @@ def test_roster_candidates_fall_back_to_last_known_position(monkeypatch):
         # No base at all, but they were on duty this morning.
         {"user_id": "p1", "processing_center_id": "c1", "base_lat": None,
          "base_lng": None, "current_lat": 17.74, "current_lng": 83.27,
-         "phleb_type": "full_time"},
+         "phleb_type": "full_time", "verification_status": "verified"},
         # Explicitly on leave tomorrow — must stay out whatever their location.
         {"user_id": "p2", "processing_center_id": "c1", "base_lat": 17.75,
          "base_lng": 83.28, "current_lat": None, "current_lng": None,
-         "phleb_type": "part_time"},
+         "phleb_type": "part_time", "verification_status": "verified"},
         # No position anywhere — not dispatchable.
         {"user_id": "p3", "processing_center_id": "c1", "base_lat": None,
          "base_lng": None, "current_lat": None, "current_lng": None,
-         "phleb_type": "full_time"},
+         "phleb_type": "full_time", "verification_status": "verified"},
     ]
     roster_rows = [{"phlebotomist_user_id": "p2", "status": "leave", "max_jobs": 0}]
 
@@ -160,7 +160,7 @@ def test_off_duty_today_does_not_remove_a_collector_from_tomorrow(monkeypatch):
     people = [{"user_id": "p1", "processing_center_id": "c1",
                "base_lat": 17.74, "base_lng": 83.27,
                "current_lat": None, "current_lng": None,
-               "phleb_type": "full_time"}]
+               "phleb_type": "full_time", "verification_status": "verified"}]
 
     monkeypatch.setattr(roster, "supabase", _fake_db([], people))
     assert [p["user_id"] for p in roster._available_phlebos("c1", "2026-09-06")] == ["p1"]

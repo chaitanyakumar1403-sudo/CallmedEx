@@ -3,6 +3,7 @@ Telemedicine Router (Phase 3 — Full Implementation)
 Video consultation rooms, digital consent, e-prescription generation.
 Endpoints for patients, doctors, and consultation lifecycle.
 """
+import logging
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from typing import Optional, List
@@ -11,6 +12,8 @@ from app.middleware.auth import get_current_user
 from app.database import supabase
 from app.services.telemedicine import TelemedicineService
 from app.utils.db_helpers import _rows
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/telemed", tags=["Telemedicine"])
 
@@ -419,6 +422,7 @@ async def join_consultation(
     current_user: dict = Depends(get_current_user),
 ):
     """Mark that a user has joined the video room."""
+    await _require_participant(consultation_id, current_user)
     result = await TelemedicineService.join_room(consultation_id, current_user["sub"])
 
     if not result.get("success"):
@@ -432,7 +436,17 @@ async def end_consultation(
     req: EndConsultationRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    """End an active consultation (can be called by patient or doctor)."""
+    """End an active consultation. Only its doctor (or an admin) ends it; a
+    patient leaving — or dropping off a flaky mobile connection — must not
+    close the room on the doctor, so for the patient this is just "left"."""
+    consultation = await _require_participant(req.consultation_id, current_user)
+    doctor_uid = TelemedicineService._normalize_doctor_user_id(consultation.get("doctor_id") or "")
+    is_doctor_side = current_user.get("role") == "admin" or current_user["sub"] in (
+        consultation.get("doctor_id"), doctor_uid,
+    )
+    if not is_doctor_side:
+        return {"success": True, "message": "You left the consultation. You can rejoin while it is open."}
+
     result = await TelemedicineService.end_consultation(
         consultation_id=req.consultation_id,
         ended_by=current_user["sub"],
@@ -467,10 +481,33 @@ async def finalize_consultation(
             detail="Only the treating provider can finalize this consultation.",
         )
 
-    result = await TelemedicineService.finalize_consultation(
-        consultation_id=req.consultation_id,
-        transcript=req.raw_transcript,
-    )
+    try:
+        result = await TelemedicineService.finalize_consultation(
+            consultation_id=req.consultation_id,
+            transcript=req.raw_transcript,
+        )
+    except RuntimeError as err:
+        # AI unavailable: keep the doctor's notes and say so, instead of a bare 500.
+        logger.error(f"AI summary unavailable for {req.consultation_id}: {err}")
+        saved = False
+        if supabase:
+            try:
+                saved = bool(_rows(
+                    supabase.table("consultations")
+                    .update({"transcript_text": req.raw_transcript})
+                    .eq("id", req.consultation_id)
+                    .execute()
+                ))
+            except Exception as save_err:
+                logger.error(f"Could not save notes for {req.consultation_id}: {save_err}")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Call ended and your notes are saved. The AI summary is unavailable; review and send the prescription below."
+                if saved else
+                "Call ended, but your notes could not be saved. Send or print the prescription below before leaving."
+            ),
+        )
 
     return {
         "success": True,

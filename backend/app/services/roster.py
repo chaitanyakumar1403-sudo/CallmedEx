@@ -51,6 +51,27 @@ def _without_test_personas(people: List[dict]) -> List[dict]:
     return [p for p in people if p.get("user_id") in real_ids]
 
 
+HELD_STATUSES = ("paused", "suspended")
+
+
+def held_phlebo_ids(user_ids) -> set:
+    """Collectors their processing centre has paused or suspended.
+
+    Read on its own, tolerant of a database where phlebotomists.pc_status
+    has not been migrated yet (then nobody is held)."""
+    uids = [u for u in dict.fromkeys(user_ids) if u]
+    if not uids or not supabase:
+        return set()
+    try:
+        rows = _rows(
+            supabase.table("phlebotomists").select("user_id, pc_status")
+            .in_("user_id", uids).execute()
+        )
+    except Exception:
+        return set()
+    return {r["user_id"] for r in rows if (r.get("pc_status") or "active") in HELD_STATUSES}
+
+
 def _available_phlebos(processing_center_id: str, roster_date: str) -> List[dict]:
     """Rostered-available phlebos of this centre, with a usable base location."""
     # Absence of a roster row means "nobody said otherwise", not "unavailable"
@@ -79,11 +100,12 @@ def _available_phlebos(processing_center_id: str, roster_date: str) -> List[dict
         supabase.table("phlebotomists")
         .select(
             "user_id, processing_center_id, base_lat, base_lng, "
-            "current_lat, current_lng, phleb_type"
+            "current_lat, current_lng, phleb_type, verification_status"
         )
         .eq("processing_center_id", processing_center_id)
         .execute()
     )
+    excluded |= held_phlebo_ids(p.get("user_id") for p in people)
 
     # Requiring base_lat/base_lng made this return an empty list for every
     # centre in production: nothing in signup writes a base location, and the
@@ -98,6 +120,9 @@ def _available_phlebos(processing_center_id: str, roster_date: str) -> List[dict
     candidates = []
     for p in people:
         if p.get("user_id") in excluded:
+            continue
+        # Never pre-assign a collector the platform has not verified.
+        if (p.get("verification_status") or "") != "verified":
             continue
         lat = p.get("base_lat")
         lng = p.get("base_lng")
@@ -270,13 +295,16 @@ def _city_phlebos(city: str, roster_date: str) -> List[dict]:
             .execute()
         )
     }
+    held = held_phlebo_ids(uids)
     out = []
     for p in _rows(
         supabase.table("phlebotomists")
-        .select("user_id, processing_center_id, base_lat, base_lng, current_lat, current_lng, phleb_type")
+        .select("user_id, processing_center_id, base_lat, base_lng, current_lat, current_lng, phleb_type, verification_status")
         .in_("user_id", uids).execute()
     ):
-        if p.get("user_id") in on_leave:
+        if p.get("user_id") in on_leave or p.get("user_id") in held:
+            continue
+        if (p.get("verification_status") or "") != "verified":
             continue
         lat, lng = p.get("base_lat"), p.get("base_lng")
         if lat is None or lng is None:
@@ -651,9 +679,10 @@ def _centre_collectors(processing_center_id: str, roster_date: str) -> List[dict
         names = {u["id"]: u for u in _rows(
             supabase.table("users").select("id, full_name, mobile").in_("id", uids).execute()
         )}
+    held = held_phlebo_ids(uids)
     out = []
     for p in people:
-        if (p.get("verification_status") or "") != "verified":
+        if (p.get("verification_status") or "") != "verified" or p["user_id"] in held:
             continue
         lat, lng = p.get("base_lat"), p.get("base_lng")
         if lat is None or lng is None:

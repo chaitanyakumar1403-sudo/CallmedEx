@@ -9,9 +9,8 @@ interface NurseToolsModalProps {
 }
 
 /**
- * Nurse field reference: an IV drip-rate calculator and a visit vitals
- * logger, unchanged in formula/fields from the hand-rolled overlay this
- * replaces. Modal now owns the dialog role, focus trap, Esc and scroll lock
+ * Nurse field reference: an IV drip-rate calculator, unchanged in formula from
+ * the hand-rolled overlay this replaces. Modal now owns the dialog role, focus trap, Esc and scroll lock
  * that overlay never had.
  */
 export default function NurseToolsModal({ isOpen, onClose }: NurseToolsModalProps) {
@@ -19,13 +18,6 @@ export default function NurseToolsModal({ isOpen, onClose }: NurseToolsModalProp
   const [ivHours, setIvHours] = useState("4");
   const [dropFactor, setDropFactor] = useState("20");
   const [calculatedRate, setCalculatedRate] = useState<number | null>(null);
-
-  // Vitals Logger
-  const [bpSystolic, setBpSystolic] = useState("120");
-  const [bpDiastolic, setBpDiastolic] = useState("80");
-  const [spo2, setSpo2] = useState("98");
-  const [pulse, setPulse] = useState("72");
-  const [vitalsSaved, setVitalsSaved] = useState(false);
 
   const calculateIvRate = () => {
     const vol = parseFloat(ivVolume);
@@ -36,11 +28,6 @@ export default function NurseToolsModal({ isOpen, onClose }: NurseToolsModalProp
       const rate = (vol * df) / minutes;
       setCalculatedRate(Math.round(rate));
     }
-  };
-
-  const handleSaveVitals = () => {
-    setVitalsSaved(true);
-    setTimeout(() => setVitalsSaved(false), 3000);
   };
 
   return (
@@ -76,31 +63,7 @@ export default function NurseToolsModal({ isOpen, onClose }: NurseToolsModalProp
         </Card>
       </section>
 
-      <section className="cm-modal-section">
-        <h3 className="cm-modal-section__title">Record Visit Vitals &amp; Triage</h3>
-        <Card>
-          <div className="cm-vitals-grid">
-            <Field label="Systolic BP" id="nurse-bp-systolic">
-              <TextInput type="number" value={bpSystolic} onChange={(e) => setBpSystolic(e.target.value)} />
-            </Field>
-            <Field label="Diastolic BP" id="nurse-bp-diastolic">
-              <TextInput type="number" value={bpDiastolic} onChange={(e) => setBpDiastolic(e.target.value)} />
-            </Field>
-            <Field label="SpO2 (%)" id="nurse-spo2">
-              <TextInput type="number" value={spo2} onChange={(e) => setSpo2(e.target.value)} />
-            </Field>
-            <Field label="Pulse (bpm)" id="nurse-pulse">
-              <TextInput type="number" value={pulse} onChange={(e) => setPulse(e.target.value)} />
-            </Field>
-          </div>
-
-          <Button variant="primary" onClick={handleSaveVitals}>Log Patient Vitals</Button>
-
-          {vitalsSaved && (
-            <Banner tone="done">Vitals Logged &amp; Sent to Doctor!</Banner>
-          )}
-        </Card>
-      </section>
+      <p className="cm-modal-lede">To record a patient&apos;s vitals, use the Bedside Vitals Studio tab.</p>
     </Modal>
   );
 }

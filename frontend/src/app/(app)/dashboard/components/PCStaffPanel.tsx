@@ -31,6 +31,7 @@ export default function PCStaffPanel({ pcRole = "technician" }: PCStaffPanelProp
   const [activeTab, setActiveTab] = useState<"staff" | "phlebotomists">("staff");
   const [staff, setStaff] = useState<any[]>([]);
   const [phlebotomists, setPhlebotomists] = useState<any[]>([]);
+  const [phleboBusy, setPhleboBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -179,6 +180,51 @@ export default function PCStaffPanel({ pcRole = "technician" }: PCStaffPanelProp
       fetchStaff();
     } catch (e: any) {
       toast.error(e.message || "Failed to update staff role");
+    }
+  };
+
+  const handlePhleboStatus = async (
+    userId: string,
+    name: string,
+    status: "active" | "paused" | "suspended",
+  ) => {
+    if (
+      status !== "active" &&
+      !(await customConfirm(
+        `${status === "paused" ? "Pause" : "Suspend"} ${name || "this phlebotomist"}? They stop receiving collections, go off duty, and their upcoming unstarted jobs return to your assignment queue.`
+      ))
+    )
+      return;
+    setPhleboBusy(userId);
+    try {
+      const res = await pcAPI.setPhlebotomistStatus(userId, status);
+      const moved = res?.jobs_released ? ` ${res.jobs_released} job(s) returned to the queue.` : "";
+      toast.success(`${name || "Phlebotomist"} is now ${status}.${moved}`);
+      fetchStaff();
+    } catch (e: any) {
+      toast.error(e.message || "Failed to update phlebotomist");
+    } finally {
+      setPhleboBusy(null);
+    }
+  };
+
+  const handleRemovePhlebo = async (userId: string, name: string) => {
+    if (
+      !(await customConfirm(
+        `Remove ${name || "this phlebotomist"} from this centre? Their account and history are kept, but they will no longer receive this centre's collections.`
+      ))
+    )
+      return;
+    setPhleboBusy(userId);
+    try {
+      const res = await pcAPI.removePhlebotomist(userId);
+      const moved = res?.jobs_released ? ` ${res.jobs_released} job(s) returned to the queue.` : "";
+      toast.success(`${name || "Phlebotomist"} removed from this centre.${moved}`);
+      fetchStaff();
+    } catch (e: any) {
+      toast.error(e.message || "Failed to remove phlebotomist");
+    } finally {
+      setPhleboBusy(null);
     }
   };
 
@@ -893,6 +939,51 @@ export default function PCStaffPanel({ pcRole = "technician" }: PCStaffPanelProp
                         >
                           {p.verification_status || "Verified"}
                         </span>
+                        {p.pc_status && p.pc_status !== "active" && (
+                          <span
+                            style={{
+                              marginLeft: 6,
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              background: p.pc_status === "suspended" ? "#fee2e2" : "#fef3c7",
+                              color: p.pc_status === "suspended" ? "#b91c1c" : "#b45309",
+                              fontSize: "0.72rem",
+                              fontWeight: 700,
+                              textTransform: "capitalize",
+                            }}
+                          >
+                            {p.pc_status}
+                          </span>
+                        )}
+                        {isAdmin && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+                            {(p.pc_status || "active") === "active" ? (
+                              <>
+                                <button type="button" disabled={phleboBusy === p.user_id}
+                                  onClick={() => handlePhleboStatus(p.user_id, p.full_name, "paused")}
+                                  style={{ minHeight: 36, padding: "6px 12px", borderRadius: 8, border: "1px solid #fcd34d", background: "#fffbeb", color: "#b45309", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
+                                  Pause
+                                </button>
+                                <button type="button" disabled={phleboBusy === p.user_id}
+                                  onClick={() => handlePhleboStatus(p.user_id, p.full_name, "suspended")}
+                                  style={{ minHeight: 36, padding: "6px 12px", borderRadius: 8, border: "1px solid #fca5a5", background: "#fef2f2", color: "#b91c1c", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
+                                  Suspend
+                                </button>
+                              </>
+                            ) : (
+                              <button type="button" disabled={phleboBusy === p.user_id}
+                                onClick={() => handlePhleboStatus(p.user_id, p.full_name, "active")}
+                                style={{ minHeight: 36, padding: "6px 12px", borderRadius: 8, border: "1px solid #86efac", background: "#f0fdf4", color: "#166534", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
+                                Resume
+                              </button>
+                            )}
+                            <button type="button" disabled={phleboBusy === p.user_id}
+                              onClick={() => handleRemovePhlebo(p.user_id, p.full_name)}
+                              style={{ minHeight: 36, padding: "6px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#ffffff", color: "#475569", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
+                              Remove
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
