@@ -710,24 +710,42 @@ If you didn't request this, please ignore this email.
         lab_tests: list = None,
         clinical_notes: str = "",
         consultation_id: str = "",
+        advice: list = None,
+        followup_in_days: int = None,
     ) -> bool:
         """Sends an official NMC 2026-compliant digital e-Prescription to the patient's email."""
         medicines = medicines or []
         lab_tests = lab_tests or []
+        advice = advice or []
         today_str = datetime.now(timezone.utc).strftime("%d %B %Y")
-        ref_id = (consultation_id or str(uuid.uuid4()))[:8].upper()
+        ref_id = html.escape((consultation_id or str(uuid.uuid4()))[:8].upper())
 
-        # Build medication table rows
+        safe_patient = html.escape(patient_name or "Patient")
+        safe_doctor = html.escape(doctor_name or "Consulting Doctor")
+        safe_qual = html.escape(doctor_qualification or "")
+        safe_reg = html.escape(doctor_reg_number or "")
+        safe_diag = html.escape(diagnosis or "Clinical Teleconsultation Evaluation")
+        safe_notes = html.escape(clinical_notes or "")
+
+        # Build medication table rows (supports tablets, injections, syrups, routes)
         med_rows = ""
         for i, m in enumerate(medicines, 1):
-            name = m.get("name") or m.get("generic_name") or "Medicine"
-            dose = m.get("dose") or m.get("dosage") or "1 tab"
-            freq = m.get("freq") or m.get("frequency") or "OD"
-            days = m.get("days") or m.get("duration") or "3 days"
-            notes = m.get("notes") or m.get("instructions") or "After meals"
+            if not isinstance(m, dict):
+                continue
+            name = html.escape(str(m.get("name") or m.get("generic_name") or "Medicine"))
+            form = html.escape(str(m.get("form") or "").strip())
+            route = html.escape(str(m.get("route") or "").strip())
+            dose = html.escape(str(m.get("dose") or m.get("dosage") or "1 tab"))
+            freq = html.escape(str(m.get("freq") or m.get("frequency") or "OD"))
+            days = html.escape(str(m.get("days") or m.get("duration") or "3 days"))
+            notes = html.escape(str(m.get("notes") or m.get("instructions") or "After meals"))
+            form_badge = ""
+            if form or route:
+                label = " · ".join([p for p in (form, route) if p])
+                form_badge = f"<div style='font-size: 11px; color: #0284c7; font-weight: 600; margin-top: 2px;'>{label}</div>"
             med_rows += f"""
             <tr style="border-bottom: 1px solid #e2e8f0;">
-                <td style="padding: 10px 12px; font-weight: bold; color: #0f172a;">{i}. {name}</td>
+                <td style="padding: 10px 12px; font-weight: bold; color: #0f172a;">{i}. {name}{form_badge}</td>
                 <td style="padding: 10px 12px; color: #334155;">{dose}</td>
                 <td style="padding: 10px 12px; color: #334155;">{freq}</td>
                 <td style="padding: 10px 12px; color: #334155;">{days}</td>
@@ -735,13 +753,43 @@ If you didn't request this, please ignore this email.
             </tr>
             """
 
+        if not med_rows:
+            med_rows = """
+            <tr>
+                <td colspan="5" style="padding: 12px; color: #64748b; font-style: italic; text-align: center;">
+                    No medications prescribed; refer to clinical advice &amp; advised investigations below.
+                </td>
+            </tr>
+            """
+
         labs_section = ""
         if lab_tests:
-            labs_items = "".join([f"<li style='margin: 4px 0; color: #1e293b;'>{t}</li>" for t in lab_tests])
+            labs_items = "".join([f"<li style='margin: 4px 0; color: #1e293b;'>{html.escape(str(t))}</li>" for t in lab_tests])
             labs_section = f"""
             <div style="margin-top: 20px; padding: 16px; background: #eff6ff; border-left: 4px solid #3b82f6; border-radius: 6px;">
-                <h4 style="margin: 0 0 8px; color: #1d4ed8; font-size: 14px;">Recommended Diagnostic Lab Tests</h4>
+                <h4 style="margin: 0 0 8px; color: #1d4ed8; font-size: 14px;">Recommended Diagnostic Lab Tests &amp; Scans</h4>
                 <ul style="margin: 0; padding-left: 20px;">{labs_items}</ul>
+            </div>
+            """
+
+        advice_section = ""
+        if advice:
+            adv_items = "".join([f"<li style='margin: 4px 0; color: #1e293b;'>{html.escape(str(a))}</li>" for a in advice if str(a).strip()])
+            if adv_items:
+                advice_section = f"""
+                <div style="margin-top: 16px; padding: 14px; background: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 6px;">
+                    <div style="font-size: 11px; text-transform: uppercase; color: #15803d; font-weight: bold; margin-bottom: 6px;">Diet &amp; Lifestyle Advice</div>
+                    <ul style="margin: 0; padding-left: 20px; font-size: 13px;">{adv_items}</ul>
+                </div>
+                """
+
+        followup_section = ""
+        if followup_in_days is not None and str(followup_in_days).strip():
+            fu_str = str(followup_in_days).strip()
+            fu_display = f"{int(fu_str)} day(s)" if fu_str.isdigit() else html.escape(fu_str)
+            followup_section = f"""
+            <div style="margin-top: 16px; padding: 12px 14px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; color: #0f172a;">
+                <strong>Recommended Follow-up:</strong> Review in <strong>{fu_display}</strong> (or sooner if symptoms worsen).
             </div>
             """
 
@@ -763,13 +811,13 @@ If you didn't request this, please ignore this email.
                         <tr>
                             <td style="vertical-align: top; width: 55%;">
                                 <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold;">Prescribing Practitioner</div>
-                                <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 2px;">{doctor_name}</div>
-                                <div style="font-size: 13px; color: #475569;">{doctor_qualification}</div>
-                                <div style="font-size: 12px; color: #0284c7; margin-top: 2px;">Reg. No: {doctor_reg_number}</div>
+                                <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 2px;">{safe_doctor}</div>
+                                <div style="font-size: 13px; color: #475569;">{safe_qual}</div>
+                                <div style="font-size: 12px; color: #0284c7; margin-top: 2px;">Reg. No: {safe_reg}</div>
                             </td>
                             <td style="vertical-align: top; width: 45%; text-align: right;">
                                 <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold;">Patient Details</div>
-                                <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 2px;">{patient_name}</div>
+                                <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 2px;">{safe_patient}</div>
                                 <div style="font-size: 13px; color: #475569;">Date: {today_str}</div>
                                 <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Rx Ref: #{ref_id}</div>
                             </td>
@@ -779,7 +827,7 @@ If you didn't request this, please ignore this email.
                     <!-- Diagnosis -->
                     <div style="margin-bottom: 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;">
                         <span style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold; display: block; margin-bottom: 4px;">Clinical Diagnosis</span>
-                        <div style="font-size: 15px; font-weight: bold; color: #0f172a;">{diagnosis or 'Clinical Teleconsultation Evaluation'}</div>
+                        <div style="font-size: 15px; font-weight: bold; color: #0f172a;">{safe_diag}</div>
                     </div>
 
                     <!-- Medicines Table -->
@@ -807,18 +855,21 @@ If you didn't request this, please ignore this email.
 
                     <!-- Doctor Notes / Advice -->
                     {f'''<div style="margin-top: 20px; padding: 14px; background: #fffbeb; border-left: 4px solid #f59e0b; border-radius: 6px;">
-                        <div style="font-size: 11px; text-transform: uppercase; color: #b45309; font-weight: bold; margin-bottom: 4px;">Doctor Advice & Instructions</div>
-                        <div style="font-size: 14px; color: #78350f;">{clinical_notes}</div>
-                    </div>''' if clinical_notes else ''}
+                        <div style="font-size: 11px; text-transform: uppercase; color: #b45309; font-weight: bold; margin-bottom: 4px;">Doctor Advice &amp; Instructions</div>
+                        <div style="font-size: 14px; color: #78350f; white-space: pre-wrap;">{safe_notes}</div>
+                    </div>''' if safe_notes else ''}
+
+                    {advice_section}
+                    {followup_section}
 
                     <!-- Digital Signature & Security Footer -->
                     <div style="margin-top: 32px; border-top: 1px dashed #cbd5e1; padding-top: 20px; display: flex; justify-content: space-between; align-items: center;">
                         <div style="font-size: 11px; color: #64748b; line-height: 1.4; max-width: 400px;">
-                            Digitally generated & securely signed under Telemedicine Practice Guidelines & NMC Act.
-                            Valid across licensed Indian retail & hospital pharmacies.
+                            Digitally generated &amp; securely signed under Telemedicine Practice Guidelines &amp; NMC Act.
+                            Valid across licensed Indian retail &amp; hospital pharmacies.
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-family: cursive; font-size: 18px; color: #0f172a; font-weight: bold;">{doctor_name}</div>
+                            <div style="font-family: cursive; font-size: 18px; color: #0f172a; font-weight: bold;">{safe_doctor}</div>
                             <div style="font-size: 11px; color: #16a34a; font-weight: bold;">✓ Verified Digital Signature</div>
                         </div>
                     </div>
@@ -834,12 +885,12 @@ If you didn't request this, please ignore this email.
         """
 
         subject = f"Official Digital e-Prescription from {doctor_name} [Ref: #{ref_id}]"
-        text_content = f"e-Prescription from {doctor_name} for {patient_name}. Diagnosis: {diagnosis}. Prescribed medicines: {len(medicines)} items."
+        text_content = f"e-Prescription from {doctor_name} for {patient_name}. Diagnosis: {diagnosis}. Prescribed medicines: {len(medicines)} items. Lab tests: {', '.join(lab_tests) if lab_tests else 'None'}."
 
         sent = EmailService._send_real_email(to_email, subject, html_content, text_content)
         if not sent:
             logger.info(f"[E-PRESCRIPTION EMAIL SIMULATED/LOGGED] To: {to_email} | Doctor: {doctor_name} | Diagnosis: {diagnosis}")
-        return True
+        return sent
 
     @staticmethod
     def send_account_deletion_otp_email(to_email: str, user_name: str, otp: str) -> bool:

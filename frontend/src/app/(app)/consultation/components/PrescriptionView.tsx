@@ -1,28 +1,46 @@
 /**
- * PrescriptionView — AI-Generated E-Prescription Display
- * Post-consultation prescription with download and share options.
+ * PrescriptionView — NMC 2026 Digital E-Prescription Display
+ * Used in Patient Dashboard, Reports, and Post-Consultation Screen.
  */
 'use client';
 
 import { toast } from 'sonner';
 
 interface Medicine {
-  generic_name: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
+  generic_name?: string;
+  name?: string;
+  form?: string;
+  dosage?: string;
+  dose?: string;
+  frequency?: string;
+  freq?: string;
+  duration?: string;
+  days?: string;
   route?: string;
+  instructions?: string;
+  notes?: string;
 }
 
-interface PrescriptionData {
-  summary: string;
+export interface PrescriptionData {
+  id?: string;
+  consultation_id?: string;
+  summary?: string;
+  clinical_notes?: string;
   diagnosis?: string;
   medicines: Medicine[];
   investigations?: string[];
+  lab_tests?: string[];
   advice?: string[];
-  requires_followup: boolean;
-  followup_in_days?: number;
+  requires_followup?: boolean;
+  followup_in_days?: number | null;
   generated_eprescription_url?: string;
+  doctor_name?: string;
+  doctor_qualification?: string;
+  doctor_reg_number?: string;
+  patient_name?: string;
+  rx_sent_to_email?: string;
+  rx_sent_at?: string;
+  created_at?: string;
 }
 
 interface PrescriptionViewProps {
@@ -32,6 +50,7 @@ interface PrescriptionViewProps {
   consultationDate: string;
   onClose?: () => void;
   onDownload?: () => void;
+  hideFulfillmentActions?: boolean;
 }
 
 export default function PrescriptionView({
@@ -41,19 +60,46 @@ export default function PrescriptionView({
   consultationDate,
   onClose,
   onDownload,
+  hideFulfillmentActions = false,
 }: PrescriptionViewProps) {
+  const meds = prescription.medicines || [];
+  const labs = prescription.lab_tests?.length
+    ? prescription.lab_tests
+    : (prescription.investigations || []);
+  const notesText = prescription.clinical_notes || prescription.summary || '';
+  const displayDoctor = prescription.doctor_name || doctorName || 'Consulting Doctor';
+
   const handleShare = () => {
-    const text = `📋 E-Prescription from ${doctorName}\n\n${prescription.summary}\n\n💊 Medicines:\n${prescription.medicines.map((m) => `• ${m.generic_name} — ${m.dosage}, ${m.frequency}, ${m.duration}`).join('\n')}\n\n📅 ${prescription.requires_followup ? `Follow-up in ${prescription.followup_in_days || 7} days` : 'No follow-up needed'}\n\nGenerated via CallMedex`;
+    const medLines = meds
+      .map((m) => {
+        const nm = m.generic_name || m.name || 'Medicine';
+        const formRoute = [m.form, m.route].filter(Boolean).join(' · ');
+        const dose = m.dosage || m.dose || '';
+        const freq = m.frequency || m.freq || '';
+        const dur = m.duration || m.days || '';
+        return `• ${nm}${formRoute ? ` (${formRoute})` : ''} — ${dose}, ${freq}, ${dur}`;
+      })
+      .join('\n');
+    const text = `Digital E-Prescription from ${displayDoctor}\nDiagnosis: ${prescription.diagnosis || 'Consultation'}\n\nMedicines:\n${medLines || 'None'}\n${labs.length ? `\nLab Tests:\n${labs.map((l) => `• ${l}`).join('\n')}\n` : ''}\n${prescription.requires_followup ? `Follow-up in ${prescription.followup_in_days || 7} days` : ''}\n\nGenerated via CallMedex`;
 
     if (navigator.share) {
-      navigator.share({ title: 'E-Prescription', text });
-    } else {
+      navigator.share({ title: 'CallMedex E-Prescription', text }).catch(() => {});
+    } else if (navigator.clipboard) {
       navigator.clipboard.writeText(text);
       toast.success('Prescription copied to clipboard!');
     }
   };
 
+  const handlePrint = () => {
+    if (onDownload) {
+      onDownload();
+    } else if (typeof window !== 'undefined') {
+      window.print();
+    }
+  };
+
   const formatDate = (dateStr: string) => {
+    if (!dateStr) return 'Today';
     try {
       return new Date(dateStr).toLocaleDateString('en-IN', {
         day: 'numeric',
@@ -72,56 +118,99 @@ export default function PrescriptionView({
       {/* Header */}
       <div className="prescription__header">
         <div className="prescription__title">
-          <h3>📋 AI-Generated E-Prescription</h3>
-          <p>Consultation ID: {consultationId.slice(0, 8).toUpperCase()}</p>
+          <h3>Digital E-Prescription (NMC 2026)</h3>
+          <p>
+            Ref: {(consultationId || prescription.id || 'CMX').slice(0, 8).toUpperCase()}
+            {prescription.patient_name ? ` · Patient: ${prescription.patient_name}` : ''}
+          </p>
         </div>
         <div className="prescription__doctor">
-          <strong>{doctorName}</strong>
+          <strong>{displayDoctor}</strong>
+          {prescription.doctor_qualification && (
+            <span style={{ display: 'block', opacity: 0.9 }}>{prescription.doctor_qualification}</span>
+          )}
+          {prescription.doctor_reg_number && (
+            <span style={{ display: 'block', opacity: 0.9 }}>Reg: {prescription.doctor_reg_number}</span>
+          )}
           <span>{formatDate(consultationDate)}</span>
         </div>
       </div>
 
-      {/* Clinical Summary */}
+      {/* Diagnosis & Clinical Summary */}
       <div className="prescription__section">
-        <h4>📝 Clinical Summary</h4>
-        <p>{prescription.summary}</p>
+        <h4>Diagnosis &amp; Clinical Notes</h4>
         {prescription.diagnosis && (
-          <p style={{ marginTop: 8, fontWeight: 600, color: 'var(--color-navy)' }}>
+          <p style={{ marginBottom: 8, fontWeight: 700, color: 'var(--color-navy, #0f172a)' }}>
             Diagnosis: {prescription.diagnosis}
+          </p>
+        )}
+        {notesText && <p>{notesText}</p>}
+        {prescription.rx_sent_to_email && (
+          <p style={{ marginTop: 8, fontSize: '0.8rem', color: '#0369a1' }}>
+            Emailed to: <strong>{prescription.rx_sent_to_email}</strong>
           </p>
         )}
       </div>
 
-      {/* Medicines */}
+      {/* Medicines & Injections */}
       <div className="prescription__section">
-        <h4>💊 Prescribed Medicines</h4>
+        <h4>℞ Prescribed Medications ({meds.length})</h4>
         <div className="prescription__note">
-          ⚠️ All medicines listed with generic names as per BIS mandate
+          NMC Telemedicine Compliant · Generic names &amp; administration routes listed
         </div>
-        <div className="prescription__medicines">
-          {prescription.medicines.map((med, i) => (
-            <div key={i} className="prescription__med-card">
-              <div className="prescription__med-number">{i + 1}</div>
-              <div className="prescription__med-details">
-                <strong>{med.generic_name}</strong>
-                <div className="prescription__med-info">
-                  <span>💊 {med.dosage}</span>
-                  <span>⏰ {med.frequency}</span>
-                  <span>📅 {med.duration}</span>
-                  {med.route && <span>💉 {med.route}</span>}
+        {meds.length === 0 ? (
+          <p style={{ color: '#64748b', fontStyle: 'italic' }}>No medications prescribed.</p>
+        ) : (
+          <div className="prescription__medicines">
+            {meds.map((med, i) => {
+              const medName = med.generic_name || med.name || 'Medicine';
+              const dosage = med.dosage || med.dose || '';
+              const frequency = med.frequency || med.freq || '';
+              const duration = med.duration || med.days || '';
+              const instructions = med.instructions || med.notes || '';
+              const formRoute = [med.form, med.route].filter(Boolean).join(' · ');
+              return (
+                <div key={i} className="prescription__med-card">
+                  <div className="prescription__med-number">{i + 1}</div>
+                  <div className="prescription__med-details">
+                    <strong>
+                      {medName}{' '}
+                      {formRoute && (
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            background: '#e0f2fe',
+                            color: '#0369a1',
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            marginLeft: 6,
+                          }}
+                        >
+                          {formRoute}
+                        </span>
+                      )}
+                    </strong>
+                    <div className="prescription__med-info">
+                      {dosage && <span>Dose: {dosage}</span>}
+                      {frequency && <span>Freq: {frequency}</span>}
+                      {duration && <span>Duration: {duration}</span>}
+                      {instructions && <span>Note: {instructions}</span>}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Investigations */}
-      {prescription.investigations && prescription.investigations.length > 0 && (
+      {labs.length > 0 && (
         <div className="prescription__section">
-          <h4>🔬 Investigations Ordered</h4>
+          <h4>Advised Lab Tests &amp; Scans ({labs.length})</h4>
           <ul className="prescription__list">
-            {prescription.investigations.map((inv, i) => (
+            {labs.map((inv, i) => (
               <li key={i}>{inv}</li>
             ))}
           </ul>
@@ -131,7 +220,7 @@ export default function PrescriptionView({
       {/* Advice */}
       {prescription.advice && prescription.advice.length > 0 && (
         <div className="prescription__section">
-          <h4>💡 Advice & Recommendations</h4>
+          <h4>Advice &amp; Recommendations</h4>
           <ul className="prescription__list">
             {prescription.advice.map((adv, i) => (
               <li key={i}>{adv}</li>
@@ -144,9 +233,8 @@ export default function PrescriptionView({
       <div className="prescription__followup">
         {prescription.requires_followup ? (
           <div className="prescription__followup-yes">
-            <span>📅</span>
             <div>
-              <strong>Follow-up Required</strong>
+              <strong>Follow-up Recommended</strong>
               <p>Schedule a follow-up in {prescription.followup_in_days || 7} days</p>
             </div>
             <a href="/consultation" className="btn btn-teal btn-sm">
@@ -155,73 +243,92 @@ export default function PrescriptionView({
           </div>
         ) : (
           <div className="prescription__followup-no">
-            <span>✅</span>
-            <p>No follow-up needed. Contact us if symptoms persist.</p>
+            <p>Contact your doctor if symptoms persist or worsen.</p>
           </div>
         )}
       </div>
 
       {/* 1-Click Post-Consultation Action Hub */}
-      <div style={{ backgroundColor: "#f0fdf4", border: "2px solid #22c55e", borderRadius: 12, padding: 20, marginBottom: 24, textAlign: "center" }}>
-        <h4 style={{ margin: "0 0 10px 0", color: "#15803d", fontSize: "1.1rem" }}>⚡ 1-Click Patient Care Fulfillment</h4>
-        <p style={{ margin: "0 0 16px 0", fontSize: "0.9rem", color: "#166534" }}>Order your prescribed medicines or book home blood sample collection directly from this consultation:</p>
-        
-        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-          <button
-            className="btn btn-teal"
-            style={{ fontWeight: "bold", background: "#16a34a", color: "white" }}
-            onClick={async () => {
-              try {
-                const token = typeof window !== "undefined" ? localStorage.getItem("token") : "";
-                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/telemed/order-prescribed`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-                  body: JSON.stringify({ consultation_id: consultationId, action_type: "pharmacy" })
-                });
-                const data = await res.json();
-                toast.success(data.message || "Prescribed medicines routed to nearby partner pharmacy for home delivery!");
-              } catch (e: any) {
-                toast.error("Failed to create medicine order. Please try again.");
-              }
-            }}
-          >
-            📦 Order Medicines for Home Delivery
-          </button>
+      {consultationId && !hideFulfillmentActions && (
+        <div style={{ backgroundColor: '#f0fdf4', border: '1.5px solid #22c55e', borderRadius: 12, padding: 18, margin: '18px 24px', textAlign: 'center' }}>
+          <h4 style={{ margin: '0 0 8px 0', color: '#15803d', fontSize: '1rem' }}>1-Click Care Fulfillment</h4>
+          <p style={{ margin: '0 0 14px 0', fontSize: '0.86rem', color: '#166534' }}>
+            Order your prescribed medicines or book home sample collection directly from this prescription:
+          </p>
 
-          <button
-            className="btn btn-primary"
-            style={{ fontWeight: "bold", background: "#2563eb", color: "white" }}
-            onClick={async () => {
-              try {
-                const token = typeof window !== "undefined" ? localStorage.getItem("token") : "";
-                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/telemed/order-prescribed`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-                  body: JSON.stringify({ consultation_id: consultationId, action_type: "diagnostics" })
-                });
-                const data = await res.json();
-                toast.success(data.message || "Home blood sample collection dispatched! A phlebotomist will be assigned shortly.");
-              } catch (e: any) {
-                toast.error("Failed to book sample collection. Please try again.");
-              }
-            }}
-          >
-            🩸 Book Home Sample Collection
-          </button>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            {meds.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-teal btn-sm"
+                style={{ fontWeight: 700, background: '#16a34a', color: 'white', minHeight: 42 }}
+                onClick={async () => {
+                  try {
+                    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
+                    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+                    const res = await fetch(`${apiBase}/api/telemed/order-prescribed`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                      body: JSON.stringify({ consultation_id: consultationId, action_type: 'pharmacy' }),
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                      toast.success(data.message || 'Prescribed medicines routed to nearby partner pharmacy!');
+                    } else {
+                      toast.error(data.message || data.detail || 'Could not place medicine order.');
+                    }
+                  } catch {
+                    toast.error('Failed to create medicine order. Please try again.');
+                  }
+                }}
+              >
+                Order Medicines for Home Delivery
+              </button>
+            )}
+
+            {labs.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ fontWeight: 700, background: '#2563eb', color: 'white', minHeight: 42 }}
+                onClick={async () => {
+                  try {
+                    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
+                    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+                    const res = await fetch(`${apiBase}/api/telemed/order-prescribed`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                      body: JSON.stringify({ consultation_id: consultationId, action_type: 'diagnostics' }),
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                      toast.success(data.message || 'Home sample collection requested!');
+                    } else {
+                      toast.error(data.message || data.detail || 'Could not book sample collection.');
+                    }
+                  } catch {
+                    toast.error('Failed to book sample collection. Please try again.');
+                  }
+                }}
+              >
+                Book Home Sample Collection
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Actions */}
       <div className="prescription__actions">
-        <button className="btn btn-primary" onClick={onDownload}>
-          📥 Download PDF
+        <button type="button" className="btn btn-primary" onClick={handlePrint}>
+          Print / Save PDF
         </button>
-        <button className="btn btn-secondary" onClick={handleShare}>
-          📤 Share via WhatsApp
+        <button type="button" className="btn btn-secondary" onClick={handleShare}>
+          Share Prescription
         </button>
         {onClose && (
-          <button className="btn btn-secondary" onClick={onClose}>
-            ← Back to Dashboard
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Close
           </button>
         )}
       </div>
@@ -229,9 +336,8 @@ export default function PrescriptionView({
       {/* Disclaimer */}
       <div className="prescription__disclaimer">
         <p>
-          ⚕️ This e-prescription was generated using AI assistance and reviewed by {doctorName}.
-          It complies with NMC 2026 telemedicine guidelines. All medicine names are in generic form
-          per BIS mandate. This prescription is valid for the consultation date mentioned above.
+          Digitally reviewed and signed by {displayDoctor}. Complies with NMC Telemedicine Practice Guidelines
+          and DPDP Act 2023. Valid across licensed pharmacies and diagnostic centres.
         </p>
       </div>
     </div>

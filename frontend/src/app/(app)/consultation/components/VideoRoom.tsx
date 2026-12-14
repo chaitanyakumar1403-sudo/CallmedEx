@@ -21,7 +21,13 @@ import {
   Video,
   VideoOff,
   AlertCircle,
+  FilePlus2,
+  X,
 } from 'lucide-react';
+import ConsultationIntakePanel, {
+  ConsultationAttachment,
+  ConsultationIntakeData,
+} from './ConsultationIntakePanel';
 
 interface VideoRoomProps {
   roomName: string;
@@ -31,7 +37,13 @@ interface VideoRoomProps {
   userName: string;
   userEmail?: string;
   consultationId: string;
+  bookingId?: string;
+  doctorName?: string;
   slotLabel?: string;
+  initialIntake?: ConsultationIntakeData | null;
+  initialAttachments?: ConsultationAttachment[];
+  onIntakeSaved?: (intake: ConsultationIntakeData) => void;
+  onAttachmentsChange?: (attachments: ConsultationAttachment[]) => void;
   onCallEnd: () => void;
   onError?: (error: string) => void;
 }
@@ -46,7 +58,13 @@ export default function VideoRoom({
   userName,
   userEmail,
   consultationId,
+  bookingId,
+  doctorName = 'your doctor',
   slotLabel,
+  initialIntake,
+  initialAttachments,
+  onIntakeSaved,
+  onAttachmentsChange,
   onCallEnd,
   onError,
 }: VideoRoomProps) {
@@ -58,6 +76,21 @@ export default function VideoRoom({
   const [connectionQuality] = useState<ConnectionQuality>('good');
   const [callDuration, setCallDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showShareDrawer, setShowShareDrawer] = useState(false);
+  const [liveIntake, setLiveIntake] = useState<ConsultationIntakeData | null>(initialIntake ?? null);
+  const [liveAttachments, setLiveAttachments] = useState<ConsultationAttachment[]>(initialAttachments || []);
+  const [sharedCount, setSharedCount] = useState(initialAttachments?.length || 0);
+
+  useEffect(() => {
+    if (initialIntake !== undefined) setLiveIntake(initialIntake);
+  }, [initialIntake]);
+
+  useEffect(() => {
+    if (initialAttachments !== undefined) {
+      setLiveAttachments(initialAttachments);
+      setSharedCount(initialAttachments.length);
+    }
+  }, [initialAttachments]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -285,6 +318,16 @@ export default function VideoRoom({
 
         <button
           type="button"
+          className={`video-control ${showShareDrawer ? 'video-control--active' : ''}`}
+          onClick={() => setShowShareDrawer((v) => !v)}
+          title="Upload prescriptions, lab reports, or update your concerns for the doctor"
+        >
+          <FilePlus2 size={18} />
+          <span>Reports{sharedCount > 0 ? ` (${sharedCount})` : ''}</span>
+        </button>
+
+        <button
+          type="button"
           className="video-control video-control--fs"
           onClick={toggleFullscreen}
           title="Fullscreen"
@@ -303,6 +346,96 @@ export default function VideoRoom({
           <span>Leave</span>
         </button>
       </div>
+
+      {/* In-Room Patient Share Drawer (does NOT reload the video iframe) */}
+      {showShareDrawer && (
+        <div
+          onClick={() => setShowShareDrawer(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 2000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 12,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: 18,
+              width: '100%',
+              maxWidth: 620,
+              maxHeight: '90dvh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)',
+            }}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                position: 'sticky',
+                top: 0,
+                background: '#ffffff',
+                zIndex: 5,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.98rem', color: '#0f172a' }}>
+                  Share Prescriptions, Reports &amp; Concerns
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                  Anything you share here appears live in {doctorName}&apos;s room.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShareDrawer(false)}
+                aria-label="Close drawer"
+                style={{
+                  background: '#f1f5f9',
+                  border: 'none',
+                  borderRadius: 8,
+                  width: 36,
+                  height: 36,
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: 14 }}>
+              <ConsultationIntakePanel
+                bookingId={bookingId}
+                consultationId={consultationId}
+                doctorName={doctorName}
+                initialIntake={liveIntake}
+                initialAttachments={liveAttachments}
+                compact
+                onIntakeSaved={(nextIntake) => {
+                  setLiveIntake(nextIntake);
+                  onIntakeSaved?.(nextIntake);
+                }}
+                onAttachmentsChange={(atts) => {
+                  setLiveAttachments(atts);
+                  setSharedCount(atts.length);
+                  onAttachmentsChange?.(atts);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

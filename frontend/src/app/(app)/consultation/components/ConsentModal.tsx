@@ -92,14 +92,17 @@ export default function ConsentModal({ doctorName, onConsent, onCancel, isLoadin
             cursor: 'pointer',
             transition: 'all 0.2s'
           }}
-          onClick={() => setChecked(!checked)}
+          onClick={() => setChecked((prev) => !prev)}
           >
-            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', margin: 0 }}>
+            <label
+              onClick={(e) => e.stopPropagation()}
+              style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', margin: 0 }}
+            >
               <input
                 type="checkbox"
                 checked={checked}
-                onChange={() => {}} // handled by onClick on wrapper
-                style={{ width: '20px', height: '20px', accentColor: '#0f4c81', cursor: 'pointer' }}
+                onChange={(e) => setChecked(e.target.checked)}
+                style={{ width: '20px', height: '20px', accentColor: '#0f4c81', cursor: 'pointer', flexShrink: 0 }}
               />
               <span style={{ color: '#0f172a', fontSize: '0.9rem', fontWeight: 600 }}>
                 I have read and agree to the above terms. I give my digital consent for this telemedicine session.
@@ -125,10 +128,11 @@ export default function ConsentModal({ doctorName, onConsent, onCancel, isLoadin
 
         {/* Actions */}
         <div style={{
-          padding: '24px 32px',
+          padding: '20px 24px',
           borderTop: '1px solid #e2e8f0',
           display: 'flex',
-          gap: '16px',
+          flexWrap: 'wrap',
+          gap: '12px',
           justifyContent: 'flex-end',
           backgroundColor: '#f8fafc'
         }}>

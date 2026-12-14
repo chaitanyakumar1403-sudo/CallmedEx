@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import DashboardShell from "../../components/DashboardShell";
-import { patientSamplesAPI } from "@/lib/api";
+import { patientSamplesAPI, telemedAPI } from "@/lib/api";
+import PrescriptionView, { PrescriptionData } from "@/app/(app)/consultation/components/PrescriptionView";
 import {
-  FileText, CheckCircle2, AlertCircle, AlertTriangle, ArrowRight,
-  Download, UploadCloud, Stethoscope, FlaskConical, Sparkles, ShieldCheck,
-  ChevronDown, ChevronRight, User, Activity,
+  FileText,
+  Download, UploadCloud, Stethoscope, FlaskConical, Sparkles,
+  ChevronDown, ChevronRight,
 } from "lucide-react";
 
 interface Sample {
@@ -36,6 +37,8 @@ export default function AIReportInterpreter() {
   const [samples, setSamples] = useState<Sample[]>([]);
   const [samplesLoading, setSamplesLoading] = useState(true);
   const [showInProgress, setShowInProgress] = useState(false);
+  const [prescriptions, setPrescriptions] = useState<PrescriptionData[]>([]);
+  const [activeRx, setActiveRx] = useState<PrescriptionData | null>(null);
 
   useEffect(() => {
     setSamplesLoading(true);
@@ -47,6 +50,14 @@ export default function AIReportInterpreter() {
         // Silently fail — manual upload still works
       })
       .finally(() => setSamplesLoading(false));
+
+    telemedAPI.listPrescriptions(20)
+      .then((data: any) => {
+        if (data?.success && Array.isArray(data.prescriptions)) {
+          setPrescriptions(data.prescriptions);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   function formatDate(iso: string | null): string {
@@ -97,7 +108,7 @@ export default function AIReportInterpreter() {
         setStatusTone("error");
         setStatus(`Verification error: ${data.detail || "Failed to analyze report"}`);
       }
-    } catch (err) {
+    } catch {
       setStatusTone("error");
       setStatus("Network error connecting to CallMedEx server.");
     } finally {
@@ -117,7 +128,7 @@ export default function AIReportInterpreter() {
       <div>
         {/* ── Your CallMedex Lab Results ───────────────────────────────── */}
         <div style={{ marginBottom: "var(--cm-6)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--cm-3)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: "var(--cm-3)" }}>
             <div>
               <h2 style={{ fontSize: "var(--cm-text-lg)", fontWeight: 800, color: "var(--cm-ink)", margin: 0 }}>
                 Verified Laboratory Results
@@ -255,6 +266,8 @@ export default function AIReportInterpreter() {
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
                       }}
                     >
                       <div>
@@ -272,6 +285,63 @@ export default function AIReportInterpreter() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+        </div>
+
+        {/* ── Consultation Digital E-Prescriptions ────────────────────── */}
+        <div style={{ marginBottom: "var(--cm-6)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: "var(--cm-3)" }}>
+            <div>
+              <h2 style={{ fontSize: "var(--cm-text-lg)", fontWeight: 800, color: "var(--cm-ink)", margin: 0 }}>
+                Consultation E-Prescriptions
+              </h2>
+              <p style={{ color: "var(--cm-ink-3)", fontSize: "var(--cm-text-sm)", margin: "4px 0 0 0" }}>
+                Signed digital prescriptions from your video &amp; doctor consultations.
+              </p>
+            </div>
+            <span className="cm-pill cm-pill--active">{prescriptions.length} On File</span>
+          </div>
+
+          {prescriptions.length === 0 ? (
+            <div className="cm-panel" style={{ padding: "var(--cm-4)", color: "var(--cm-ink-3)", fontSize: "var(--cm-text-sm)" }}>
+              No digital e-Prescriptions yet. Once a doctor concludes your consultation, your prescription appears here.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--cm-3)" }}>
+              {prescriptions.map((rx: any) => (
+                <div
+                  key={rx.id || rx.consultation_id}
+                  className="cm-card"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "var(--cm-4) var(--cm-5)",
+                    border: "1px solid var(--cm-line)",
+                    borderRadius: "var(--cm-radius)",
+                    gap: "var(--cm-3)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: "var(--cm-text-base)", color: "var(--cm-ink)" }}>
+                      {rx.diagnosis || "Teleconsultation Prescription"}
+                    </div>
+                    <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", marginTop: 2 }}>
+                      {rx.doctor_name || "Consulting Doctor"} · {formatDate(rx.created_at)} · {(rx.medicines || []).length} medicine(s)
+                      {(rx.lab_tests || []).length > 0 ? ` · ${rx.lab_tests.length} lab test(s)` : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveRx(rx)}
+                    className="cm-btn cm-btn--primary cm-btn--sm"
+                  >
+                    <FileText size={14} /> View &amp; Print e-Rx
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -371,7 +441,7 @@ export default function AIReportInterpreter() {
               </div>
 
               {/* Analysis Split Grid */}
-              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "var(--cm-5)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: "var(--cm-5)" }}>
                 {/* Left: Health Story & Diet Action Plan */}
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--cm-4)" }}>
                   <div style={{ background: "var(--cm-surface-2)", padding: "var(--cm-4)", borderRadius: "var(--cm-radius)", border: "1px solid var(--cm-line)" }}>
@@ -483,6 +553,42 @@ export default function AIReportInterpreter() {
           )}
         </div>
       </div>
+
+      {activeRx && (
+        <div
+          onClick={() => setActiveRx(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.75)",
+            zIndex: 10500,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 12,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 740,
+              maxHeight: "92dvh",
+              overflowY: "auto",
+              borderRadius: 18,
+              background: "#ffffff",
+            }}
+          >
+            <PrescriptionView
+              prescription={activeRx}
+              doctorName={activeRx.doctor_name || "Consulting Doctor"}
+              consultationId={activeRx.consultation_id || activeRx.id || ""}
+              consultationDate={activeRx.created_at || new Date().toISOString()}
+              onClose={() => setActiveRx(null)}
+            />
+          </div>
+        </div>
+      )}
     </DashboardShell>
   );
 }

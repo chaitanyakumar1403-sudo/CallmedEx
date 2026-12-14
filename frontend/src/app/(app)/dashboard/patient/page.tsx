@@ -13,7 +13,8 @@ import DrugShieldModal from "@/app/components/DrugShieldModal";
 import DeleteAccountModal from "@/app/components/DeleteAccountModal";
 import FamilyMembersPanel from "../components/FamilyMembersPanel";
 import PatientAppointmentAlertWidget from "../components/PatientAppointmentAlertWidget";
-import { bookingsAPI, dispatchAPI, patientSamplesAPI } from "@/lib/api";
+import { bookingsAPI, dispatchAPI, patientSamplesAPI, telemedAPI } from "@/lib/api";
+import PrescriptionView, { PrescriptionData } from "@/app/(app)/consultation/components/PrescriptionView";
 import { FEATURE_FLAGS } from "@/config/featureFlags";
 import { DoctorBriefingModal } from "../components/DoctorBriefingModal";
 import { PhlebotomistRadar } from "../components/PhlebotomistRadar";
@@ -213,6 +214,10 @@ export default function PatientDashboard() {
     error: "",
   });
 
+  // Digital e-Prescriptions State
+  const [prescriptions, setPrescriptions] = useState<PrescriptionData[]>([]);
+  const [activeRxModal, setActiveRxModal] = useState<PrescriptionData | null>(null);
+
   const openNurseLogs = async (booking: any) => {
     setNurseLogsModal({ open: true, booking, logs: [], loading: true, error: "" });
     try {
@@ -407,8 +412,19 @@ export default function PatientDashboard() {
       }
     };
 
+    const fetchPrescriptions = async () => {
+      try {
+        const res = await telemedAPI.listPrescriptions(20);
+        if (res?.success && Array.isArray(res.prescriptions)) {
+          setPrescriptions(res.prescriptions);
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+
     // Fetch all in parallel
-    Promise.all([fetchBookings(), fetchMe(), fetchPatientUpgradeData(), fetchSampleCount()]);
+    Promise.all([fetchBookings(), fetchMe(), fetchPatientUpgradeData(), fetchSampleCount(), fetchPrescriptions()]);
   }, []);
 
   // Discover the dispatch_id for a scheduled (slot-booked) appointment once
@@ -1741,10 +1757,24 @@ export default function PatientDashboard() {
             <div className="cm-pbk-card cm-pbk-card--muted">{t.bookings.loading}</div>
           ) : bookings?.length > 0 ? (
             bookings.map((booking: any) => {
-              const isPastSlot = booking.slot_start && (new Date(booking.slot_start).getTime() < (Date.now() - 3600000));
+              const slotCutoffMs = booking.slot_end
+                ? new Date(booking.slot_end).getTime() + 3600000
+                : booking.slot_start
+                ? new Date(booking.slot_start).getTime() + 5400000
+                : null;
+              const isPastSlot = Boolean(slotCutoffMs && Number.isFinite(slotCutoffMs) && Date.now() > slotCutoffMs);
               const shown = parseBookingNotes(booking.notes, booking.service_type);
               const isAutoExpired = booking.status === "cancelled" && (shown.autoExpired || booking.notes?.includes("Automatically cancelled"));
-              const isDoctorSvc = booking.service_type === "doctor_appointment" || booking.service_type === "video_consult" || booking.service_type === "consultation" || booking.provider_type === "doctor";
+              const isVideoConsult =
+                booking.service_type === "video_consult" ||
+                booking.service_type === "video_consultation" ||
+                booking.consultation_mode === "online" ||
+                booking.consultation_mode === "video";
+              const isDoctorSvc =
+                isVideoConsult ||
+                booking.service_type === "doctor_appointment" ||
+                booking.service_type === "consultation" ||
+                booking.provider_type === "doctor";
               const statusTone = isAutoExpired ? "halted"
                 : booking.status === "cancelled" || booking.status === "slot_rejected" ? "urgent"
                 : booking.status === "pending_review" ? "active"
@@ -1789,7 +1819,7 @@ export default function PatientDashboard() {
                             : <><CheckCircle2 size={13} /> {booking.status.replace(/_/g, ' ')}</>}
                   </span>
                   <div className="cm-pbk-card__actions">
-                    {isDoctorSvc && booking.status === "confirmed" && !isPastSlot && (
+                    {isVideoConsult && booking.status === "confirmed" && !isPastSlot && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1798,9 +1828,22 @@ export default function PatientDashboard() {
                         }}
                         className="cm-pbk-btn cm-pbk-btn--primary"
                       >
-                        <Video size={14} /> Join Consult
+                        <Video size={14} /> Join / Upload Reports
                       </button>
                     )}
+                    {isDoctorSvc && (() => {
+                      const matchedRx = prescriptions.find((rx: any) => rx.booking_id === booking.id);
+                      if (!matchedRx) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setActiveRxModal(matchedRx)}
+                          className="cm-pbk-btn"
+                        >
+                          <FileText size={14} /> View e-Rx
+                        </button>
+                      );
+                    })()}
                     {(booking.service_type === "lab_test" || booking.service_type === "home_collection" || booking.service_type === "nurse_visit" || booking.provider_type === "nurse") && !isClosed && (
                       <button
                         type="button"
@@ -1878,6 +1921,72 @@ export default function PatientDashboard() {
           )}
         </div>
       </section>
+
+        {/* Digital E-Prescriptions from Video Consultations */}
+        <section className="cm-psec" style={{ marginTop: 24 }} aria-labelledby="patient-erx-title">
+          <div className="cm-psec__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+            <div>
+              <h2 className="cm-psec__title" id="patient-erx-title" style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                <FileText size={20} color="#0284c7" />
+                Digital E-Prescriptions
+              </h2>
+              <p className="cm-panel__note" style={{ margin: "4px 0 0" }}>
+                Signed NMC-compliant prescriptions from your video &amp; clinical consultations.
+              </p>
+            </div>
+            <span className="cm-pill cm-pill--active">{prescriptions.length} On File</span>
+          </div>
+
+          {prescriptions.length === 0 ? (
+            <div style={{ padding: "20px 16px", borderRadius: 12, border: "1px dashed var(--cm-line)", background: "var(--cm-surface-2)", textAlign: "center", color: "var(--cm-ink-3)", fontSize: "0.88rem" }}>
+              No digital e-Prescriptions issued yet. After your doctor concludes a video consultation, your prescription appears here and arrives by email.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 12 }}>
+              {prescriptions.map((rx: any) => (
+                <article
+                  key={rx.id || rx.consultation_id}
+                  style={{
+                    background: "var(--cm-surface)",
+                    border: "1px solid var(--cm-line)",
+                    borderRadius: 14,
+                    padding: "14px 16px",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                      <strong style={{ fontSize: "0.94rem", color: "var(--cm-ink)" }}>
+                        {rx.doctor_name || "Consulting Doctor"}
+                      </strong>
+                      <span style={{ fontSize: "0.72rem", color: "var(--cm-ink-3)" }}>
+                        {rx.created_at ? new Date(rx.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "#0369a1", fontWeight: 600, marginTop: 4 }}>
+                      {rx.diagnosis || "Teleconsultation Prescription"}
+                    </div>
+                    <div style={{ fontSize: "0.76rem", color: "var(--cm-ink-3)", marginTop: 6 }}>
+                      {(rx.medicines || []).length} medicine(s)
+                      {(rx.lab_tests || []).length > 0 ? ` · ${rx.lab_tests.length} lab test(s)` : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveRxModal(rx)}
+                    className="cm-btn cm-btn--primary cm-btn--sm"
+                    style={{ width: "100%", justifyContent: "center" }}
+                  >
+                    <FileText size={14} /> View &amp; Print e-Prescription
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Health Records Placeholder */}
         <div className="card" style={{ marginTop: 32, padding: 32, textAlign: "center", border: abhaLinkedNumber ? "2px solid var(--cm-done-line)" : "2px dashed var(--cm-line)", backgroundColor: abhaLinkedNumber ? "var(--cm-done-surface)" : "var(--cm-surface)" }}>
@@ -2049,6 +2158,43 @@ export default function PatientDashboard() {
         isOpen={showDrugShieldModal}
         onClose={() => setShowDrugShieldModal(false)}
       />
+
+      {activeRxModal && (
+        <div
+          onClick={() => setActiveRxModal(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.75)",
+            backdropFilter: "blur(4px)",
+            zIndex: 10500,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 12,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 740,
+              maxHeight: "92dvh",
+              overflowY: "auto",
+              borderRadius: 18,
+              background: "#ffffff",
+            }}
+          >
+            <PrescriptionView
+              prescription={activeRxModal}
+              doctorName={activeRxModal.doctor_name || "Consulting Doctor"}
+              consultationId={activeRxModal.consultation_id || activeRxModal.id || ""}
+              consultationDate={activeRxModal.created_at || new Date().toISOString()}
+              onClose={() => setActiveRxModal(null)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* ─── QUICK RE-ORDER MODAL ─── */}
       {showReorderModal && reorderBooking && (

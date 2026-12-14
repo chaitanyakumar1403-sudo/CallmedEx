@@ -11,6 +11,9 @@ import DoctorClinicalAnalytics3D from "../components/DoctorClinicalAnalytics3D";
 import DoctorVerificationModal from "../components/DoctorVerificationModal";
 import DoctorAppointmentAlertWidget from "../components/DoctorAppointmentAlertWidget";
 import { formatDoctorName, prescriberRegNumber, REG_MISSING_MESSAGE } from "@/lib/prescriber";
+import ERxPad, { ERxMedicine } from "@/components/clinical/ERxPad";
+import PrescriptionView, { PrescriptionData } from "@/app/(app)/consultation/components/PrescriptionView";
+import { telemedAPI } from "@/lib/api";
 import {
   Calendar,
   Clock,
@@ -26,18 +29,12 @@ import {
   FileText,
   ShieldCheck,
   Send,
-  Trash2,
   TrendingUp,
   Mail,
   Phone,
-  Plus,
   RefreshCw,
-  Sparkles,
-  ExternalLink,
   MapPin,
   Navigation,
-  Check,
-  Shield,
   Printer,
   QrCode,
 } from "lucide-react";
@@ -105,16 +102,15 @@ export default function DoctorDashboard() {
   const [rxPatientMobile, setRxPatientMobile] = useState("");
   const [rxDiagnosis, setRxDiagnosis] = useState("");
   const [rxClinicalNotes, setRxClinicalNotes] = useState("");
-  const [rxItems, setRxItems] = useState<any[]>([]);
+  const [rxItems, setRxItems] = useState<ERxMedicine[]>([]);
+  const [rxPendingDraft, setRxPendingDraft] = useState<ERxMedicine | null>(null);
+  const [rxClearDraftSignal, setRxClearDraftSignal] = useState(0);
   const [rxLabTests, setRxLabTests] = useState<string[]>([]);
-  const [newLabTest, setNewLabTest] = useState("");
-
-  const [rxNewName, setRxNewName] = useState("");
-  const [rxNewDose, setRxNewDose] = useState("1 tablet");
-  const [rxNewFreq, setRxNewFreq] = useState("BD (Twice a day)");
-  const [rxNewDays, setRxNewDays] = useState("5 days");
-  const [rxNewNotes, setRxNewNotes] = useState("After food");
+  const [rxAdvice, setRxAdvice] = useState<string[]>([]);
+  const [rxFollowupDays, setRxFollowupDays] = useState<number | null>(null);
   const [transmittingRx, setTransmittingRx] = useState(false);
+  const [issuedPrescriptions, setIssuedPrescriptions] = useState<any[]>([]);
+  const [activeRxModal, setActiveRxModal] = useState<PrescriptionData | null>(null);
 
   const authHeaders = () => ({
     "Content-Type": "application/json",
@@ -296,18 +292,30 @@ export default function DoctorDashboard() {
     }
   }, []);
 
+  const fetchIssuedPrescriptions = useCallback(async () => {
+    try {
+      const res = await telemedAPI.listPrescriptions(25);
+      if (res?.success && Array.isArray(res.prescriptions)) {
+        setIssuedPrescriptions(res.prescriptions);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
   useEffect(() => {
     fetchProfile();
     fetchTodayBookings();
     fetchActiveTelemedQueue();
     fetchEarnings();
     fetchFees();
+    fetchIssuedPrescriptions();
     const interval = setInterval(() => {
       fetchActiveTelemedQueue();
       fetchTodayBookings();
     }, 15000);
     return () => clearInterval(interval);
-  }, [fetchProfile, fetchTodayBookings, fetchActiveTelemedQueue, fetchEarnings, fetchFees]);
+  }, [fetchProfile, fetchTodayBookings, fetchActiveTelemedQueue, fetchEarnings, fetchFees, fetchIssuedPrescriptions]);
 
   // Handle patient selection in e-Prescription studio
   const handleSelectPatientForRx = (val: string) => {
@@ -342,21 +350,6 @@ export default function DoctorDashboard() {
       setRxPatientGender(consult.patient_gender || "Female");
       if (consult.symptoms) setRxDiagnosis(consult.symptoms);
     }
-  };
-
-  const handleAddRxItem = () => {
-    if (!rxNewName.trim()) return;
-    setRxItems([
-      ...rxItems,
-      { name: rxNewName.trim(), dose: rxNewDose, freq: rxNewFreq, days: rxNewDays, notes: rxNewNotes },
-    ]);
-    setRxNewName("");
-  };
-
-  const handleAddLabTest = () => {
-    if (!newLabTest.trim()) return;
-    setRxLabTests([...rxLabTests, newLabTest.trim()]);
-    setNewLabTest("");
   };
 
   // Save Custom Practice Fee
@@ -403,8 +396,16 @@ export default function DoctorDashboard() {
       setStatusMsg({ text: "Valid Patient Email Address is MANDATORY to transmit this e-Prescription.", type: "error" });
       return;
     }
-    if (rxItems.length === 0) {
-      setStatusMsg({ text: "Please prescribe at least one generic medication formulation.", type: "error" });
+    const finalItems: ERxMedicine[] = rxPendingDraft?.generic_name?.trim()
+      ? [...rxItems, rxPendingDraft]
+      : [...rxItems];
+    if (rxPendingDraft?.generic_name?.trim()) {
+      setRxItems(finalItems);
+      setRxPendingDraft(null);
+      setRxClearDraftSignal((n) => n + 1);
+    }
+    if (finalItems.length === 0) {
+      setStatusMsg({ text: "Please prescribe at least one generic medication or injection.", type: "error" });
       return;
     }
 
@@ -419,9 +420,21 @@ export default function DoctorDashboard() {
           doctor_name: formatDoctorName(profile?.full_name, "Dr. CallMedex Consultant"),
           doctor_qualification: profile?.qualification || "",
           diagnosis: rxDiagnosis,
-          medicines: rxItems,
+          medicines: finalItems.map((m) => ({
+            name: m.generic_name || m.name,
+            generic_name: m.generic_name || m.name,
+            form: m.form || "Tablet",
+            route: m.route || "Oral",
+            dose: m.dosage || m.dose,
+            freq: m.frequency || m.freq,
+            days: m.duration || m.days,
+            notes: m.instructions || m.notes || "",
+          })),
           lab_tests: rxLabTests,
           clinical_notes: rxClinicalNotes,
+          advice: rxAdvice,
+          requires_followup: rxFollowupDays !== null,
+          followup_in_days: rxFollowupDays,
           consultation_id: selectedPatientId !== "custom" ? selectedPatientId : undefined,
         }),
       });
@@ -429,9 +442,13 @@ export default function DoctorDashboard() {
       const data = await res.json();
       if (res.ok && data.success) {
         setStatusMsg({
-          text: `Official e-Prescription successfully transmitted to ${rxPatientEmail} and recorded on patient's digital EHR.`,
-          type: "success",
+          text:
+            data.email_sent === false
+              ? `e-Prescription saved to Patient Dashboard (email delivery to ${rxPatientEmail} could not be confirmed).`
+              : `Official e-Prescription successfully transmitted to ${rxPatientEmail} and saved to Patient Dashboard.`,
+          type: data.email_sent === false ? "error" : "success",
         });
+        fetchIssuedPrescriptions();
       } else {
         setStatusMsg({ text: data.detail || "Failed to transmit e-prescription email.", type: "error" });
       }
@@ -628,7 +645,10 @@ export default function DoctorDashboard() {
       <div style={{ marginBottom: "var(--cm-6)" }}>
         <DoctorAppointmentAlertWidget
           bookings={todayBookings}
-          onSelectForRx={(bookingId) => handleSelectPatientForRx(bookingId)}
+          onSelectForRx={(bookingId) => {
+            handleSelectPatientForRx(bookingId);
+            setActiveTab("erx_studio");
+          }}
           onRefresh={() => fetchTodayBookings()}
         />
       </div>
@@ -1147,7 +1167,7 @@ export default function DoctorDashboard() {
           {/* Two-Column Studio Layout */}
           <div className="cm-erx-grid">
             {/* ── LEFT COLUMN: Clinical Drafting Deck ────────────── */}
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
               {/* Quick Patient Selector */}
               {allActivePatients.length > 0 && (
                 <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--cm-line)", boxShadow: "0 2px 6px rgba(15, 23, 42, 0.04)" }}>
@@ -1172,7 +1192,7 @@ export default function DoctorDashboard() {
                 <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 12, display: "flex", alignItems: "center", gap: 6 }}>
                   <User size={14} /> Patient Demographics
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 110px), 1fr))", gap: 10, marginBottom: 12 }}>
                   <div>
                     <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 600, color: "var(--cm-ink-2)", marginBottom: 4 }}>
                       Full Name *
@@ -1214,7 +1234,7 @@ export default function DoctorDashboard() {
                 </div>
 
                 {/* Patient Contact & Mandatory Email Field */}
-                <div style={{ display: "grid", gridTemplateColumns: "1.8fr 1.2fr", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 10 }}>
                   <div>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.76rem", fontWeight: 600, color: rxPatientEmail ? "var(--cm-active)" : "var(--cm-urgent)", marginBottom: 4 }}>
                       <Mail size={13} /> Patient Email Address (MANDATORY) *
@@ -1254,188 +1274,30 @@ export default function DoctorDashboard() {
                 </div>
               </div>
 
-              {/* ICD-10 Diagnosis Card */}
-              <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: "16px 18px", borderRadius: 12, border: "1px solid var(--cm-line)", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
-                <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>
-                  Primary Clinical Diagnosis (ICD-10 Standard)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Acute Viral Upper Respiratory Infection (ICD-10: J06.9)"
-                  value={rxDiagnosis}
-                  onChange={(e) => setRxDiagnosis(e.target.value)}
-                  style={{ width: "100%", padding: "9px 12px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: "0.85rem", background: "#fff", marginBottom: 8 }}
+              {/* Full Clinical e-Rx Pad (Multi-medicine, Injections, Voice Dictation & CallMedex Lab Search) */}
+              <div style={{ background: "rgba(255, 255, 255, 0.96)", padding: "16px 18px", borderRadius: 12, border: "1px solid var(--cm-line)", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
+                <ERxPad
+                  diagnosis={rxDiagnosis}
+                  onDiagnosisChange={setRxDiagnosis}
+                  medicines={rxItems}
+                  onMedicinesChange={setRxItems}
+                  labTests={rxLabTests}
+                  onLabTestsChange={setRxLabTests}
+                  clinicalNotes={rxClinicalNotes}
+                  onClinicalNotesChange={setRxClinicalNotes}
+                  advice={rxAdvice}
+                  onAdviceChange={setRxAdvice}
+                  followupDays={rxFollowupDays}
+                  onFollowupDaysChange={setRxFollowupDays}
+                  showVitalsEditor={false}
+                  onDraftPendingChange={setRxPendingDraft}
+                  clearDraftSignal={rxClearDraftSignal}
                 />
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {["Viral Pharyngitis (J02.9)", "Type 2 Diabetes (E11.9)", "Hypertension (I10)", "Acute Bronchitis (J20.9)", "Gastritis (K29.7)"].map((diag) => (
-                    <button
-                      key={diag}
-                      type="button"
-                      onClick={() => setRxDiagnosis(diag)}
-                      style={{ padding: "3px 8px", borderRadius: 6, fontSize: "11px", fontWeight: 600, border: "1px solid #e2e8f0", background: "#f8fafc", color: "#475569", cursor: "pointer" }}
-                    >
-                      + {diag}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Formulation Builder & Current Medications Deck */}
-              <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: "16px 18px", borderRadius: 12, border: "1px solid var(--cm-line)", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <div style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                    ℞ Prescribed Generic Formulations ({rxItems.length})
-                  </div>
-                  <span style={{ fontSize: "11px", color: "var(--cm-ink-3)" }}>
-                    Indian NMC Telemedicine Act Compliant
-                  </span>
-                </div>
-
-                {/* Current Items List */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
-                  {rxItems.map((item, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        background: "var(--cm-surface-2)",
-                        border: "1px solid var(--cm-line)",
-                        borderRadius: 8,
-                        padding: "10px 14px",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "0.88rem", color: "var(--cm-active)" }}>
-                          {idx + 1}. {item.name}
-                        </div>
-                        <div style={{ fontSize: "0.76rem", color: "var(--cm-active)", marginTop: 2 }}>
-                          {item.dose} · {item.freq} · {item.days} · <em>{item.notes}</em>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setRxItems(rxItems.filter((_, i) => i !== idx))}
-                        style={{ background: "none", border: "none", color: "var(--cm-urgent)", cursor: "pointer", padding: 4 }}
-                        title="Remove formulation"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Add Formulation Form */}
-                <div style={{ background: "var(--cm-surface)", border: "1px dashed var(--cm-line)", borderRadius: 10, padding: 14 }}>
-                  <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8 }}>
-                    + Add Generic Salt / Formulation
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
-                    <input
-                      type="text"
-                      placeholder="Generic Salt & Strength (e.g. Paracetamol 650mg)"
-                      value={rxNewName}
-                      onChange={(e) => setRxNewName(e.target.value)}
-                      style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                    />
-                    <input
-                      type="text"
-                      placeholder="Dose (e.g. 1 tab)"
-                      value={rxNewDose}
-                      onChange={(e) => setRxNewDose(e.target.value)}
-                      style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                    />
-                    <select
-                      value={rxNewFreq}
-                      onChange={(e) => setRxNewFreq(e.target.value)}
-                      style={{ padding: "8px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                    >
-                      <option value="OD (Once daily)">OD (Once daily)</option>
-                      <option value="BD (Twice daily)">BD (Twice daily)</option>
-                      <option value="TID (Thrice daily)">TID (Thrice daily)</option>
-                      <option value="QID (4 times daily)">QID (4 times daily)</option>
-                      <option value="SOS (As needed)">SOS (As needed)</option>
-                    </select>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr auto", gap: 8, alignItems: "center" }}>
-                    <input
-                      type="text"
-                      placeholder="Duration (e.g. 5 days)"
-                      value={rxNewDays}
-                      onChange={(e) => setRxNewDays(e.target.value)}
-                      style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                    />
-                    <select
-                      value={rxNewNotes}
-                      onChange={(e) => setRxNewNotes(e.target.value)}
-                      style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                    >
-                      <option value="After food">After food</option>
-                      <option value="Before food">Before food</option>
-                      <option value="With food">With food</option>
-                      <option value="Empty stomach">Empty stomach</option>
-                      <option value="At bedtime">At bedtime</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={handleAddRxItem}
-                      className="cm-btn cm-btn--primary cm-btn--sm"
-                      style={{ fontWeight: 600, padding: "8px 16px" }}
-                    >
-                      <Plus size={14} /> Add
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Diagnostic Labs & Clinical Advice Deck */}
-              <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: "16px 18px", borderRadius: 12, border: "1px solid var(--cm-line)", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
-                {/* Diagnostic Lab Tests */}
-                <div style={{ marginBottom: 14 }}>
-                  <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", marginBottom: 6 }}>
-                    Diagnostic Lab Investigations (Optional)
-                  </label>
-                  <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                    <input
-                      type="text"
-                      placeholder="e.g. Complete Blood Count (CBC), Serum Creatinine, HbA1c"
-                      value={newLabTest}
-                      onChange={(e) => setNewLabTest(e.target.value)}
-                      style={{ flex: 1, padding: "8px 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                    />
-                    <button type="button" onClick={handleAddLabTest} className="cm-btn cm-btn--secondary cm-btn--sm" style={{ fontWeight: 600 }}>
-                      Add Test
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {rxLabTests.map((t, idx) => (
-                      <span key={idx} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 999, background: "var(--cm-surface-2)", color: "var(--cm-active)", fontSize: "11px", fontWeight: 600, border: "1px solid var(--cm-line)" }}>
-                        {t}
-                        <button type="button" onClick={() => setRxLabTests(rxLabTests.filter((_, i) => i !== idx))} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--cm-active)", padding: 0, fontWeight: "bold" }}>×</button>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Clinical Notes & Advice */}
-                <div>
-                  <label style={{ display: "block", fontSize: "0.76rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", marginBottom: 6 }}>
-                    Doctor Advice &amp; Lifestyle Instructions
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={rxClinicalNotes}
-                    onChange={(e) => setRxClinicalNotes(e.target.value)}
-                    placeholder="e.g. Maintain hydration (3L/day), light diet, review if fever persists > 48h."
-                    style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: "0.82rem", background: "#fff" }}
-                  />
-                </div>
               </div>
             </div>
 
             {/* ── RIGHT COLUMN: Live NMC Digital Prescription Slip Preview ─ */}
-            <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
               <div className="cm-erx-preview-parchment" style={{ flex: 1 }}>
                 {/* Watermark */}
                 <div className="cm-erx-watermark">
@@ -1443,7 +1305,7 @@ export default function DoctorDashboard() {
                 </div>
 
                 {/* Doctor & Clinic Official Header */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid var(--cm-active)", paddingBottom: 14, marginBottom: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10, borderBottom: "2px solid var(--cm-active)", paddingBottom: 14, marginBottom: 16 }}>
                   <div>
                     <div style={{ fontSize: "10px", fontWeight: 600, letterSpacing: "0.08em", color: "var(--cm-active)", textTransform: "uppercase" }}>
                       CALLMEDEX HEALTHCARE NETWORK · TELEMEDICINE &amp; BEDSIDE
@@ -1475,7 +1337,7 @@ export default function DoctorDashboard() {
                 </div>
 
                 {/* Patient Summary Strip */}
-                <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 12, padding: "10px 14px", background: "var(--cm-surface-2)", borderRadius: 8, border: "1px solid #e0f2fe", marginBottom: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12, padding: "10px 14px", background: "var(--cm-surface-2)", borderRadius: 8, border: "1px solid #e0f2fe", marginBottom: 14 }}>
                   <div>
                     <div style={{ fontSize: "0.7rem", color: "var(--cm-active)", fontWeight: 600, textTransform: "uppercase" }}>Patient Details</div>
                     <div style={{ fontSize: "0.95rem", fontWeight: 600, color: "#0f172a" }}>
@@ -1533,10 +1395,17 @@ export default function DoctorDashboard() {
                           {rxItems.map((med, idx) => (
                             <tr key={idx} style={{ borderBottom: "1px solid #f1f5f9" }}>
                               <td style={{ padding: "8px", fontWeight: 600, color: "#64748b" }}>{idx + 1}</td>
-                              <td style={{ padding: "8px", fontWeight: 600, color: "#0f172a" }}>{med.name}</td>
-                              <td style={{ padding: "8px", color: "#334155" }}>{med.dose} · {med.freq}</td>
-                              <td style={{ padding: "8px", color: "#334155" }}>{med.days}</td>
-                              <td style={{ padding: "8px", color: "var(--cm-active)", fontWeight: 600 }}>{med.notes || "After food"}</td>
+                              <td style={{ padding: "8px", fontWeight: 600, color: "#0f172a" }}>
+                                {med.generic_name || med.name}
+                                {(med.form || med.route) && (
+                                  <div style={{ fontSize: "10px", color: "#0369a1", fontWeight: 700 }}>
+                                    {[med.form, med.route].filter(Boolean).join(" · ")}
+                                  </div>
+                                )}
+                              </td>
+                              <td style={{ padding: "8px", color: "#334155" }}>{med.dosage || med.dose} · {med.frequency || med.freq}</td>
+                              <td style={{ padding: "8px", color: "#334155" }}>{med.duration || med.days}</td>
+                              <td style={{ padding: "8px", color: "var(--cm-active)", fontWeight: 600 }}>{med.instructions || med.notes || "After food"}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1562,19 +1431,33 @@ export default function DoctorDashboard() {
                 )}
 
                 {/* Advice & Instructions */}
-                {rxClinicalNotes && (
-                  <div style={{ marginBottom: 16 }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b", textTransform: "uppercase", marginBottom: 4 }}>
-                      Clinical Advice &amp; Lifestyle Precautions
-                    </div>
-                    <div style={{ fontSize: "0.82rem", color: "#334155", background: "#f8fafc", padding: "8px 12px", borderRadius: 6, border: "1px solid #e2e8f0", whiteSpace: "pre-wrap" }}>
-                      {rxClinicalNotes}
-                    </div>
+                {(rxClinicalNotes || rxAdvice.length > 0 || rxFollowupDays) && (
+                  <div style={{ marginBottom: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+                    {rxClinicalNotes && (
+                      <div>
+                        <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b", textTransform: "uppercase", marginBottom: 4 }}>
+                          Clinical Advice &amp; Lifestyle Precautions
+                        </div>
+                        <div style={{ fontSize: "0.82rem", color: "#334155", background: "#f8fafc", padding: "8px 12px", borderRadius: 6, border: "1px solid #e2e8f0", whiteSpace: "pre-wrap" }}>
+                          {rxClinicalNotes}
+                        </div>
+                      </div>
+                    )}
+                    {rxAdvice.length > 0 && (
+                      <div style={{ fontSize: "0.78rem", color: "#166534", background: "#f0fdf4", padding: "8px 12px", borderRadius: 6, border: "1px solid #bbf7d0" }}>
+                        <strong>Lifestyle Advice:</strong> {rxAdvice.join(" · ")}
+                      </div>
+                    )}
+                    {rxFollowupDays && (
+                      <div style={{ fontSize: "0.78rem", color: "#1e40af", background: "#eff6ff", padding: "7px 12px", borderRadius: 6, border: "1px solid #bfdbfe", fontWeight: 600 }}>
+                        Recommended Follow-up: Review in {rxFollowupDays} day(s)
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Official Sign-off & Digital Signature Bar */}
-                <div style={{ borderTop: "2px solid #e2e8f0", paddingTop: 14, marginTop: "auto", display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+                <div style={{ borderTop: "2px solid #e2e8f0", paddingTop: 14, marginTop: "auto", display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <div style={{ padding: 6, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 6, display: "grid", placeItems: "center" }}>
                       <QrCode size={40} style={{ color: "var(--cm-active)" }} />
@@ -1620,6 +1503,90 @@ export default function DoctorDashboard() {
               </div>
             </div>
           </div>
+
+          {/* Issued e-Prescriptions History Ledger */}
+          {issuedPrescriptions.length > 0 && (
+            <div style={{ marginTop: 24, background: "rgba(255, 255, 255, 0.95)", padding: "18px 20px", borderRadius: 14, border: "1px solid var(--cm-line)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: "var(--cm-ink)" }}>
+                    Recently Issued e-Prescriptions ({issuedPrescriptions.length})
+                  </h3>
+                  <p style={{ margin: "2px 0 0", fontSize: "0.78rem", color: "var(--cm-ink-3)" }}>
+                    Persisted in CallMedex EHR and visible on each patient&apos;s dashboard.
+                  </p>
+                </div>
+                <button type="button" onClick={fetchIssuedPrescriptions} className="cm-btn cm-btn--ghost cm-btn--sm">
+                  <RefreshCw size={13} /> Refresh
+                </button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
+                {issuedPrescriptions.slice(0, 8).map((rx: any) => (
+                  <div key={rx.id} style={{ padding: "12px 14px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", gap: 4 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <strong style={{ fontSize: "0.86rem", color: "#0f172a" }}>{rx.patient_name || "Patient"}</strong>
+                      <span style={{ fontSize: "0.7rem", color: "#64748b" }}>
+                        {rx.created_at ? new Date(rx.created_at).toLocaleDateString("en-IN") : ""}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "#0369a1", fontWeight: 600 }}>
+                      {rx.diagnosis || "Teleconsultation"}
+                    </div>
+                    <div style={{ fontSize: "0.74rem", color: "#475569" }}>
+                      {(rx.medicines || []).length} medicine(s) · {(rx.lab_tests || []).length} lab test(s)
+                      {rx.rx_sent_to_email ? ` · Emailed to ${rx.rx_sent_to_email}` : ""}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveRxModal(rx)}
+                      className="cm-btn cm-btn--secondary cm-btn--sm"
+                      style={{ marginTop: 6, justifyContent: "center" }}
+                    >
+                      <FileText size={13} /> View &amp; Print e-Rx
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeRxModal && (
+            <div
+              onClick={() => setActiveRxModal(null)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                backgroundColor: "rgba(15, 23, 42, 0.75)",
+                backdropFilter: "blur(4px)",
+                zIndex: 10500,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 12,
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: "100%",
+                  maxWidth: 740,
+                  maxHeight: "92dvh",
+                  overflowY: "auto",
+                  borderRadius: 18,
+                  background: "#ffffff",
+                }}
+              >
+                <PrescriptionView
+                  prescription={activeRxModal}
+                  doctorName={activeRxModal.doctor_name || formatDoctorName(profile?.full_name, "Consulting Doctor")}
+                  consultationId={activeRxModal.consultation_id || activeRxModal.id || ""}
+                  consultationDate={activeRxModal.created_at || new Date().toISOString()}
+                  onClose={() => setActiveRxModal(null)}
+                  hideFulfillmentActions
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 

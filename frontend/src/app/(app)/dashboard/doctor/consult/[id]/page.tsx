@@ -14,8 +14,6 @@ import {
   Clock,
   Printer,
   Send,
-  Plus,
-  Trash2,
   Activity,
   User,
   Heart,
@@ -27,19 +25,20 @@ import {
   AlertCircle,
   Pill,
   RefreshCw,
+  Paperclip,
+  ExternalLink,
+  X,
+  Syringe,
 } from "lucide-react";
+import { toast } from "sonner";
 import { formatDoctorName, prescriberRegNumber, REG_MISSING_MESSAGE } from "@/lib/prescriber";
+import ERxPad, { ERxMedicine } from "@/components/clinical/ERxPad";
+import { telemedAPI } from "@/lib/api";
 
 type CheckLevel = "ok" | "warn" | "fail" | "pending";
 interface ReadinessCheck { level: CheckLevel; detail: string }
 
-interface PrescribedMedicine {
-  generic_name: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
-  instructions: string;
-}
+type PrescribedMedicine = ERxMedicine;
 
 export default function DoctorConsultationRoom({
   params,
@@ -66,6 +65,10 @@ export default function DoctorConsultationRoom({
   const [transcript, setTranscript] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const recognitionRef = useRef<any>(null);
+  const isRecordingRef = useRef(false);
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
 
   // e-Prescription Form State
   // Start empty: a pre-filled diagnosis/drug would be issued to every patient
@@ -73,14 +76,22 @@ export default function DoctorConsultationRoom({
   const [diagnosis, setDiagnosis] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [medicines, setMedicines] = useState<PrescribedMedicine[]>([]);
-  const [newMed, setNewMed] = useState<PrescribedMedicine>({
-    generic_name: "",
-    dosage: "1 tablet",
-    frequency: "BD (Twice daily)",
-    duration: "5 days",
-    instructions: "After meals",
-  });
+  const [pendingDraftMed, setPendingDraftMed] = useState<PrescribedMedicine | null>(null);
+  const [clearDraftSignal, setClearDraftSignal] = useState(0);
   const [orderedLabTests, setOrderedLabTests] = useState<string[]>([]);
+  const [advice, setAdvice] = useState<string[]>([]);
+  const [followupDays, setFollowupDays] = useState<number | null>(null);
+  const [vitalsRecorded, setVitalsRecorded] = useState<Record<string, string>>({});
+
+  // Patient Pre-Intake, Uploaded Prescriptions/Reports & Real EHR
+  const [patientIntake, setPatientIntake] = useState<any>(null);
+  const [patientAttachments, setPatientAttachments] = useState<any[]>([]);
+  const [patientEhr, setPatientEhr] = useState<{ past_consultations: any[]; lab_reports: any[]; ai_analyses: any[] }>({
+    past_consultations: [],
+    lab_reports: [],
+    ai_analyses: [],
+  });
+  const [previewAttachment, setPreviewAttachment] = useState<any>(null);
 
   // Consulting Patient Demographics & Email
   const [patientData, setPatientData] = useState<{
@@ -247,9 +258,16 @@ export default function DoctorConsultationRoom({
               name: p.name || prev.name,
               email: p.email || prev.email,
               phone: p.mobile || prev.phone,
+              age: p.age ? `${p.age} Yrs` : prev.age,
+              gender: p.gender ? p.gender.charAt(0).toUpperCase() + p.gender.slice(1) : prev.gender,
               uhid: `CM-2026-${b.id.slice(0, 5).toUpperCase()}`,
-              symptoms: b.notes || prev.symptoms,
+              symptoms: ctxData.intake?.symptoms || b.notes || prev.symptoms,
+              allergies: ctxData.intake?.allergies || prev.allergies,
+              medications: ctxData.intake?.active_medications || prev.medications,
             }));
+            if (ctxData.intake) setPatientIntake(ctxData.intake);
+            if (Array.isArray(ctxData.attachments)) setPatientAttachments(ctxData.attachments);
+            if (ctxData.ehr) setPatientEhr(ctxData.ehr);
             if (p.email) setPatientEmailInput(p.email);
             if (t.slot_display_ist) setSlotDisplayIst(t.slot_display_ist);
             if (ctxData.active_room?.consultation_id) {
@@ -304,24 +322,52 @@ export default function DoctorConsultationRoom({
         const rRes = await fetch(`${apiBase}/api/telemed/room/${resolvedParams.id}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
-        const rData = await rRes.json();
-        if (rData.success) {
-          const rEmail = rData.patient_email || "";
-          setConsultId(rData.consultation_id || resolvedParams.id);
-          const rawUrl = rData.video_url || "";
-          const tok = rData.meeting_token || null;
-          setMeetingToken(tok);
-          setVideoUrl(rawUrl && tok && rawUrl.includes("daily.co") ? `${rawUrl}?t=${encodeURIComponent(tok)}` : rawUrl);
-          if (rData.timing?.slot_display_ist) setSlotDisplayIst(rData.timing.slot_display_ist);
+        if (rRes.ok) {
+          const rData = await rRes.json();
+          if (rData.success) {
+            const rEmail = rData.patient_email || "";
+            setConsultId(rData.consultation_id || resolvedParams.id);
+            const rawUrl = rData.video_url || "";
+            const tok = rData.meeting_token || null;
+            setMeetingToken(tok);
+            setVideoUrl(rawUrl && tok && rawUrl.includes("daily.co") ? `${rawUrl}?t=${encodeURIComponent(tok)}` : rawUrl);
+            if (rData.timing?.slot_display_ist) setSlotDisplayIst(rData.timing.slot_display_ist);
+            setPatientData((prev) => ({
+              ...prev,
+              name: rData.patient_name || prev.name,
+              email: rEmail || prev.email,
+              phone: rData.patient_mobile || prev.phone,
+              age: rData.patient_age ? `${rData.patient_age} Yrs` : prev.age,
+              gender: rData.patient_gender ? rData.patient_gender.charAt(0).toUpperCase() + rData.patient_gender.slice(1) : prev.gender,
+              symptoms: rData.intake?.symptoms || prev.symptoms,
+              allergies: rData.intake?.allergies || prev.allergies,
+              medications: rData.intake?.active_medications || prev.medications,
+            }));
+            if (rData.intake) setPatientIntake(rData.intake);
+            if (Array.isArray(rData.attachments)) setPatientAttachments(rData.attachments);
+            if (rData.ehr) setPatientEhr(rData.ehr);
+            if (rEmail) {
+              setPatientEmailInput(rEmail);
+            }
+            return;
+          }
+        }
+
+        // 4. Fallback to direct patient context (when opened from Doctor Patients list by patient_id)
+        const pCtx = await telemedAPI.getPatientContext(resolvedParams.id).catch(() => null);
+        if (pCtx?.success && pCtx.patient) {
+          const p = pCtx.patient;
           setPatientData((prev) => ({
             ...prev,
-            name: rData.patient_name || prev.name,
-            email: rEmail || prev.email,
-            phone: rData.patient_mobile || prev.phone,
+            name: p.name || prev.name,
+            email: p.email || prev.email,
+            phone: p.mobile || prev.phone,
+            age: p.age ? `${p.age} Yrs` : prev.age,
+            gender: p.gender ? p.gender.charAt(0).toUpperCase() + p.gender.slice(1) : prev.gender,
           }));
-          if (rEmail) {
-            setPatientEmailInput(rEmail);
-          }
+          if (p.email) setPatientEmailInput(p.email);
+          if (Array.isArray(pCtx.attachments)) setPatientAttachments(pCtx.attachments);
+          if (pCtx.ehr) setPatientEhr(pCtx.ehr);
         }
       } catch {
         // keep fallback state
@@ -361,7 +407,7 @@ export default function DoctorConsultationRoom({
     }
 
     return () => {
-      if (recognitionRef.current && isRecording) {
+      if (recognitionRef.current && isRecordingRef.current) {
         try {
           recognitionRef.current.stop();
         } catch {
@@ -369,7 +415,7 @@ export default function DoctorConsultationRoom({
         }
       }
     };
-  }, [isRecording]);
+  }, []);
 
   const doctorName = formatDoctorName(doctorProfile?.full_name || doctorUser?.full_name, "Doctor");
   const doctorDegree = [doctorProfile?.qualification, doctorProfile?.specialization].filter(Boolean).join(" · ");
@@ -392,6 +438,44 @@ export default function DoctorConsultationRoom({
       : { level: "warn", detail: "Not supported in this browser — use Chrome or Edge, or type notes manually." };
   const doctorId = doctorUser?.id || "doc-callmedex-active";
 
+  const prevAttachIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const a of patientAttachments) {
+      if (a?.id) prevAttachIdsRef.current.add(a.id);
+    }
+  }, [patientAttachments]);
+
+  // Live poll patient-uploaded prescriptions/reports & concerns every 8s during staging/call
+  useEffect(() => {
+    if (aiAnalysis || (!consultId && !isBookingContext)) return;
+    const poll = () => {
+      telemedAPI
+        .getIntake(consultId ? { consultationId: consultId } : { bookingId: resolvedParams.id })
+        .then((res) => {
+          if (res?.intake) {
+            setPatientIntake(res.intake);
+            setPatientData((prev) => ({
+              ...prev,
+              symptoms: res.intake.symptoms || prev.symptoms,
+              allergies: res.intake.allergies || prev.allergies,
+              medications: res.intake.active_medications || prev.medications,
+            }));
+          }
+          if (Array.isArray(res?.attachments)) {
+            const newlyArrived = res.attachments.filter((a: any) => a?.id && !prevAttachIdsRef.current.has(a.id));
+            if (newlyArrived.length > 0 && started) {
+              toast.info(`Patient uploaded ${newlyArrived.length} new document(s) — open "Files & EHR" tab to review.`);
+            }
+            setPatientAttachments(res.attachments);
+          }
+          if (res?.ehr) setPatientEhr(res.ehr);
+        })
+        .catch(() => {});
+    };
+    const t = setInterval(poll, 8000);
+    return () => clearInterval(t);
+  }, [aiAnalysis, consultId, isBookingContext, resolvedParams.id, started]);
+
   const handleSendRxEmail = async () => {
     const targetEmail = (patientEmailInput || patientData.email || "").trim();
     if (!targetEmail || !targetEmail.includes("@")) {
@@ -409,6 +493,8 @@ export default function DoctorConsultationRoom({
     try {
       const token = localStorage.getItem("token");
       const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+      const medsToSend = aiAnalysis?.medicines?.length ? aiAnalysis.medicines : medicines;
+      const labsToSend = aiAnalysis?.lab_tests?.length ? aiAnalysis.lab_tests : orderedLabTests;
       const res = await fetch(`${apiBase}/api/telemed/send-rx-email`, {
         method: "POST",
         headers: {
@@ -421,23 +507,37 @@ export default function DoctorConsultationRoom({
           doctor_name: doctorName,
           doctor_qualification: doctorDegree,
           diagnosis: aiAnalysis?.diagnosis || diagnosis,
-          medicines: (aiAnalysis?.medicines || medicines).map((m: any) => ({
+          medicines: medsToSend.map((m: any) => ({
             name: m.generic_name || m.name,
+            generic_name: m.generic_name || m.name,
+            form: m.form || "Tablet",
+            route: m.route || "Oral",
             dose: m.dosage || m.dose,
             freq: m.frequency || m.freq,
             days: m.duration || m.days,
             notes: m.instructions || m.notes || "",
           })),
-          lab_tests: aiAnalysis?.lab_tests || orderedLabTests,
-          clinical_notes: aiAnalysis?.summary || clinicalNotes,
-          consultation_id: consultId || resolvedParams.id,
+          lab_tests: labsToSend,
+          clinical_notes: aiAnalysis?.clinical_notes || aiAnalysis?.summary || clinicalNotes,
+          advice: aiAnalysis?.advice || advice,
+          requires_followup: followupDays !== null ? true : aiAnalysis?.requires_followup,
+          followup_in_days: followupDays ?? aiAnalysis?.followup_in_days ?? null,
+          vitals_recorded: vitalsRecorded,
+          consultation_id: consultId || (resolvedParams.id !== "instant" ? resolvedParams.id : undefined),
+          booking_id: isBookingContext ? resolvedParams.id : undefined,
         }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setRxEmailSent(true);
-        setStatus(`e-Prescription successfully delivered to ${targetEmail}`);
+        if (data.email_sent === false) {
+          setRxEmailSent(false);
+          setRxEmailError(data.message || "Saved to Patient Dashboard, but email delivery could not be confirmed.");
+          setStatus(`e-Prescription saved to Patient Dashboard (email delivery unconfirmed).`);
+        } else {
+          setRxEmailSent(true);
+          setStatus(`e-Prescription successfully delivered to ${targetEmail} & saved to Patient Dashboard`);
+        }
       } else {
         setRxEmailError(data.detail || "Failed to dispatch e-prescription email.");
       }
@@ -495,6 +595,25 @@ export default function DoctorConsultationRoom({
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
 
+      if (!patientData.email && activeConsultId) {
+        telemedAPI.getRoomDetails(activeConsultId).then((rData) => {
+          if (rData?.success) {
+            setPatientData((prev) => ({
+              ...prev,
+              name: rData.patient_name || prev.name,
+              email: rData.patient_email || prev.email,
+              phone: rData.patient_mobile || prev.phone,
+              age: rData.patient_age ? `${rData.patient_age} Yrs` : prev.age,
+              gender: rData.patient_gender ? rData.patient_gender.charAt(0).toUpperCase() + rData.patient_gender.slice(1) : prev.gender,
+            }));
+            if (rData.patient_email) setPatientEmailInput(rData.patient_email);
+            if (rData.intake) setPatientIntake(rData.intake);
+            if (Array.isArray(rData.attachments)) setPatientAttachments(rData.attachments);
+            if (rData.ehr) setPatientEhr(rData.ehr);
+          }
+        }).catch(() => {});
+      }
+
       setVideoUrl(embedUrl);
       setStarted(true);
       setStatus("Live Consultation Active");
@@ -525,6 +644,16 @@ export default function DoctorConsultationRoom({
       }
     }
 
+    // Auto-include any pending typed medicine so doctor never loses an unclicked draft
+    const finalMeds: PrescribedMedicine[] = pendingDraftMed?.generic_name?.trim()
+      ? [...medicines, pendingDraftMed]
+      : [...medicines];
+    if (pendingDraftMed?.generic_name?.trim()) {
+      setMedicines(finalMeds);
+      setPendingDraftMed(null);
+      setClearDraftSignal((n) => n + 1);
+    }
+
     setStatus("Finalizing consultation & preparing signed e-Prescription...");
     try {
       const token = localStorage.getItem("token");
@@ -542,9 +671,12 @@ export default function DoctorConsultationRoom({
         transcript.trim(),
         diagnosis ? `Diagnosis: ${diagnosis}` : "",
         clinicalNotes ? `Notes: ${clinicalNotes}` : "",
-        medicines.length > 0 ? `Medicines: ${medicines.map((m) => `${m.generic_name} ${m.dosage} ${m.frequency}`).join("; ")}` : "",
+        finalMeds.length > 0
+          ? `Medicines: ${finalMeds.map((m) => `${m.form || "Tab"} ${m.generic_name} ${m.dosage} ${m.frequency}`).join("; ")}`
+          : "",
       ].filter(Boolean).join("\n");
 
+      const targetEmail = (patientEmailInput || patientData.email || "").trim();
       const res = consultId ? await fetch(`${apiBase}/api/telemed/finalize`, {
         method: "POST",
         headers: {
@@ -554,6 +686,17 @@ export default function DoctorConsultationRoom({
         body: JSON.stringify({
           consultation_id: consultId,
           raw_transcript: rawSummary || "Video consultation completed and reviewed by doctor.",
+          diagnosis: diagnosis || undefined,
+          medicines: finalMeds,
+          lab_tests: orderedLabTests,
+          clinical_notes: clinicalNotes || undefined,
+          advice,
+          requires_followup: followupDays !== null,
+          followup_in_days: followupDays,
+          vitals_recorded: vitalsRecorded,
+          send_email: Boolean(targetEmail && targetEmail.includes("@") && regNumber),
+          patient_email: targetEmail || undefined,
+          patient_name: patientData.name || undefined,
         }),
       }) : null;
 
@@ -562,13 +705,19 @@ export default function DoctorConsultationRoom({
         setAiAnalysis(data.ai_analysis || {
           summary: clinicalNotes || "Patient consulted via video. Plan recorded by attending clinician.",
           diagnosis: diagnosis,
-          medicines: medicines,
+          medicines: finalMeds,
           lab_tests: orderedLabTests,
-          requires_followup: true,
-          followup_days: "3 days",
+          advice,
+          requires_followup: followupDays !== null,
+          followup_in_days: followupDays,
           generated_at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         });
-        setStatus("Consultation successfully concluded and saved.");
+        if (data.email_dispatched) {
+          setRxEmailSent(true);
+          setStatus(`Consultation concluded, saved to EHR, and e-Rx emailed to ${targetEmail}.`);
+        } else {
+          setStatus("Consultation concluded and e-Prescription saved to Patient Dashboard.");
+        }
         return;
       }
 
@@ -576,10 +725,11 @@ export default function DoctorConsultationRoom({
       setAiAnalysis({
         summary: clinicalNotes || "Clinical video consultation completed.",
         diagnosis: diagnosis,
-        medicines: medicines,
+        medicines: finalMeds,
         lab_tests: orderedLabTests,
-        requires_followup: true,
-        followup_days: "3 days",
+        advice,
+        requires_followup: followupDays !== null,
+        followup_in_days: followupDays,
         generated_at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       });
       setStatus(data?.detail || "Call concluded — doctor clinical notes ready to send via email.");
@@ -587,38 +737,15 @@ export default function DoctorConsultationRoom({
       setAiAnalysis({
         summary: clinicalNotes || "Clinical video consultation completed.",
         diagnosis: diagnosis,
-        medicines: medicines,
+        medicines: finalMeds,
         lab_tests: orderedLabTests,
-        requires_followup: true,
-        followup_days: "5 days",
+        advice,
+        requires_followup: followupDays !== null,
+        followup_in_days: followupDays,
         generated_at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         unsaved: true,
       });
       setStatus("Consultation completed.");
-    }
-  };
-
-  const addMedicine = () => {
-    if (!newMed.generic_name.trim()) return;
-    setMedicines([...medicines, newMed]);
-    setNewMed({
-      generic_name: "",
-      dosage: "1 tablet",
-      frequency: "BD (Twice daily)",
-      duration: "5 days",
-      instructions: "After meals",
-    });
-  };
-
-  const removeMedicine = (index: number) => {
-    setMedicines(medicines.filter((_, idx) => idx !== index));
-  };
-
-  const toggleLabTest = (test: string) => {
-    if (orderedLabTests.includes(test)) {
-      setOrderedLabTests(orderedLabTests.filter((t) => t !== test));
-    } else {
-      setOrderedLabTests([...orderedLabTests, test]);
     }
   };
 
@@ -716,7 +843,7 @@ export default function DoctorConsultationRoom({
                 <ShieldCheck size={14} style={{ color: "#059669" }} /> NMC telemedicine guidelines
               </span>
             </div>
-            <div style={{ fontSize: "0.82rem", color: "#64748b", display: "flex", alignItems: "center", gap: 8, marginTop: 4, letterSpacing: "-0.01em" }}>
+            <div style={{ fontSize: "0.82rem", color: "#64748b", display: "flex", alignItems: "center", gap: 8, marginTop: 4, letterSpacing: "-0.01em", flexWrap: "wrap", minWidth: 0 }}>
               <span style={{ color: "var(--cm-active)", fontWeight: 600 }}>{doctorName}</span>
               {doctorDegree && (
                 <>
@@ -732,9 +859,11 @@ export default function DoctorConsultationRoom({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
+                  minWidth: 0,
+                  overflowWrap: "anywhere",
                 }}
               >
-                <span style={{ width: 7, height: 7, borderRadius: "50%", background: started ? "#10b981" : "#f59e0b", boxShadow: started ? "0 0 8px #10b981" : "0 0 6px #f59e0b" }} />
+                <span style={{ width: 7, height: 7, borderRadius: "50%", background: started ? "#10b981" : "#f59e0b", boxShadow: started ? "0 0 8px #10b981" : "0 0 6px #f59e0b", flexShrink: 0 }} />
                 {status || "Virtual Exam Staging"}
               </span>
             </div>
@@ -834,7 +963,7 @@ export default function DoctorConsultationRoom({
         )}
         {/* VIEW 1: PRE-CALL DOCTOR COMMAND CONSOLE (STAGING) */}
         {!started && !aiAnalysis && (
-          <div className="cm-mc-stage" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 26 }}>
+          <div className="cm-mc-stage" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 440px), 1fr))", gap: 26 }}>
             {/* Patient Clinical Intake Card (High-Precision Medical Monitor) */}
             <div
               style={{
@@ -854,7 +983,7 @@ export default function DoctorConsultationRoom({
               <div>
                 {/* Header: Patient Monogram + Details */}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 24 }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 18 }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 18, minWidth: 0, flex: "1 1 240px" }}>
                     {/* Patient Monogram Avatar */}
                     <div style={{ position: "relative", flexShrink: 0 }}>
                       <div
@@ -897,7 +1026,7 @@ export default function DoctorConsultationRoom({
                       />
                     </div>
 
-                    <div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5 }}>
                         <span
                           style={{
@@ -951,8 +1080,8 @@ export default function DoctorConsultationRoom({
                       {(patientData.email || patientData.phone) && (
                         <div style={{ fontSize: "0.8rem", color: "#475569", marginTop: 9, display: "flex", flexWrap: "wrap", gap: "8px" }}>
                           {patientData.email && (
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "var(--cm-surface-2)", color: "var(--cm-active)", padding: "4px 10px", borderRadius: 8, border: "1px solid var(--cm-line)", fontWeight: 600 }}>
-                              <Mail size={12} /> {patientData.email}
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "var(--cm-surface-2)", color: "var(--cm-active)", padding: "4px 10px", borderRadius: 8, border: "1px solid var(--cm-line)", fontWeight: 600, maxWidth: "100%", wordBreak: "break-word" }}>
+                              <Mail size={12} style={{ flexShrink: 0 }} /> {patientData.email}
                             </span>
                           )}
                           {patientData.phone && (
@@ -988,58 +1117,62 @@ export default function DoctorConsultationRoom({
                   </span>
                 </div>
 
-                {/* Vitals — no device feed exists yet, so nothing is shown as measured.
-                    Reference ranges stay as a prompt for the doctor to ask. */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 24 }}>
+                {/* Vitals — displays patient self-reported home vitals when submitted, else reference prompts */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginBottom: 20 }}>
                   {[
-                    { label: "BP", icon: Activity, unit: "mmHg", ref: "Norm <120/80" },
-                    { label: "Pulse", icon: Heart, unit: "bpm", ref: "60–100" },
-                    { label: "Temp", icon: Thermometer, unit: "°F", ref: "98.6° norm" },
-                    { label: "SpO2", icon: Activity, unit: "%", ref: ">95% sat" },
+                    { label: "BP", val: patientIntake?.vitals?.bp, icon: Activity, unit: "mmHg", ref: "Norm <120/80" },
+                    { label: "Pulse", val: patientIntake?.vitals?.pulse, icon: Heart, unit: "bpm", ref: "60–100" },
+                    { label: "Temp", val: patientIntake?.vitals?.temp, icon: Thermometer, unit: "°F", ref: "98.6° norm" },
+                    { label: "SpO2", val: patientIntake?.vitals?.spo2, icon: Activity, unit: "%", ref: ">95% sat" },
+                    ...(patientIntake?.vitals?.sugar ? [{ label: "Sugar", val: patientIntake.vitals.sugar, icon: Activity, unit: "mg/dL", ref: "70–140" }] : []),
                   ].map((v) => (
                     <div
                       key={v.label}
                       style={{
-                        padding: "14px 16px",
+                        padding: "12px 14px",
                         borderRadius: 14,
-                        background: "var(--cm-surface)",
-                        border: "1px solid var(--cm-line)",
+                        background: v.val ? "#f0f9ff" : "var(--cm-surface)",
+                        border: v.val ? "1px solid #bae6fd" : "1px solid var(--cm-line)",
                         display: "flex",
                         flexDirection: "column",
-                        gap: 6,
+                        gap: 4,
                       }}
                     >
                       <span style={{ fontSize: "11px", color: "var(--cm-ink-3)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 5 }}>
                         <v.icon size={13} /> {v.label}
                       </span>
                       <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
-                        <span style={{ fontWeight: 600, fontSize: "1.3rem", color: "var(--cm-ink-faint)", fontVariantNumeric: "tabular-nums" }}>—</span>
+                        <span style={{ fontWeight: 700, fontSize: "1.15rem", color: v.val ? "#0369a1" : "var(--cm-ink-faint)", fontVariantNumeric: "tabular-nums" }}>
+                          {v.val || "—"}
+                        </span>
                         <span style={{ fontSize: "11px", color: "var(--cm-ink-faint)" }}>{v.unit}</span>
                       </div>
-                      <span style={{ fontSize: "11px", color: "var(--cm-ink-3)" }}>Not recorded</span>
+                      <span style={{ fontSize: "11px", color: v.val ? "#0369a1" : "var(--cm-ink-3)" }}>
+                        {v.val ? "Patient reported" : "Not recorded"}
+                      </span>
                       <span style={{ fontSize: "11px", color: "var(--cm-ink-faint)", whiteSpace: "nowrap" }}>Ref {v.ref}</span>
                     </div>
                   ))}
                 </div>
 
                 {/* Chief Complaints & History */}
-                <div style={{ marginBottom: 20 }}>
+                <div style={{ marginBottom: 18 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 7 }}>
                     <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-                      Chief Complaint &amp; Intake Telemetry
+                      Chief Complaint &amp; Patient Concerns
                     </div>
                     <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
-                      Reported via Patient Portal
+                      {patientIntake?.duration ? `Duration: ${patientIntake.duration}` : "Reported via Patient Portal"}
                     </div>
                   </div>
                   <div
                     style={{
-                      padding: "16px 20px",
+                      padding: "14px 18px",
                       borderRadius: "0 14px 14px 0",
                       background: "var(--cm-surface)",
                       border: "1px solid var(--cm-line)",
                       borderLeft: "4px solid var(--cm-active)",
-                      fontSize: "0.94rem",
+                      fontSize: "0.92rem",
                       color: "#0f172a",
                       fontWeight: 600,
                       lineHeight: 1.6,
@@ -1047,8 +1180,55 @@ export default function DoctorConsultationRoom({
                     }}
                   >
                     {patientData.symptoms}
+                    {patientIntake?.pain_score !== undefined && (
+                      <div style={{ fontSize: "0.78rem", color: "#475569", marginTop: 6 }}>
+                        Pain / Discomfort Score: <strong>{patientIntake.pain_score}/10</strong>
+                      </div>
+                    )}
                   </div>
                 </div>
+
+                {/* Patient-Uploaded Prescriptions & Reports in Staging */}
+                {patientAttachments.length > 0 && (
+                  <div style={{ marginBottom: 18, background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 14, padding: "12px 14px" }}>
+                    <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#0369a1", textTransform: "uppercase", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
+                      <Paperclip size={13} /> Patient Uploaded Documents ({patientAttachments.length})
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {patientAttachments.map((att: any) => {
+                        const isImg = (att.mime_type || "").startsWith("image/");
+                        return (
+                          <button
+                            key={att.id}
+                            type="button"
+                            onClick={() => (isImg ? setPreviewAttachment(att) : window.open(att.signed_url, "_blank", "noopener,noreferrer"))}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 8,
+                              padding: "6px 10px",
+                              borderRadius: 10,
+                              border: "1px solid #93c5fd",
+                              background: "#ffffff",
+                              cursor: "pointer",
+                              fontSize: "0.78rem",
+                              fontWeight: 600,
+                              color: "#0f172a",
+                            }}
+                          >
+                            {isImg && att.signed_url ? (
+                              <img src={att.signed_url} alt={att.title} style={{ width: 28, height: 28, objectFit: "cover", borderRadius: 5 }} />
+                            ) : (
+                              <FileText size={16} color="#0284c7" />
+                            )}
+                            <span>{att.title}</span>
+                            <ExternalLink size={12} color="#0284c7" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Allergies & Medications — shown exactly as recorded; never assumed. */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, marginBottom: 20 }}>
@@ -1072,9 +1252,9 @@ export default function DoctorConsultationRoom({
               </div>
 
               {/* Footer Consent & Action */}
-              <div style={{ borderTop: "1px solid rgba(226, 232, 240, 0.95)", paddingTop: 20, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div style={{ fontSize: "0.82rem", color: "#64748b", fontWeight: 600, display: "flex", alignItems: "center", gap: 7 }}>
-                  <ShieldCheck size={18} style={{ color: "var(--cm-active)" }} />
+              <div style={{ borderTop: "1px solid rgba(226, 232, 240, 0.95)", paddingTop: 20, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+                <div style={{ fontSize: "0.82rem", color: "#64748b", fontWeight: 600, display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                  <ShieldCheck size={18} style={{ color: "var(--cm-active)", flexShrink: 0 }} />
                   <span>Confirm the patient's identity and consent at the start of the call</span>
                 </div>
                 <button
@@ -1323,6 +1503,7 @@ export default function DoctorConsultationRoom({
               <div
                 style={{
                   display: "flex",
+                  flexWrap: "wrap",
                   borderBottom: "1px solid rgba(226, 232, 240, 0.9)",
                   background: "var(--cm-surface-3)",
                   padding: "6px 8px 0 8px",
@@ -1428,7 +1609,21 @@ export default function DoctorConsultationRoom({
                   }}
                 >
                   <User size={15} style={{ color: activeRightTab === "history" ? "var(--cm-active)" : "#94a3b8" }} />
-                  <span>Patient EHR</span>
+                  <span>Files &amp; EHR</span>
+                  {patientAttachments.length > 0 && (
+                    <span
+                      style={{
+                        background: activeRightTab === "history" ? "#e0f2fe" : "#fef3c7",
+                        color: activeRightTab === "history" ? "var(--cm-active)" : "#92400e",
+                        padding: "1px 7px",
+                        borderRadius: 999,
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {patientAttachments.length}
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -1496,229 +1691,164 @@ export default function DoctorConsultationRoom({
                   </div>
                 )}
 
-                {/* TAB 2: DIGITAL E-RX PAD */}
+                {/* TAB 2: DIGITAL E-RX PAD (Multi-medicine, Injections, Dictation & Full Lab Search) */}
                 {activeRightTab === "erx" && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                    {/* Diagnosis Selector */}
-                    <div>
-                      <label style={{ fontSize: "var(--cm-text-xs)", fontWeight: 600, color: "var(--cm-ink)", display: "block", marginBottom: 6 }}>
-                        Primary Diagnosis (ICD-10 Standard)
-                      </label>
-                      <select
-                        value={diagnosis}
-                        onChange={(e) => setDiagnosis(e.target.value)}
-                        style={{
-                          width: "100%",
-                          padding: "8px 10px",
-                          borderRadius: "var(--cm-radius-sm)",
-                          background: "var(--cm-surface)",
-                          border: "1px solid var(--cm-line-strong)",
-                          color: "var(--cm-ink)",
-                          fontSize: "var(--cm-text-sm)",
-                          outline: "none",
-                        }}
-                      >
-                        <option value="">Select diagnosis…</option>
-                        <option value="Acute Upper Respiratory Infection (J06.9)">
-                          Acute Upper Respiratory Infection (J06.9)
-                        </option>
-                        <option value="Acute Bronchitis (J20.9)">Acute Bronchitis (J20.9)</option>
-                        <option value="Essential Hypertension (I10)">Essential Hypertension (I10)</option>
-                        <option value="Type 2 Diabetes Mellitus (E11.9)">
-                          Type 2 Diabetes Mellitus (E11.9)
-                        </option>
-                        <option value="Acute Gastroenteritis (A09)">Acute Gastroenteritis (A09)</option>
-                        <option value="Migraine without aura (G43.0)">Migraine without aura (G43.0)</option>
-                        <option value="Allergic Rhinitis (J30.9)">Allergic Rhinitis (J30.9)</option>
-                      </select>
-                    </div>
-
-                    {/* Prescribed Items Table */}
-                    <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                        <span style={{ fontSize: "var(--cm-text-xs)", fontWeight: 600, color: "var(--cm-ink)", textTransform: "uppercase" }}>
-                          Medicines to Prescribe ({medicines.length})
-                        </span>
-                      </div>
-
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {medicines.map((med, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              background: "var(--cm-surface-2)",
-                              borderRadius: "var(--cm-radius-sm)",
-                              border: "1px solid var(--cm-line)",
-                              padding: "10px 12px",
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                            }}
-                          >
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: "var(--cm-text-sm)", color: "var(--cm-ink)" }}>
-                                {med.generic_name}
-                              </div>
-                              <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", marginTop: 2 }}>
-                                {med.dosage} · {med.frequency} · {med.duration} ({med.instructions})
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => removeMedicine(idx)}
-                              style={{
-                                background: "transparent",
-                                border: "none",
-                                color: "var(--cm-urgent)",
-                                cursor: "pointer",
-                                padding: 4,
-                              }}
-                              title="Remove item"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Add Medicine Mini-Form */}
-                    <div
-                      style={{
-                        background: "var(--cm-surface)",
-                        borderRadius: "var(--cm-radius-sm)",
-                        border: "1px dashed var(--cm-line-strong)",
-                        padding: "12px",
-                      }}
-                    >
-                      <div style={{ fontSize: "var(--cm-text-xs)", fontWeight: 600, color: "var(--cm-active)", marginBottom: 8, textTransform: "uppercase" }}>
-                        + Add Medication
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 8, marginBottom: 8 }}>
-                        <input
-                          type="text"
-                          placeholder="Medicine name (e.g. Azithromycin 500mg)"
-                          value={newMed.generic_name}
-                          onChange={(e) => setNewMed({ ...newMed, generic_name: e.target.value })}
-                          style={{
-                            padding: "8px 10px",
-                            borderRadius: "var(--cm-radius-sm)",
-                            border: "1px solid var(--cm-line-strong)",
-                            fontSize: "var(--cm-text-xs)",
-                          }}
-                        />
-                        <input
-                          type="text"
-                          placeholder="Dosage (e.g. 1 tab)"
-                          value={newMed.dosage}
-                          onChange={(e) => setNewMed({ ...newMed, dosage: e.target.value })}
-                          style={{
-                            padding: "8px 10px",
-                            borderRadius: "var(--cm-radius-sm)",
-                            border: "1px solid var(--cm-line-strong)",
-                            fontSize: "var(--cm-text-xs)",
-                          }}
-                        />
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-                        <select
-                          value={newMed.frequency}
-                          onChange={(e) => setNewMed({ ...newMed, frequency: e.target.value })}
-                          style={{
-                            padding: "6px",
-                            borderRadius: "var(--cm-radius-sm)",
-                            border: "1px solid var(--cm-line-strong)",
-                            fontSize: "var(--cm-text-xs)",
-                          }}
-                        >
-                          <option value="OD (Once daily)">OD (Once daily)</option>
-                          <option value="BD (Twice daily)">BD (Twice daily)</option>
-                          <option value="TID (3 times daily)">TID (3 times daily)</option>
-                          <option value="QID (4 times daily)">QID (4 times daily)</option>
-                          <option value="SOS (As needed)">SOS (As needed)</option>
-                        </select>
-                        <input
-                          type="text"
-                          placeholder="Duration (e.g. 5 days)"
-                          value={newMed.duration}
-                          onChange={(e) => setNewMed({ ...newMed, duration: e.target.value })}
-                          style={{
-                            padding: "6px 8px",
-                            borderRadius: "var(--cm-radius-sm)",
-                            border: "1px solid var(--cm-line-strong)",
-                            fontSize: "var(--cm-text-xs)",
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={addMedicine}
-                          className="cm-btn cm-btn--primary cm-btn--sm"
-                          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}
-                        >
-                          <Plus size={14} /> Add Rx
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Diagnostic Lab Tests Emitter */}
-                    <div>
-                      <div style={{ fontSize: "var(--cm-text-xs)", fontWeight: 600, color: "var(--cm-ink)", textTransform: "uppercase", marginBottom: 6 }}>
-                        Diagnostic Lab Tests Order
-                      </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {[
-                          "Complete Blood Count (CBC)",
-                          "Erythrocyte Sedimentation Rate (ESR)",
-                          "Fasting Blood Sugar (FBS)",
-                          "C-Reactive Protein (CRP)",
-                          "Liver Function Test (LFT)",
-                          "Kidney Function Test (KFT)",
-                          "Serum Electrolytes",
-                        ].map((test) => (
-                          <button
-                            key={test}
-                            type="button"
-                            onClick={() => toggleLabTest(test)}
-                            className={`cm-pill ${orderedLabTests.includes(test) ? "cm-pill--active" : ""}`}
-                            style={{
-                              cursor: "pointer",
-                              fontSize: "var(--cm-text-xs)",
-                              background: orderedLabTests.includes(test) ? "var(--cm-active-surface)" : "var(--cm-surface-2)",
-                              border: `1px solid ${orderedLabTests.includes(test) ? "var(--cm-active-line)" : "var(--cm-line)"}`,
-                              color: orderedLabTests.includes(test) ? "var(--cm-active)" : "var(--cm-ink-2)",
-                            }}
-                          >
-                            {test} {orderedLabTests.includes(test) ? "✓" : "+"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  <ERxPad
+                    diagnosis={diagnosis}
+                    onDiagnosisChange={setDiagnosis}
+                    medicines={medicines}
+                    onMedicinesChange={setMedicines}
+                    labTests={orderedLabTests}
+                    onLabTestsChange={setOrderedLabTests}
+                    clinicalNotes={clinicalNotes}
+                    onClinicalNotesChange={setClinicalNotes}
+                    advice={advice}
+                    onAdviceChange={setAdvice}
+                    followupDays={followupDays}
+                    onFollowupDaysChange={setFollowupDays}
+                    vitalsRecorded={vitalsRecorded}
+                    onVitalsRecordedChange={setVitalsRecorded}
+                    onDraftPendingChange={setPendingDraftMed}
+                    clearDraftSignal={clearDraftSignal}
+                    patientAllergies={patientData.allergies}
+                  />
                 )}
 
-                {/* TAB 3: PATIENT EHR */}
+                {/* TAB 3: PATIENT FILES, CONCERNS & REAL EHR */}
                 {activeRightTab === "history" && (
-                  <div>
-                    <div style={{ fontSize: "var(--cm-text-xs)", fontWeight: 600, color: "var(--cm-active)", textTransform: "uppercase", marginBottom: 10 }}>
-                      Electronic Health Record · {patientData.name}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                    {/* Patient Concerns & Vitals Summary */}
+                    <div style={{ padding: 12, borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                      <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#0369a1", textTransform: "uppercase", marginBottom: 6 }}>
+                        Patient Concerns &amp; Pre-Call Intake
+                      </div>
+                      <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "#0f172a", marginBottom: 4 }}>
+                        {patientData.symptoms}
+                      </div>
+                      <div style={{ fontSize: "0.76rem", color: "#475569", display: "flex", flexWrap: "wrap", gap: 10 }}>
+                        {patientIntake?.duration && <span>Duration: <strong>{patientIntake.duration}</strong></span>}
+                        {patientIntake?.pain_score !== undefined && <span>Pain: <strong>{patientIntake.pain_score}/10</strong></span>}
+                        <span>Allergies: <strong>{patientData.allergies}</strong></span>
+                        <span>Active Meds: <strong>{patientData.medications}</strong></span>
+                      </div>
+                      {patientIntake?.vitals && Object.values(patientIntake.vitals).some(Boolean) && (
+                        <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {patientIntake.vitals.bp && <span className="cm-pill cm-pill--active" style={{ fontSize: "0.72rem" }}>BP: {patientIntake.vitals.bp}</span>}
+                          {patientIntake.vitals.temp && <span className="cm-pill cm-pill--active" style={{ fontSize: "0.72rem" }}>Temp: {patientIntake.vitals.temp}</span>}
+                          {patientIntake.vitals.pulse && <span className="cm-pill cm-pill--active" style={{ fontSize: "0.72rem" }}>Pulse: {patientIntake.vitals.pulse}</span>}
+                          {patientIntake.vitals.spo2 && <span className="cm-pill cm-pill--active" style={{ fontSize: "0.72rem" }}>SpO2: {patientIntake.vitals.spo2}</span>}
+                          {patientIntake.vitals.sugar && <span className="cm-pill cm-pill--active" style={{ fontSize: "0.72rem" }}>Sugar: {patientIntake.vitals.sugar}</span>}
+                        </div>
+                      )}
                     </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <div style={{ padding: "12px", borderRadius: "var(--cm-radius-sm)", background: "var(--cm-surface-2)", border: "1px solid var(--cm-line)" }}>
-                        <div style={{ fontWeight: 600, fontSize: "var(--cm-text-sm)", color: "var(--cm-ink)" }}>
-                          Last Teleconsult: 14 Jan 2026
-                        </div>
-                        <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", marginTop: 2 }}>
-                          Dr. S. K. Rao · Acute Pharyngitis · Amoxicillin 500mg prescribed (completed)
-                        </div>
+
+                    {/* Uploaded Prescriptions, Lab Reports & Symptom Photos */}
+                    <div>
+                      <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#0369a1", textTransform: "uppercase", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
+                        <Paperclip size={13} /> Uploaded Prescriptions &amp; Reports ({patientAttachments.length})
                       </div>
-                      <div style={{ padding: "12px", borderRadius: "var(--cm-radius-sm)", background: "var(--cm-surface-2)", border: "1px solid var(--cm-line)" }}>
-                        <div style={{ fontWeight: 600, fontSize: "var(--cm-text-sm)", color: "var(--cm-ink)" }}>
-                          Home Lab Report: 22 Dec 2025
+                      {patientAttachments.length === 0 ? (
+                        <div style={{ padding: 14, borderRadius: 10, background: "#f8fafc", border: "1px dashed #cbd5e1", fontSize: "0.8rem", color: "#64748b", textAlign: "center" }}>
+                          No photos or PDFs uploaded by the patient yet. Files uploaded by the patient appear here automatically.
                         </div>
-                        <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", marginTop: 2 }}>
-                          CallMedex Phlebotomy · CBC &amp; Lipid Profile normal · Hb: 13.2 g/dL
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          {patientAttachments.map((att: any) => {
+                            const isImg = (att.mime_type || "").startsWith("image/");
+                            return (
+                              <div
+                                key={att.id}
+                                style={{
+                                  padding: "10px 12px",
+                                  borderRadius: 10,
+                                  background: "#ffffff",
+                                  border: "1px solid #e2e8f0",
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  gap: 10,
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                                  {isImg && att.signed_url ? (
+                                    <img
+                                      src={att.signed_url}
+                                      alt={att.title}
+                                      onClick={() => setPreviewAttachment(att)}
+                                      style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1", cursor: "pointer", flexShrink: 0 }}
+                                    />
+                                  ) : (
+                                    <div style={{ width: 42, height: 42, borderRadius: 8, background: "#e0f2fe", color: "#0369a1", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                                      <FileText size={18} />
+                                    </div>
+                                  )}
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontWeight: 700, fontSize: "0.82rem", color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                      {att.title}
+                                    </div>
+                                    <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                                      {String(att.category || "document").replace("_", " ")}
+                                      {att.notes ? ` · ${att.notes}` : ""}
+                                    </div>
+                                  </div>
+                                </div>
+                                {att.signed_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() => (isImg ? setPreviewAttachment(att) : window.open(att.signed_url, "_blank", "noopener,noreferrer"))}
+                                    className="cm-btn cm-btn--secondary cm-btn--sm"
+                                    style={{ flexShrink: 0, fontSize: "0.74rem" }}
+                                  >
+                                    <ExternalLink size={13} /> Open
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
+                      )}
+                    </div>
+
+                    {/* Real Past Consultations & CallMedex Lab Reports */}
+                    <div>
+                      <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#0369a1", textTransform: "uppercase", marginBottom: 8 }}>
+                        CallMedex EHR History · {patientData.name}
                       </div>
+                      {patientEhr.past_consultations.length === 0 && patientEhr.lab_reports.length === 0 ? (
+                        <div style={{ padding: 14, borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: "0.8rem", color: "#64748b" }}>
+                          No prior completed CallMedex consultations or lab reports on file for this patient.
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                          {patientEhr.past_consultations.map((pc: any, i: number) => (
+                            <div key={pc.id || i} style={{ padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                              <div style={{ fontWeight: 700, fontSize: "0.82rem", color: "#0f172a" }}>
+                                {pc.diagnosis || "Video Consultation"} · {pc.created_at ? new Date(pc.created_at).toLocaleDateString("en-IN") : ""}
+                              </div>
+                              <div style={{ fontSize: "0.74rem", color: "#475569", marginTop: 2 }}>
+                                {pc.doctor_name || "Doctor"} · {(pc.medicines || []).length} medicine(s)
+                              </div>
+                            </div>
+                          ))}
+                          {patientEhr.lab_reports.map((lr: any, i: number) => (
+                            <div key={lr.id || i} style={{ padding: "10px 12px", borderRadius: 10, background: "#f0fdf4", border: "1px solid #bbf7d0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                              <div>
+                                <div style={{ fontWeight: 700, fontSize: "0.82rem", color: "#14532d" }}>
+                                  {(lr.test_names || []).join(", ")}
+                                </div>
+                                <div style={{ fontSize: "0.72rem", color: "#166534" }}>
+                                  {lr.report_status || "Verified"} {lr.date ? `· ${new Date(lr.date).toLocaleDateString("en-IN")}` : ""}
+                                </div>
+                              </div>
+                              {lr.report_url && (
+                                <a href={lr.report_url} target="_blank" rel="noopener noreferrer" className="cm-btn cm-btn--secondary cm-btn--sm" style={{ fontSize: "0.74rem" }}>
+                                  <ExternalLink size={13} /> PDF
+                                </a>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1750,6 +1880,8 @@ export default function DoctorConsultationRoom({
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
+                flexWrap: "wrap",
+                gap: 12,
               }}
             >
               <div>
@@ -1762,7 +1894,7 @@ export default function DoctorConsultationRoom({
                 <div style={{ fontSize: "var(--cm-text-sm)", color: "#cbd5e1" }}>
                   {[doctorDegree, `NMC Reg: ${regNumber || "not on file"}`].filter(Boolean).join(" · ")}
                 </div>
-                <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-active)", marginTop: 2 }}>
+                <div style={{ fontSize: "var(--cm-text-xs)", color: "#93c5fd", marginTop: 2 }}>
                   CallMedex Digital Telehealth Network
                 </div>
               </div>
@@ -1797,9 +1929,9 @@ export default function DoctorConsultationRoom({
                 <div style={{ color: "var(--cm-ink-3)", textTransform: "uppercase" }}>Age / Gender</div>
                 <div style={{ fontWeight: 600, color: "var(--cm-ink)" }}>{patientData.age} / {patientData.gender}</div>
               </div>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <div style={{ color: "var(--cm-ink-3)", textTransform: "uppercase" }}>Patient Email (Mandatory)</div>
-                <div style={{ fontWeight: 600, color: "var(--cm-active)" }}>
+                <div style={{ fontWeight: 600, color: "var(--cm-active)", overflowWrap: "anywhere", wordBreak: "break-word" }}>
                   {patientEmailInput || patientData.email || "Pending verification"}
                 </div>
               </div>
@@ -1846,25 +1978,33 @@ export default function DoctorConsultationRoom({
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
                       }}
                     >
                       <div>
-                        <div style={{ fontWeight: 600, fontSize: "var(--cm-text-sm)", color: "var(--cm-ink)" }}>
-                          {idx + 1}. {med.generic_name}
+                        <div style={{ fontWeight: 600, fontSize: "var(--cm-text-sm)", color: "var(--cm-ink)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span>{idx + 1}. {med.generic_name || med.name}</span>
+                          {(med.form || med.route) && (
+                            <span style={{ fontSize: "0.7rem", fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: "#e0f2fe", color: "#0369a1", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                              {(med.form || "").toLowerCase().includes("inj") ? <Syringe size={11} /> : <Pill size={11} />}
+                              {[med.form, med.route].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
                         </div>
                         <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", marginTop: 2 }}>
-                          Instructions: {med.instructions || "After food"}
+                          Instructions: {med.instructions || med.notes || "After food"}
                         </div>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <span className="cm-pill cm-pill--active" style={{ marginRight: 6 }}>
-                          {med.dosage}
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        <span className="cm-pill cm-pill--active">
+                          {med.dosage || med.dose}
                         </span>
-                        <span className="cm-pill cm-pill--active" style={{ marginRight: 6 }}>
-                          {med.frequency}
+                        <span className="cm-pill cm-pill--active">
+                          {med.frequency || med.freq}
                         </span>
                         <span className="cm-pill cm-pill--done">
-                          {med.duration}
+                          {med.duration || med.days}
                         </span>
                       </div>
                     </div>
@@ -1873,18 +2013,24 @@ export default function DoctorConsultationRoom({
               </div>
 
               {/* Advised Lab Investigations */}
-              {(orderedLabTests.length > 0 || aiAnalysis.lab_tests) && (
+              {((aiAnalysis.lab_tests?.length > 0) || orderedLabTests.length > 0) && (
                 <div style={{ marginBottom: 24 }}>
                   <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", fontWeight: 600, textTransform: "uppercase", marginBottom: 6 }}>
                     Advised Investigations / Home Sample Collection
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {(aiAnalysis.lab_tests || orderedLabTests).map((test: string, idx: number) => (
+                    {(aiAnalysis.lab_tests?.length ? aiAnalysis.lab_tests : orderedLabTests).map((test: string, idx: number) => (
                       <span key={idx} className="cm-pill cm-pill--active">
                         {test}
                       </span>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {(aiAnalysis.followup_in_days || followupDays) && (
+                <div style={{ marginBottom: 20, padding: "10px 14px", borderRadius: 10, background: "#eff6ff", border: "1px solid #bfdbfe", fontSize: "0.84rem", color: "#1e40af", fontWeight: 600 }}>
+                  Follow-up Recommended: Review in {aiAnalysis.followup_in_days || followupDays} day(s)
                 </div>
               )}
 
@@ -1971,8 +2117,8 @@ export default function DoctorConsultationRoom({
                   )}
 
                   {rxEmailSent && (
-                    <div style={{ marginTop: 10, fontSize: "var(--cm-text-xs)", color: "var(--cm-done)", display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-                      <CheckCircle2 size={14} /> Official e-Prescription successfully delivered to {patientEmailInput || patientData.email}. A cryptographic audit trail was generated.
+                    <div style={{ marginTop: 10, fontSize: "var(--cm-text-xs)", color: "var(--cm-done)", display: "flex", alignItems: "flex-start", gap: 6, fontWeight: 600, overflowWrap: "anywhere" }}>
+                      <CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: 2 }} /> <span>Official e-Prescription successfully delivered to {patientEmailInput || patientData.email}. A cryptographic audit trail was generated.</span>
                     </div>
                   )}
                 </div>
@@ -2014,6 +2160,60 @@ export default function DoctorConsultationRoom({
           </div>
         )}
       </main>
+
+      {/* Attachment Image Lightbox Modal */}
+      {previewAttachment && previewAttachment.signed_url && (
+        <div
+          onClick={() => setPreviewAttachment(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.85)",
+            zIndex: 11000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#ffffff",
+              borderRadius: 16,
+              maxWidth: 780,
+              width: "100%",
+              maxHeight: "90dvh",
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <strong style={{ fontSize: "0.95rem", color: "#0f172a" }}>{previewAttachment.title}</strong>
+                {previewAttachment.notes && (
+                  <div style={{ fontSize: "0.76rem", color: "#64748b" }}>{previewAttachment.notes}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewAttachment(null)}
+                style={{ background: "#f1f5f9", border: "none", borderRadius: 8, width: 36, height: 36, display: "grid", placeItems: "center", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ padding: 12, overflow: "auto", textAlign: "center", background: "#0f172a" }}>
+              <img
+                src={previewAttachment.signed_url}
+                alt={previewAttachment.title}
+                style={{ maxWidth: "100%", maxHeight: "75dvh", objectFit: "contain", borderRadius: 8 }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

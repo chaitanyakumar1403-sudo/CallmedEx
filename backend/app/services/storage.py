@@ -98,7 +98,13 @@ def validate_magic_bytes(file_bytes: bytes, claimed_ext: str) -> bool:
 
 class StorageService:
     @staticmethod
-    def upload_document(user_id: str, file_bytes: bytes, ext: str, bucket: str = None) -> str:
+    def upload_document(
+        user_id: str,
+        file_bytes: bytes,
+        ext: str,
+        bucket: str = None,
+        content_type: str = "application/octet-stream",
+    ) -> str:
         """Upload to `bucket` (defaults to the private verification bucket);
         return the object path, or '' on failure."""
         bucket = bucket or settings.VERIFICATION_BUCKET
@@ -114,10 +120,11 @@ class StorageService:
             return ""
 
         path = f"{user_id}/{uuid.uuid4().hex}.{ext.lstrip('.')}"
+        ctype = content_type or "application/octet-stream"
         try:
             supabase.storage.from_(bucket).upload(
                 path, file_bytes,
-                {"contentType": "application/octet-stream", "upsert": "false"},
+                {"contentType": ctype, "upsert": "false"},
             )
             return path
         except Exception as e:
@@ -128,7 +135,7 @@ class StorageService:
                     supabase.storage.create_bucket(bucket, options={"public": False})
                     supabase.storage.from_(bucket).upload(
                         path, file_bytes,
-                        {"contentType": "application/octet-stream", "upsert": "false"},
+                        {"contentType": ctype, "upsert": "false"},
                     )
                     return path
                 except Exception as retry_err:

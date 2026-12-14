@@ -254,17 +254,99 @@ export const telemedAPI = {
   endConsultation: (consultationId: string) =>
     api.post('/telemed/end', { consultation_id: consultationId }),
 
-  finalizeConsultation: (consultationId: string, transcript: string) =>
+  finalizeConsultation: (
+    consultationId: string,
+    transcript: string,
+    structured?: {
+      diagnosis?: string;
+      medicines?: any[];
+      lab_tests?: string[];
+      clinical_notes?: string;
+      advice?: string[];
+      requires_followup?: boolean;
+      followup_in_days?: number | null;
+      vitals_recorded?: Record<string, string>;
+      send_email?: boolean;
+      patient_email?: string;
+      patient_name?: string;
+    }
+  ) =>
     api.post('/telemed/finalize', {
       consultation_id: consultationId,
       raw_transcript: transcript,
+      ...(structured || {}),
     }),
+
+  parseRxDraft: (text: string) =>
+    api.post('/telemed/parse-rx-draft', { text }),
+
+  getIntake: (params: { bookingId?: string; consultationId?: string }) => {
+    const q = new URLSearchParams();
+    if (params.bookingId) q.set('booking_id', params.bookingId);
+    if (params.consultationId) q.set('consultation_id', params.consultationId);
+    return api.get(`/telemed/intake?${q.toString()}`);
+  },
+
+  submitPreIntake: (payload: {
+    consultation_id?: string;
+    booking_id?: string;
+    symptoms: string;
+    duration?: string;
+    pain_score?: number;
+    active_medications?: string;
+    allergies?: string;
+    vitals?: Record<string, string>;
+  }) => api.post('/telemed/pre-intake', payload),
+
+  listAttachments: (params: { bookingId?: string; consultationId?: string }) => {
+    const q = new URLSearchParams();
+    if (params.bookingId) q.set('booking_id', params.bookingId);
+    if (params.consultationId) q.set('consultation_id', params.consultationId);
+    return api.get(`/telemed/attachments?${q.toString()}`);
+  },
+
+  uploadAttachment: async (formData: FormData) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const res = await fetch(`${API_BASE}/telemed/attachments`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d?.detail || 'Attachment upload failed');
+    return d;
+  },
+
+  deleteAttachment: (attachmentId: string) =>
+    api.delete(`/telemed/attachments/${attachmentId}`),
+
+  listPrescriptions: (limit?: number) =>
+    api.get(`/telemed/prescriptions${limit ? `?limit=${limit}` : ''}`),
+
+  getPrescription: (rxId: string) =>
+    api.get(`/telemed/prescriptions/${rxId}`),
+
+  getPatientContext: (patientId: string) =>
+    api.get(`/telemed/patient/${patientId}/context`),
+
+  sendRxEmail: (payload: any) =>
+    api.post('/telemed/send-rx-email', payload),
 
   getHistory: (limit?: number) =>
     api.get(`/telemed/history${limit ? `?limit=${limit}` : ''}`),
 
   getConsultation: (consultationId: string) =>
     api.get(`/telemed/${consultationId}`),
+};
+
+export const marketplaceAPI = {
+  searchTests: (q: string, category?: string, limit: number = 60) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (category) params.set('category', category);
+    params.set('limit', String(limit));
+    return api.get(`/marketplace/tests/search?${params.toString()}`, { skipAuth: true });
+  },
 };
 
 export const bookingsAPI = {

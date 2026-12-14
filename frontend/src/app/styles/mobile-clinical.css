@@ -149,10 +149,12 @@ body:has(.video-room) .cm-hud { display: none !important; }
   .video-room__frame { padding: 0; }
   .video-room__frame iframe { border-radius: 0 !important; }
   .video-room__controls {
-    justify-content: space-around; gap: 6px;
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    justify-content: space-around; gap: 6px; flex-wrap: wrap;
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
   }
-  .video-control { min-width: 48px; min-height: 48px; justify-content: center; }
+  .video-control { min-width: 48px; min-height: 48px; padding: 8px 10px; justify-content: center; }
+  .video-control span { display: block; font-size: 0.64rem; line-height: 1.1; }
+  .video-control--end { padding: 8px 16px; }
   /* The overlay is already full screen; iOS cannot fullscreen a div anyway. */
   .video-control--fs { display: none; }
 }
