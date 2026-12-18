@@ -14,6 +14,7 @@ import uuid
 from typing import List, Optional
 
 from app.database import supabase
+from app.utils.slot_time import slot_hhmm_ist
 from app.services.processing_center import haversine_km
 
 logger = logging.getLogger(__name__)
@@ -239,11 +240,7 @@ _RELEASED = {"cancelled", "completed", "no_provider", "needs_manual_assignment",
 
 def _slot_hhmm(booking: dict) -> str:
     """The booking's collection time, HH:MM IST ('' if it has none)."""
-    parts = (booking.get("slot_id") or "").split("|")
-    if len(parts) == 3 and ":" in parts[2]:
-        return parts[2][:5]
-    start = booking.get("slot_start") or ""
-    return start.split("T")[1][:5] if "T" in start else ""
+    return slot_hhmm_ist(booking)
 
 
 def _roster_state(roster_date: str):

@@ -191,6 +191,18 @@ class PaymentService:
             except Exception:
                 pass
 
+        # final_amount is only ever written by the server (lab bookings priced
+        # in bookings.create_booking, nurse visits in nurse_dispatch). It wins
+        # over booking_tests, whose per-test rows cannot express a package
+        # price or the 30% add-on offer.
+        if booking.get("final_amount") is not None:
+            try:
+                server_amount = round(float(booking["final_amount"]), 2)
+                if server_amount > 0:
+                    return server_amount
+            except (TypeError, ValueError):
+                pass
+
         priced = (
             supabase.table("booking_tests")
             .select("price_charged")

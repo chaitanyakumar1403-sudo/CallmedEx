@@ -14,6 +14,7 @@ from typing import List, Optional
 import logging
 from app.config import settings
 from app.database import supabase
+from app.utils.slot_time import slot_hhmm_ist
 from app.services.otp import OTPService
 from app.services.email import EmailService
 from app.utils.personas import is_test_persona
@@ -2420,13 +2421,11 @@ class UniversalDispatchEngine:
                 "closed_reason": "booking_closed",
             }
 
-        slot_time = ""
-        if booking_row:
-            parts = (booking_row.get("slot_id") or "").split("|")
-            if len(parts) == 3 and ":" in parts[2]:
-                slot_time = parts[2][:5]
-            elif "T" in (booking_row.get("slot_start") or ""):
-                slot_time = booking_row["slot_start"].split("T")[1][:5]
+        # The dispatch row's own slot_time is IST; else derive it in IST
+        # (a raw slot_start slice is UTC and showed an 08:00 visit as 2:30 AM).
+        slot_time = str(dispatch.get("slot_time") or "")[:5] or (
+            slot_hhmm_ist(booking_row) if booking_row else ""
+        )
 
         provider_location = None
 

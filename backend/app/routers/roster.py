@@ -450,7 +450,7 @@ async def my_nurse_jobs(
             "service_name": procedure_name,
             "procedure": procedure_name,
             "scheduled_date": job.get("scheduled_for") or b_data.get("collection_date") or today_str,
-            "total_price": b_data.get("total_price") or 450,
+            "total_price": b_data.get("total_price") or 0,
             "dispatch_id": job.get("id"),
             "offer_id": job.get("_offer_id"),
             "awaiting_confirmation": bool(job.get("_awaiting_confirmation") or job.get("status") in ("searching", "notified")),

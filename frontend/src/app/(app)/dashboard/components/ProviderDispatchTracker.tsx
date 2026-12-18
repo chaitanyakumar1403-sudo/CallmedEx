@@ -210,10 +210,19 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
         setTasks(filtered);
         const done = all.filter((t: DispatchTask) => t.status === "completed");
         setCompletedToday(done.length);
-        // Find current in-progress task (using filtered array so stale tasks are excluded)
-        const active = filtered.find((t: DispatchTask) =>
-          ["provider_accepted", "en_route", "arrived", "in_progress"].includes(t.status)
-        );
+        // The active task is the visit actually under way, else the SOONEST
+        // accepted one. A nurse/collector holds several accepted advance visits
+        // (series days, other patients), each with its own doorstep OTP; taking
+        // whichever came first in the list made them enter the patient's code
+        // against a different visit, and it was rejected as invalid.
+        const STAGE: Record<string, number> = { in_progress: 0, arrived: 1, en_route: 2, provider_accepted: 3 };
+        const when = (t: DispatchTask) => {
+          const ms = t.slot_start ? Date.parse(t.slot_start) : NaN;
+          return Number.isNaN(ms) ? Date.parse(t.scheduled_for || t.created_at) || Infinity : ms;
+        };
+        const active = filtered
+          .filter((t: DispatchTask) => t.status in STAGE)
+          .sort((a: DispatchTask, b: DispatchTask) => STAGE[a.status] - STAGE[b.status] || when(a) - when(b))[0];
         setActiveTask(active || null);
       }
     } catch (e) { console.error(e); }

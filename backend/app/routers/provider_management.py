@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File
 from pydantic import BaseModel, Field
 from app.middleware.auth import get_current_user, get_optional_current_user
 from app.database import supabase
+from app.utils.slot_time import slot_date_ist, slot_hhmm_ist
 from app.models.schemas import APIResponse
 from app.services import provider_modes
 from app.services.doctor_branches import resolve_branch, doctor_branch_shifts
@@ -1593,11 +1594,8 @@ async def get_available_slots(
             .execute()
         )
         for b in (bookings_result.data or []):
-            parts = (b.get("slot_id") or "").split("|")
-            if len(parts) == 3 and parts[1] == target_date and ":" in parts[2]:
-                booked_slots.add(parts[2][:5])
-            elif b.get("slot_start") and "T" in b["slot_start"]:
-                booked_slots.add(b["slot_start"].split("T")[1][:5])
+            if slot_date_ist(b) == target_date and slot_hhmm_ist(b):
+                booked_slots.add(slot_hhmm_ist(b))
     except Exception as e:
         logger.warning(f"Could not read booked slots for {provider_id} on {target_date}: {e}")
 

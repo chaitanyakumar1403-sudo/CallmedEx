@@ -1104,9 +1104,11 @@ function DiagnosticsContent() {
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8, borderTop: "1px solid #f1f5f9" }}>
                         <div>
                           <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-                            <span style={{ color: "#94a3b8", textDecoration: "line-through", fontSize: "0.76rem" }}>
-                              ₹{t.mrp.toLocaleString("en-IN")}
-                            </span>
+                            {t.mrp > t.price && (
+                              <span style={{ color: "#94a3b8", textDecoration: "line-through", fontSize: "0.76rem" }}>
+                                ₹{t.mrp.toLocaleString("en-IN")}
+                              </span>
+                            )}
                             <span style={{ fontSize: "1.15rem", fontWeight: 800, color: "#0f172a" }}>
                               ₹{t.price.toLocaleString("en-IN")}
                             </span>
@@ -1688,7 +1690,6 @@ function DiagnosticsContent() {
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {filteredModalTests.map((item: DiagnosticScopeItem) => {
-                    const mrp = Math.round(item.price * 1.3);
                     return (
                       <div
                         key={item.id}
@@ -1731,9 +1732,6 @@ function DiagnosticsContent() {
 
                         <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
                           <div style={{ textAlign: "right" }}>
-                            <div style={{ color: "#94a3b8", textDecoration: "line-through", fontSize: "0.78rem" }}>
-                              ₹{mrp.toLocaleString("en-IN")}
-                            </div>
                             <div style={{ fontSize: "1.25rem", fontWeight: 900, color: "#0f172a" }}>
                               ₹{item.price.toLocaleString("en-IN")}
                             </div>

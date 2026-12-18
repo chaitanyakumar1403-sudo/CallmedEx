@@ -122,7 +122,7 @@ def _home_booking(**overrides):
         provider_id="", provider_type="",
         service_type=ServiceType.LAB_TEST,
         slot_id="", preferred_date=FUTURE_DATE,
-        selected_tests=["CBC"], total_price=350,
+        selected_tests=["COMPLETE BLOOD PICTURE"], total_price=450,  # sheet price
         city="Hyderabad", home=True,
     )
     fields.update(overrides)
@@ -137,7 +137,7 @@ async def test_home_collection_booking_gets_a_centre_and_samples(fake_db):
     _seed_home_capable_provider(fake_db, cid_catalog, city="hyderabad")
     centre_id = _seed_centre(fake_db, "HYD-01", "hyderabad")
     _seed_area(fake_db, centre_id, "hyderabad")
-    _seed_home_service(fake_db, "CBC", "Complete Blood Count")
+    _seed_home_service(fake_db, "CBC", "COMPLETE BLOOD PICTURE")
 
     patient_id = str(uuid.uuid4())
     booking = _home_booking(catalog_id=cid_catalog)
@@ -173,28 +173,27 @@ async def test_home_collection_booking_gets_a_centre_and_samples(fake_db):
 
 
 @pytest.mark.asyncio
-async def test_an_unmatched_selected_test_is_skipped_not_invented(fake_db):
-    """A test name that matches no home_services row must not silently vanish
-    as a made-up sample, but must also not take the whole booking down."""
+async def test_an_unpriced_selected_test_is_refused_not_billed(fake_db):
+    """A name that is not on the CallMedex price list cannot be booked: it has
+    no price the server could charge, so the booking is refused outright and
+    nothing is written (it used to be booked and silently never collected)."""
+    from fastapi import HTTPException
     cid_catalog = _seed_catalog(fake_db, "Complete Blood Count", "cbc")
     _seed_home_capable_provider(fake_db, cid_catalog, city="hyderabad")
     centre_id = _seed_centre(fake_db, "HYD-01", "hyderabad")
     _seed_area(fake_db, centre_id, "hyderabad")
-    _seed_home_service(fake_db, "CBC", "Complete Blood Count")
+    _seed_home_service(fake_db, "CBC", "COMPLETE BLOOD PICTURE")
 
     booking = _home_booking(
-        catalog_id=cid_catalog, selected_tests=["CBC", "Some Discontinued Test"]
+        catalog_id=cid_catalog, selected_tests=["COMPLETE BLOOD PICTURE", "Some Discontinued Test"]
     )
-    result = await create_booking(
-        booking, current_user={"sub": str(uuid.uuid4()), "role": "patient", "full_name": "X"}
-    )
-    assert result.success
-
-    # One resolvable test -> one booking_tests row -> one sample. The
-    # unresolved entry produced nothing, but nothing crashed either.
-    assert len(fake_db.db["booking_tests"]) == 1
-    assert len(fake_db.db["samples"]) == 1
-    assert fake_db.db["bookings"][0]["processing_center_id"] == centre_id
+    with pytest.raises(HTTPException) as exc:
+        await create_booking(
+            booking, current_user={"sub": str(uuid.uuid4()), "role": "patient", "full_name": "X"}
+        )
+    assert exc.value.status_code == 422
+    assert "Some Discontinued Test" in exc.value.detail
+    assert fake_db.db.get("bookings", []) == []
 
 
 # ── 2. Unserviced city: booking still succeeds, no centre, no samples ───────
@@ -205,7 +204,7 @@ async def test_unserviced_city_booking_still_succeeds(fake_db):
     # A home-capable partner exists in Rajahmundry (old marketplace), but no
     # processing centre covers it (new processing-centre layer).
     _seed_home_capable_provider(fake_db, cid_catalog, city="rajahmundry")
-    _seed_home_service(fake_db, "CBC", "Complete Blood Count")
+    _seed_home_service(fake_db, "CBC", "COMPLETE BLOOD PICTURE")
 
     booking = _home_booking(catalog_id=cid_catalog, city="Rajahmundry")
     result = await create_booking(
@@ -247,7 +246,7 @@ async def test_walk_in_required_booking_is_left_alone(fake_db):
     fake_db.db.setdefault("organizations", []).append({"id": str(uuid.uuid4()), "user_id": pid})
 
     booking = _home_booking(
-        catalog_id=cid_catalog, service_type=ServiceType.IMAGING, selected_tests=["MRI"],
+        catalog_id=cid_catalog, service_type=ServiceType.IMAGING, selected_tests=["MRI - BRAIN"], total_price=None,
     )
     result = await create_booking(
         booking, current_user={"sub": str(uuid.uuid4()), "role": "patient", "full_name": "Z"}
@@ -299,7 +298,7 @@ async def test_patient_response_leaks_no_centre_identity(fake_db):
     _seed_home_capable_provider(fake_db, cid_catalog, city="hyderabad")
     centre_id = _seed_centre(fake_db, "HYD-01", "hyderabad")
     _seed_area(fake_db, centre_id, "hyderabad")
-    _seed_home_service(fake_db, "CBC", "Complete Blood Count")
+    _seed_home_service(fake_db, "CBC", "COMPLETE BLOOD PICTURE")
 
     booking = _home_booking(catalog_id=cid_catalog)
     result = await create_booking(
@@ -328,12 +327,12 @@ async def test_a_package_selection_expands_into_its_component_tests(fake_db):
     _seed_home_capable_provider(fake_db, cid_catalog, city="hyderabad")
     centre_id = _seed_centre(fake_db, "HYD-01", "hyderabad")
     _seed_area(fake_db, centre_id, "hyderabad")
-    _seed_home_service(fake_db, "CBC", "CBC")
+    _seed_home_service(fake_db, "CBC", "COMPLETE BLOOD PICTURE")
     _seed_home_service(fake_db, "ESR", "Erythrocyte Sedimentation Rate (ESR)")
     _seed_health_package(fake_db, "Fever Profile - Basic",
-                          ["CBC", "Erythrocyte Sedimentation Rate (ESR)", "Some Retired Test"])
+                          ["COMPLETE BLOOD PICTURE", "Erythrocyte Sedimentation Rate (ESR)", "Some Retired Test"])
 
-    booking = _home_booking(catalog_id=cid_catalog, selected_tests=["Fever Profile - Basic"])
+    booking = _home_booking(catalog_id=cid_catalog, selected_tests=["Fever Profile - Basic"], total_price=None)
     result = await create_booking(
         booking, current_user={"sub": str(uuid.uuid4()), "role": "patient", "full_name": "P"}
     )
@@ -357,10 +356,10 @@ async def test_a_package_and_an_overlapping_individual_test_are_not_double_bille
     _seed_home_capable_provider(fake_db, cid_catalog, city="hyderabad")
     centre_id = _seed_centre(fake_db, "HYD-01", "hyderabad")
     _seed_area(fake_db, centre_id, "hyderabad")
-    _seed_home_service(fake_db, "CBC", "CBC")
-    _seed_health_package(fake_db, "Fever Profile - Basic", ["CBC"])
+    _seed_home_service(fake_db, "CBC", "COMPLETE BLOOD PICTURE")
+    _seed_health_package(fake_db, "Fever Profile - Basic", ["COMPLETE BLOOD PICTURE"])
 
-    booking = _home_booking(catalog_id=cid_catalog, selected_tests=["CBC", "Fever Profile - Basic"])
+    booking = _home_booking(catalog_id=cid_catalog, selected_tests=["COMPLETE BLOOD PICTURE", "Fever Profile - Basic"], total_price=None)
     result = await create_booking(
         booking, current_user={"sub": str(uuid.uuid4()), "role": "patient", "full_name": "Q"}
     )

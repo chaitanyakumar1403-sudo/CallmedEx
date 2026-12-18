@@ -56,6 +56,8 @@ function findMasterCatalogItem(idOrName: string) {
     ...(masterCatalog.ultrasounds || []),
     ...(masterCatalog.dopplers || []),
     ...(masterCatalog.cardiology || []),
+    ...(masterCatalog.mri || []),
+    ...(masterCatalog.ct_scans || []),
   ];
   return (
     allCategories.find(
@@ -262,7 +264,7 @@ function BookingPageContent() {
   };
 
   // Multi-test total price
-  const multiTestTotal = selectedTests.reduce((sum, t) => sum + (t.price || 0), 0);
+  const multiTestTotal = selectedTests.reduce((sum, t) => sum + (t.price || t.base_price || 0), 0);
 
   // Resolve the single test the patient already saw priced on /diagnostics.
   // This is display-only — which partner actually fulfils it is resolved
@@ -287,7 +289,13 @@ function BookingPageContent() {
       .then((data) => {
         if (data.test && data.fulfilment) {
           const resolvedName = (nameParam && nameParam !== "lab_1") ? nameParam : (catalogMatch?.name || data.test.name);
-          const resolvedPrice = Number(priceParam) || catalogMatch?.price || data.fulfilment.price || 599;
+          // The CallMedex price list wins over a price carried in the URL; a test
+          // nobody has priced is not offered rather than quoted at a made-up figure.
+          const resolvedPrice = catalogMatch?.price || data.fulfilment.price || Number(priceParam) || 0;
+          if (resolvedPrice <= 0) {
+            setDeepLinkedTest(null);
+            return;
+          }
           const test = {
             id: targetParam,
             name: resolvedName,
@@ -303,7 +311,7 @@ function BookingPageContent() {
           const test = {
             id: targetParam,
             name: (nameParam && nameParam !== "lab_1") ? nameParam : catalogMatch.name,
-            price: Number(priceParam) || catalogMatch.price,
+            price: catalogMatch.price || Number(priceParam),
             description: catalogMatch.category || "",
             catalog_id: targetParam,
             walk_in_required: isWalkin,
@@ -320,7 +328,7 @@ function BookingPageContent() {
           const test = {
             id: targetParam,
             name: (nameParam && nameParam !== "lab_1") ? nameParam : catalogMatch.name,
-            price: Number(priceParam) || catalogMatch.price,
+            price: catalogMatch.price || Number(priceParam),
             description: catalogMatch.category || "",
             catalog_id: targetParam,
             walk_in_required: isWalkin,
@@ -413,7 +421,7 @@ function BookingPageContent() {
           if (serviceParam) {
             const catalogMatch = findMasterCatalogItem(serviceParam);
             const resolvedName = (nameParam && nameParam !== "lab_1") ? nameParam : (catalogMatch?.name || serviceParam);
-            const resolvedPrice = Number(priceParam) || catalogMatch?.price || 3500;
+            const resolvedPrice = catalogMatch?.price || Number(priceParam) || 0;
             const singleItem = {
               id: serviceParam,
               name: resolvedName,
@@ -433,7 +441,7 @@ function BookingPageContent() {
             const targetId = serviceParam || nameParam || "lab_test";
             const catalogMatch = findMasterCatalogItem(targetId);
             const resolvedName = (nameParam && nameParam !== "lab_1") ? nameParam : (catalogMatch?.name || serviceParam || "Diagnostic Test");
-            const resolvedPrice = Number(priceParam) || catalogMatch?.price || 3500;
+            const resolvedPrice = catalogMatch?.price || Number(priceParam) || 0;
             const isWalkin = modeParam === "walkin";
             const singleItem = {
               id: targetId,
@@ -475,7 +483,12 @@ function BookingPageContent() {
   // Auto-add package and any 30% discounted add-ons to selectedTests when arriving from /packages page
   useEffect(() => {
     if (packageParam && bookingType === "lab" && step === 2) {
-      const pkgPrice = Number(priceParam) || 0;
+      // Prices come from the published lists (the server prices the booking
+      // from the same lists); the URL only says WHAT was picked.
+      const pkgRow = (healthPackagesCatalog as any[]).find((p) => p.name === packageParam);
+      const pkgPrice = pkgRow
+        ? (planTypeParam === "couple" && pkgRow.couple_price ? pkgRow.couple_price : pkgRow.single_price || pkgRow.price)
+        : Number(priceParam) || 0;
       const alreadyAdded = selectedTests.some((t) => t.isPackage || t.name === packageParam);
       if (!alreadyAdded) {
         const pkgDisplayName = planTypeParam === "couple" ? `${packageParam} (Couple Plan)` : packageParam;
@@ -489,9 +502,12 @@ function BookingPageContent() {
             if (Array.isArray(parsedAddons)) {
               parsedAddons.forEach((addon: any) => {
                 if (addon && addon.name && addon.price !== undefined) {
+                  const baseName = String(addon.name).replace(/ \(Add-on 30% OFF\)$/, "");
+                  const listed = (labTestCatalog as any[]).find((t) => t.name === baseName);
                   initialItems.push({
                     name: addon.name,
-                    price: Number(addon.price) || 0,
+                    // 30% off the listed price — same rounding as the add-on modal and the server.
+                    price: listed ? Math.round(listed.price * 0.7) : Number(addon.price) || 0,
                     description: "Add-on Test (30% OFF Applied)",
                     isAddon: true,
                   });
@@ -910,7 +926,11 @@ function BookingPageContent() {
       }
 
       const bookingId = data?.data?.id || data?.data?.booking?.id;
-      const payableAmt = selectedTests.length > 0 ? multiTestTotal : (packageParam ? (Number(priceParam) || 0) : selectedTest?.price || selectedDoctor?.fee || 0);
+      // Pay what the server booked (it prices lab items itself), not the page's figure.
+      const bookedTotal = Number(data?.data?.total_price);
+      const payableAmt = Number.isFinite(bookedTotal) && bookedTotal > 0
+        ? bookedTotal
+        : selectedTests.length > 0 ? multiTestTotal : (packageParam ? (Number(priceParam) || 0) : selectedTest?.price || selectedDoctor?.fee || 0);
       if (bookingId && payableAmt > 0 && paymentMethod !== "cash" && payConfig.payments_enabled) {
         const payRes = await settleBookingPayment({
           bookingId,
@@ -1874,7 +1894,7 @@ function BookingPageContent() {
                   </span>
                 </div>
                 <span style={{ fontWeight: 800, color: "#059669", fontSize: "1.1rem" }}>
-                  ₹{Number(priceParam || 0).toLocaleString("en-IN")}
+                  ₹{Number(selectedTests.find((t) => t.isPackage)?.price ?? priceParam ?? 0).toLocaleString("en-IN")}
                 </span>
               </div>
             )}

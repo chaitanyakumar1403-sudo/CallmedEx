@@ -433,7 +433,8 @@ export default function PatientDashboard() {
   // scheduled booking's dispatch_requests row appears later, asynchronously,
   // with nothing to tell this tab it now exists.
   useEffect(() => {
-    if (activeDispatchId) return;
+    // Runs even with a stored dispatch: the card must follow the SOONEST live
+    // visit, or the patient reads out a later visit's OTP and it is rejected.
     // Home COLLECTION was the only kind looked for, so a home VISIT — a
     // physiotherapist, dietitian, nurse or doctor coming to the patient — was
     // never discovered here. Its dispatch_id reached this page only via the
@@ -456,6 +457,15 @@ export default function PatientDashboard() {
           b.service_type === "home_collection")
     );
     if (candidates.length === 0) return;
+    // Soonest visit first: each visit (every day of a nursing series) has its
+    // own doorstep OTP, and the card must show the code for the visit that is
+    // actually next — not whichever booking happened to come first.
+    const slotMs = (b: any) => {
+      // An urgent "now" visit has no slot; its creation time is its start.
+      const ms = Date.parse(b.slot_start || b.collection_date || b.created_at || "");
+      return Number.isNaN(ms) ? Infinity : ms;
+    };
+    candidates.sort((a, b) => slotMs(a) - slotMs(b));
 
     const token = localStorage.getItem("token");
     const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -468,8 +478,10 @@ export default function PatientDashboard() {
           });
           const data = await res.json();
           if (data.success && data.dispatch_id) {
-            localStorage.setItem("activeDispatchId", data.dispatch_id);
-            setActiveDispatchId(data.dispatch_id);
+            if (data.dispatch_id !== activeDispatchId) {
+              localStorage.setItem("activeDispatchId", data.dispatch_id);
+              setActiveDispatchId(data.dispatch_id);
+            }
             return;
           }
         } catch (e) {
@@ -482,6 +494,11 @@ export default function PatientDashboard() {
     const interval = setInterval(discover, 15000);
     return () => clearInterval(interval);
   }, [bookings, activeDispatchId]);
+
+  // A code belongs to one visit: never keep showing it once the card switches.
+  useEffect(() => {
+    setPatientOtp(null);
+  }, [activeDispatchId]);
 
   // Poll for live tracking if active dispatch exists
   useEffect(() => {
@@ -760,6 +777,10 @@ export default function PatientDashboard() {
           service_type: reorderBooking.service_type || "lab_test",
           slot_id: `reorder|${yyyymmdd}|${hhmm}`,
           notes: `Quick Re-Order of ${reorderBooking.notes || reorderBooking.service_type}`,
+          // Same tests again; the server prices them at today's rates.
+          selected_tests: Array.isArray(reorderBooking.selected_tests) && reorderBooking.selected_tests.length > 0
+            ? reorderBooking.selected_tests
+            : undefined,
           total_price: reorderBooking.total_price || 0
         })
       });

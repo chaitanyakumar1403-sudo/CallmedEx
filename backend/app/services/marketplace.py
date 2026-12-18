@@ -263,12 +263,8 @@ class MarketplaceService:
                 logger.error(f"catalog load failed: {e}")
                 rows = list(MarketplaceService._catalog_cache or [])
 
-        # Seamlessly merge canonical radiology master services if not present in DB
-        existing_slugs = {str(r.get("slug", "")).lower() for r in rows}
-        existing_names = {str(r.get("name", "")).lower() for r in rows}
-        for cr in CANONICAL_RADIOLOGY_SERVICES:
-            if cr["slug"].lower() not in existing_slugs and cr["name"].lower() not in existing_names:
-                rows.append(dict(cr))
+        # The active service_catalog IS the price list (database/task17_callmedex_price_list.sql);
+        # generic radiology placeholders are no longer merged into search results.
 
         MarketplaceService._catalog_cache = rows
         MarketplaceService._catalog_cached_at = now
@@ -378,11 +374,13 @@ class MarketplaceService:
             + data.get("ultrasounds", [])
             + data.get("dopplers", [])
             + data.get("cardiology", [])
+            + data.get("mri", [])
+            + data.get("ct_scans", [])
         )
         for item in all_items:
             if str(item.get("id", "")).lower() == t_low or str(item.get("name", "")).lower() == t_low:
                 price = float(item.get("price") or 0.0)
-                mrp = float(item.get("mrp") or (price * 1.25))
+                mrp = float(item.get("mrp") or price)
                 return {
                     "id": item.get("id"),
                     "name": item.get("name"),
@@ -447,6 +445,9 @@ class MarketplaceService:
             test = MarketplaceService._find_in_master_catalog(catalog_id or query)
             if not test:
                 test_title = str(catalog_id or query or "Lab Test").strip()
+                # Reached only by free text that is not on the price list -- in
+                # practice a health-package name, whose price the booking page
+                # takes from the package itself. Every listed test resolves above.
                 test = {
                     "id": catalog_id or query or "cat-default",
                     "name": test_title,

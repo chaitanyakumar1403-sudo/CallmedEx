@@ -35,15 +35,6 @@ interface PackageAddonModalProps {
   ) => void;
 }
 
-// Key imaging add-ons highlighted from CALL MedEx ONLINE.xls & callmedex_master_catalog.json
-const FEATURED_IMAGING_ADDONS = [
-  { name: "Ultrasound Scan (USG Abdomen & Pelvis)", mrp: 1500, price: 1200 },
-  { name: "ECG (12-Lead Electrocardiogram)", mrp: 400, price: 300 },
-  { name: "2D Echo (Echocardiography with Doppler)", mrp: 2000, price: 1600 },
-  { name: "TMT (Treadmill Stress Test)", mrp: 2400, price: 1800 },
-  { name: "Color Doppler Study (Single Limb / Carotid)", mrp: 3200, price: 2500 },
-  { name: "Digital Chest X-Ray (PA View)", mrp: 650, price: 500 },
-];
 
 export default function PackageAddonModal({
   packageItem,
@@ -70,7 +61,7 @@ export default function PackageAddonModal({
   const allAvailableTests = useMemo(() => {
     const catalogTests = (masterCatalog?.lab_tests || []).map((t: any) => ({
       name: t.name,
-      mrp: t.mrp || Math.round((t.price || 0) * 1.25),
+      mrp: t.mrp || t.price || 0,
       price: t.price || 0,
     }));
     const catalogImaging = [
@@ -78,14 +69,15 @@ export default function PackageAddonModal({
       ...(masterCatalog?.ultrasounds || []),
       ...(masterCatalog?.dopplers || []),
       ...(masterCatalog?.cardiology || []),
+      ...(masterCatalog?.mri || []),
+      ...(masterCatalog?.ct_scans || []),
     ].map((t: any) => ({
       name: t.name,
-      mrp: t.mrp || Math.round((t.price || 0) * 1.25),
+      mrp: t.mrp || t.price || 0,
       price: t.price || 0,
     }));
 
     const combined = [
-      ...FEATURED_IMAGING_ADDONS,
       ...catalogTests,
       ...catalogImaging,
       ...labTestsCatalog.map((t) => ({ name: t.name, mrp: t.mrp, price: t.price })),
@@ -107,8 +99,7 @@ export default function PackageAddonModal({
 
     if (activeCategory === "recommended") {
       list = [
-        ...FEATURED_IMAGING_ADDONS,
-        ...allAvailableTests.filter((t) => {
+          ...allAvailableTests.filter((t) => {
           const n = t.name.toLowerCase();
           return (
             n.includes("vitamin d") ||

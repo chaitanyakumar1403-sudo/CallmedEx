@@ -150,7 +150,7 @@ export function ActiveTaskPanel({
           <Field
             label="Patient OTP"
             id={`otp-${task.id}`}
-            hint="Ask the patient for the 6-digit code sent to their phone"
+            hint="Ask the patient for the 6-digit code shown on their CallMedex dashboard"
             error={otpError}
           >
             <TextInput
@@ -160,7 +160,7 @@ export function ActiveTaskPanel({
               maxLength={6}
               placeholder="6-digit code"
               value={otp}
-              onChange={(e) => onOtpChange(e.target.value)}
+              onChange={(e) => onOtpChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
             />
           </Field>
           <Button

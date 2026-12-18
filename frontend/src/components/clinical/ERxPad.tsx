@@ -18,13 +18,12 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
-import { telemedAPI, marketplaceAPI } from '@/lib/api';
+import { telemedAPI } from '@/lib/api';
 import {
   DIAGNOSTIC_CATEGORY_FILTERS,
   DiagnosticCatalogTest,
   getAllLocalDiagnosticTests,
   searchLocalDiagnosticTests,
-  mergeRemoteDiagnosticTests,
 } from '@/lib/diagnosticCatalog';
 
 export interface ERxMedicine {
@@ -200,8 +199,6 @@ export default function ERxPad({
   // Lab test catalog search state
   const [labQuery, setLabQuery] = useState('');
   const [labCat, setLabCat] = useState('all');
-  const [remoteLabs, setRemoteLabs] = useState<any[]>([]);
-  const [searchingRemote, setSearchingRemote] = useState(false);
 
   // Notify parent when there's an un-added draft medicine typed
   useEffect(() => {
@@ -241,47 +238,13 @@ export default function ERxPad({
     };
   }, []);
 
-  // Debounced live search against /api/marketplace/tests/search
-  useEffect(() => {
-    const q = labQuery.trim();
-    if (q.length < 2) {
-      setRemoteLabs([]);
-      setSearchingRemote(false);
-      return;
-    }
-    let cancelled = false;
-    setSearchingRemote(true);
-    const timer = setTimeout(async () => {
-      try {
-        const res = await marketplaceAPI.searchTests(q, undefined, 250);
-        if (!cancelled && Array.isArray(res?.tests)) {
-          setRemoteLabs(res.tests);
-        }
-      } catch {
-        // local catalog remains available
-      } finally {
-        if (!cancelled) setSearchingRemote(false);
-      }
-    }, 220);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [labQuery]);
-
   const totalCatalogCount = useMemo(() => getAllLocalDiagnosticTests().length, []);
 
-  const displayedLabResults: DiagnosticCatalogTest[] = useMemo(() => {
-    const local = searchLocalDiagnosticTests(labQuery, labCat);
-    if (labQuery.trim().length >= 2 && remoteLabs.length > 0) {
-      const merged = mergeRemoteDiagnosticTests(local, remoteLabs);
-      if (labCat && labCat !== 'all') {
-        return merged.filter((t) => t.categoryKey === labCat);
-      }
-      return merged;
-    }
-    return local;
-  }, [labQuery, labCat, remoteLabs]);
+  // Only the CallMedex price list (generated from the owner's sheet) may be prescribed.
+  const displayedLabResults: DiagnosticCatalogTest[] = useMemo(
+    () => searchLocalDiagnosticTests(labQuery, labCat),
+    [labQuery, labCat]
+  );
 
   const scheduleXWarning = useMemo(() => {
     const hay = `${newMed.generic_name} ${medicines.map((m) => m.generic_name).join(' ')}`.toLowerCase();
@@ -1008,13 +971,8 @@ export default function ERxPad({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <FlaskConical size={14} color="#0284c7" />
-            CallMedex Lab Tests &amp; Scans ({labTests.length} selected · {totalCatalogCount}+ searchable)
+            CallMedex Lab Tests &amp; Scans ({labTests.length} selected · {totalCatalogCount} searchable)
           </span>
-          {searchingRemote && (
-            <span style={{ fontSize: '0.72rem', color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Loader2 size={12} className="animate-spin" /> Searching catalog...
-            </span>
-          )}
         </div>
 
         {/* Selected Lab Tests Pills */}

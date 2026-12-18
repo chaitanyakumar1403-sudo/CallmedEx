@@ -1,2422 +1,6956 @@
 [
   {
-    "name": "1,25 Dihydroxy Vitamin D",
-    "mrp": 4375,
-    "price": 3500.0
+    "code": "CME_404",
+    "name": "(1,3)-BETA-D-GLUCAN",
+    "mrp": 12000.0,
+    "price": 12000.0
   },
   {
-    "name": "17 Alpha Hydroxy Progesteron",
-    "mrp": 1875,
-    "price": 1500.0
+    "code": "CME_776",
+    "name": "17-HYDROXYCORTICOSTEROIDS 24 HOUR URINE",
+    "mrp": 1800.0,
+    "price": 1800.0
   },
   {
-    "name": "17 Hydroxy Corticosteroids, Urine 24H",
-    "mrp": 1875,
-    "price": 1500.0
+    "code": "CME_90",
+    "name": "17-HYDROXYPROGESTERONE ( 17-OHP) STIMULATION BY ACTH",
+    "mrp": 1800.0,
+    "price": 1800.0
   },
   {
-    "name": "17-Ketosteroids, Urine 24H",
-    "mrp": 12500,
-    "price": 10000.0
+    "code": "CME_896",
+    "name": "17-HYDROXYPROGESTERONE (17-OHP), NEWBORN SCREEN CAH SCREEN",
+    "mrp": 1800.0,
+    "price": 1800.0
   },
   {
-    "name": "25 Hydroxy Vitamin D",
-    "mrp": 1875,
-    "price": 1500.0
+    "code": "CME_178",
+    "name": "17-HYDROXYPROGESTRONE",
+    "mrp": 1800.0,
+    "price": 1800.0
   },
   {
-    "name": "5 Hydroxy Indole Acetic Acid, 24 Urine",
-    "mrp": 4462,
-    "price": 3570.0
+    "code": "CME_711",
+    "name": "17-KETOSTEROIDS 24 HOUR URINE",
+    "mrp": 12000.0,
+    "price": 12000.0
   },
   {
-    "name": "Absolute Eosinophil Count (AEC)",
-    "mrp": 188,
-    "price": 150.0
+    "code": "CME_62",
+    "name": "24 Hrs SPOT URINE POTASSIUM",
+    "mrp": 600.0,
+    "price": 600.0
   },
   {
-    "name": "Absolute Lymphocyte Count",
-    "mrp": 388,
-    "price": 310.0
+    "code": "CME_174",
+    "name": "24 Hrs URINE CALCIUM",
+    "mrp": 280.0,
+    "price": 280.0
   },
   {
-    "name": "Absolute Monocyte Count",
-    "mrp": 388,
-    "price": 310.0
+    "code": "CME_692",
+    "name": "24 Hrs URINE CHLORIDE",
+    "mrp": 492.0,
+    "price": 492.0
   },
   {
-    "name": "Absolute Neutrophil Count (ANC)",
-    "mrp": 388,
-    "price": 310.0
+    "code": "CME_108",
+    "name": "24 Hrs URINE CREATININE",
+    "mrp": 316.0,
+    "price": 316.0
   },
   {
-    "name": "Acetone (Ketone), Urine",
-    "mrp": 125,
-    "price": 100.0
+    "code": "CME_154",
+    "name": "24 Hrs URINE MAGNESIUM",
+    "mrp": 1836.0,
+    "price": 1836.0
   },
   {
-    "name": "Acetylcholine Receptor Antibody",
-    "mrp": 4088,
-    "price": 3270.0
+    "code": "CME_194",
+    "name": "24 Hrs URINE MICROALBUMINURIA",
+    "mrp": 1980.0,
+    "price": 1980.0
   },
   {
-    "name": "Activated Partial Thromboplastin Time (APTT)",
-    "mrp": 375,
-    "price": 300.0
+    "code": "CME_1363",
+    "name": "24 hrs urine microprotein",
+    "mrp": 540.0,
+    "price": 540.0
   },
   {
-    "name": "Activated Protein C (APC) Resistance Test,Plasma",
-    "mrp": 5738,
-    "price": 4590.0
-  },
-  {
-    "name": "Acute Leukemia Diagnostic Panel",
-    "mrp": 15300,
-    "price": 12240.0
-  },
-  {
-    "name": "ADA, Ascitic fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, CSF",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, cyst aspiration fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, Guided Aspirate",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, Pericardial Fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, Peritoneal Fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, Pleural fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, PUS",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, Serum",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "ADA, Synovial Fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "Adrenaline (Epinephrine),urine 24H",
-    "mrp": 3825,
+    "code": "CME_923",
+    "name": "24 Hrs URINE OXALATE",
+    "mrp": 3060.0,
     "price": 3060.0
   },
   {
-    "name": "Adreno Corticotrophic Horomone (ACTH)",
-    "mrp": 2250,
-    "price": 1800.0
+    "code": "CME_177",
+    "name": "24 Hrs URINE PHOSPHORUS",
+    "mrp": 180.0,
+    "price": 180.0
   },
   {
-    "name": "AFB Culture- Biopsy",
-    "mrp": 625,
+    "code": "CME_186",
+    "name": "24 Hrs URINE PROTEIN",
+    "mrp": 500.0,
     "price": 500.0
   },
   {
-    "name": "AFB Culture, Conventional Method",
-    "mrp": 1275,
-    "price": 1020.0
+    "code": "CME_135",
+    "name": "24 Hrs URINE PROTEIN CREATININE RATIO",
+    "mrp": 480.0,
+    "price": 480.0
   },
   {
-    "name": "AFB Stain, Sputum",
-    "mrp": 562,
-    "price": 450.0
+    "code": "CME_542",
+    "name": "24 Hrs URINE SODIUM",
+    "mrp": 612.0,
+    "price": 612.0
   },
   {
-    "name": "AFB Stain, Sputum - 1st Sample",
-    "mrp": 562,
-    "price": 450.0
-  },
-  {
-    "name": "Albumin, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Albumin, Urine 24H",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Albumin, Urine Spot",
-    "mrp": 138,
-    "price": 110.0
-  },
-  {
-    "name": "Alkaline Phosphatase (ALP)",
-    "mrp": 212,
-    "price": 170.0
-  },
-  {
-    "name": "Alkaline Phosphatase with bone Fraction (Ostase)",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Alpha Feto Protein (AFP)",
-    "mrp": 1312,
-    "price": 1050.0
-  },
-  {
-    "name": "Alpha Feto Protein (AFP), CSF",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "ALT (SGPT)",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Ammonia",
-    "mrp": 1275,
-    "price": 1020.0
-  },
-  {
-    "name": "Amylase, Cyst Fluid",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Amylase, Fluid",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Amylase, Serum",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "ANA Profile",
-    "mrp": 4375,
-    "price": 3500.0
-  },
-  {
-    "name": "ANA PROFILE",
-    "mrp": 4375,
-    "price": 3500.0
-  },
-  {
-    "name": "Angiotensing Converting Enzyme (ACE)",
-    "mrp": 3500,
-    "price": 2800.0
-  },
-  {
-    "name": "Angiotensing Converting Enzyme (ACE),CSF",
-    "mrp": 4375,
-    "price": 3500.0
-  },
-  {
-    "name": "Anti DNase B, serum",
-    "mrp": 2300,
-    "price": 1840.0
-  },
-  {
-    "name": "Anti ds DNA",
-    "mrp": 2750,
-    "price": 2200.0
-  },
-  {
-    "name": "Anti Neutrophil Cytoplasmic Antibody (ANCA)",
-    "mrp": 2938,
-    "price": 2350.0
-  },
-  {
-    "name": "Anti Nuclear Antibodies (ANA)",
-    "mrp": 1188,
-    "price": 950.0
-  },
-  {
-    "name": "Anti Streptolisin O (ASO)",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Anti Thrombin III Activity",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "Anti Thrombin III Antigen",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "Anti Thyroid Anti Bodies/TPO/2/ATG",
-    "mrp": 3375,
-    "price": 2700.0
-  },
-  {
-    "name": "Anti Thyroid Peroxidase (Anti Tpo), Microsomal Antibody",
-    "mrp": 3500,
-    "price": 2800.0
-  },
-  {
-    "name": "APLA PROFILE",
-    "mrp": 7500,
-    "price": 6000.0
-  },
-  {
-    "name": "Apolipoprotein - B",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "AST (SGOT)",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "B Type Natriuretic Peptide (BNP)(NT-Pro)",
-    "mrp": 4088,
-    "price": 3270.0
-  },
-  {
-    "name": "Bence Jones Proteins, Urine",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Beta 2 Microglobulin, Serum",
-    "mrp": 2250,
-    "price": 1800.0
-  },
-  {
-    "name": "Beta HCG, Serum",
-    "mrp": 1625,
-    "price": 1300.0
-  },
-  {
-    "name": "Beta-2-Glycoprotein I IgG Antibody Serum",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Beta-2-Glycoprotein I IgM Antibody Serum",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Bicarbonate",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Bile Acids-Total, Serum",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Bile Salts and Bile Pigments , Urine",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Bilirubin, (Total,Direct,Indirect)",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Bilirubin, Direct",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Bilirubin, Total",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Biochemical analysis, Ascitic fluid",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Biochemical analysis, Peritoneal fluid",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "BIOPSY (Large)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "BIOPSY MEDIUM",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "Bleeding Time",
-    "mrp": 38,
-    "price": 30.0
-  },
-  {
-    "name": "Blood Culture and Sensitivity - 1st Report",
-    "mrp": 1688,
-    "price": 1350.0
-  },
-  {
-    "name": "Blood Culture and Sensitivity - 2nd Report",
-    "mrp": 1688,
-    "price": 1350.0
-  },
-  {
-    "name": "Blood Culture and Sensitivity - Final Report",
-    "mrp": 1688,
-    "price": 1350.0
-  },
-  {
-    "name": "Blood Grouping and Rh Typing",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Blood Urea Nitrogen (BUN)",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Bun Creatinine Ratio",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "C- Peptide",
-    "mrp": 2050,
-    "price": 1640.0
-  },
-  {
-    "name": "C1 Esterase Inhibitor, Serum",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "CA - 125",
-    "mrp": 1625,
-    "price": 1300.0
-  },
-  {
-    "name": "CA 15.3",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "CA 19.9",
-    "mrp": 1875,
-    "price": 1500.0
-  },
-  {
-    "name": "CA-125 Fluid",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Calcitonin (Thyrocalcitonin),Serum",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "Calcium, Ionized",
-    "mrp": 875,
-    "price": 700.0
-  },
-  {
-    "name": "Calcium, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Calcium, Urine 24H",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Calcium/Creatinine Ratio, Urine spot",
-    "mrp": 775,
-    "price": 620.0
-  },
-  {
-    "name": "C-ANCA",
-    "mrp": 2625,
-    "price": 2100.0
-  },
-  {
-    "name": "Carbamezepine (Tegretol)",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Carcino Embroynic Antigen (CEA)",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "Cardiolipin IgA Antibody",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "Cardiolipin IgG Antibody",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "Cardiolipin IgM Antibody",
-    "mrp": 1562,
-    "price": 1250.0
-  },
-  {
-    "name": "Cardiolipin Profile",
-    "mrp": 4088,
-    "price": 3270.0
-  },
-  {
-    "name": "Catecholamines, Urine 24Hrs",
-    "mrp": 9875,
-    "price": 7900.0
-  },
-  {
-    "name": "CB NAAT Sputum",
-    "mrp": 3125,
-    "price": 2500.0
-  },
-  {
-    "name": "CBC",
-    "mrp": 438,
-    "price": 350.0
-  },
-  {
-    "name": "CBP WITH ESR",
-    "mrp": 812,
-    "price": 650.0
-  },
-  {
-    "name": "CD 4 & CD 8 Count",
-    "mrp": 1875,
-    "price": 1500.0
-  },
-  {
-    "name": "CD 4 Count",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "CD3, CD 4 & CD 8 Count",
-    "mrp": 3375,
-    "price": 2700.0
-  },
-  {
-    "name": "Cell count & cell type, Ascitic Fluid",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Cell count & cell type, Bronchial Wash",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Cell count & cell type, CSF",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Cell count & cell type, fluid",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Cell count & cell type, Guided Aspirate Fluid",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Cell count & cell type,Dialysis Fluid",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Centromere Antibody",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Ceruloplasmin(Copper Oxidase), Serum",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Chikungunya IgM Antibody",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Chlamydia Trachomatis IgA Antibody",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Chlorides, CSF",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Chlorides, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Chlorides, Urine 24H",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Cholesterol,Total",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Cholinesterase- Acetyl, Plasma",
-    "mrp": 1875,
-    "price": 1500.0
-  },
-  {
-    "name": "Chyle, Urine",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Citrate, Urine 24 H",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Clotting Time",
-    "mrp": 38,
-    "price": 30.0
-  },
-  {
-    "name": "Cobalt, Blood",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "COLLAGEN PROFILE",
-    "mrp": 8625,
-    "price": 6900.0
-  },
-  {
-    "name": "COLLAGEN PROFILE ADVANCED",
-    "mrp": 8625,
-    "price": 6900.0
-  },
-  {
-    "name": "Complement-3",
-    "mrp": 1625,
-    "price": 1300.0
-  },
-  {
-    "name": "Complement-4",
-    "mrp": 1625,
-    "price": 1300.0
-  },
-  {
-    "name": "Complete Blood Picture (CBP)",
-    "mrp": 438,
-    "price": 350.0
-  },
-  {
-    "name": "Complete Urine Examination (CUE)",
-    "mrp": 200,
+    "code": "CME_534",
+    "name": "24 Hrs URINE URIC ACID",
+    "mrp": 160.0,
     "price": 160.0
   },
   {
-    "name": "Coombs Test - Direct (DCT)",
-    "mrp": 500,
-    "price": 400.0
+    "code": "CME_727",
+    "name": "24 Hrs URINE VANILLYLMANDELIC ACID",
+    "mrp": 4680.0,
+    "price": 4680.0
   },
   {
-    "name": "Coombs Test - Indirect (ICT)",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Copper, Serum",
-    "mrp": 2300,
-    "price": 1840.0
-  },
-  {
-    "name": "Copper, Urine 24H",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Cortisol (4 PM)",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Cortisol (8 AM)",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Cortisol ,Free Urine 24H",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "CPK- MB",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "C-Reactive Proteins (CRP)",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Creatine Kinase (CPK)",
-    "mrp": 750,
-    "price": 600.0
-  },
-  {
-    "name": "Creatinine Clearance Test, Urine 24H",
-    "mrp": 775,
-    "price": 620.0
-  },
-  {
-    "name": "Creatinine, Serum",
-    "mrp": 150,
-    "price": 120.0
-  },
-  {
-    "name": "Creatinine, Urine 24H",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Creatinine, Urine Spot",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Creatinine-GFR by MDRD",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Cryptococcus Antigen, CSF",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "CSF ANALYSIS ANURADHA NEURO",
-    "mrp": 7525,
-    "price": 6020.0
-  },
-  {
-    "name": "CT BOTH TEMPORAL BONES",
-    "mrp": 8750,
-    "price": 7000.0
-  },
-  {
-    "name": "CT GUIDED BIOPSY",
-    "mrp": 9375,
-    "price": 7500.0
-  },
-  {
-    "name": "CT REPORT (SECOND OPINION)",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "CT STRYKER PROTOCOL",
-    "mrp": 11875,
-    "price": 9500.0
-  },
-  {
-    "name": "Culture & Sensitivity , Tracheal secretion",
-    "mrp": 712,
-    "price": 570.0
-  },
-  {
-    "name": "Culture and Sensitivity , Biopsy",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Ascitic Fluid",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Bronchial Wash",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, CSF",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, cyst aspiration Fluid",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Ear/Eye Swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Fluid",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Guided Aspirate",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Nasal Swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Pleural Fluid",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Pus",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Pus Swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Sputum",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Stool",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Synovial Fluid",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity, Throat Swab",
-    "mrp": 875,
-    "price": 700.0
-  },
-  {
-    "name": "Culture and Sensitivity, Urine",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity,Urethral Swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity,Vaginal Swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensitivity,Wound Swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Culture and Sensivity ,Cervical swab",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Cyclic Citrullinated Peptide (CCP) Antibody",
-    "mrp": 2375,
-    "price": 1900.0
-  },
-  {
-    "name": "Cytology, Ascitic Fluid",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Cytology, Papsmear",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Cytology, Papsmear",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Cytology, Papsmear by LBC Method",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "D-Dimer",
-    "mrp": 1875,
+    "code": "CME_918",
+    "name": "25-HYDROXY VITAMIN D",
+    "mrp": 1500.0,
     "price": 1500.0
   },
   {
-    "name": "Dehydro Epiandrosterone Sulphate (DHEA-S)",
-    "mrp": 2000,
-    "price": 1600.0
+    "code": "CME_996",
+    "name": "5 AMINO LEVULINIC ACID (5-ALA) RANDOM",
+    "mrp": 4896.0,
+    "price": 4896.0
   },
   {
-    "name": "Dengue Antigen NS1 (ELISA)",
-    "mrp": 1188,
-    "price": 950.0
+    "code": "CME_989",
+    "name": "5 FLUOROURACIL TOXICITY (DPD GENE MUTATION)",
+    "mrp": 9120.0,
+    "price": 9120.0
   },
   {
-    "name": "Dengue Ig G & Ig M - Rapid",
-    "mrp": 1188,
-    "price": 950.0
+    "code": "CME_203",
+    "name": "5-ALPHA-DIHYDROTESTOSTERONE",
+    "mrp": 7200.0,
+    "price": 7200.0
   },
   {
-    "name": "Dengue IgG IgM NS1 (Rapid)",
-    "mrp": 1188,
-    "price": 950.0
+    "code": "CME_122",
+    "name": "5-AMINO LEVULINIC ACID (5-ALA), 24 HOURS URINE",
+    "mrp": 6240.0,
+    "price": 6240.0
   },
   {
-    "name": "Dengue Serology",
-    "mrp": 1188,
-    "price": 950.0
+    "code": "CME_889",
+    "name": "5-HYDROXY INDOLE ACETIC ACID (5-HIAA), RANDOM URINE",
+    "mrp": 4200.0,
+    "price": 4200.0
   },
   {
-    "name": "Di HydroTestosterone (DHT)",
-    "mrp": 3188,
-    "price": 2550.0
+    "code": "CME_176",
+    "name": "5-HYDROXY INDOLEACETIC ACID (5-HIAA), 24-HOUR URINE",
+    "mrp": 4200.0,
+    "price": 4200.0
   },
   {
-    "name": "Differential Count (DC)",
-    "mrp": 62,
-    "price": 50.0
+    "code": "CME_39",
+    "name": "6 Drug Panel (Urine)",
+    "mrp": 2000.0,
+    "price": 2000.0
   },
   {
-    "name": "Double Marker Test",
-    "mrp": 3825,
-    "price": 3060.0
+    "code": "CME_133",
+    "name": "6-THIOGUANINE",
+    "mrp": 24000.0,
+    "price": 24000.0
   },
   {
-    "name": "Double Marker Test Graph",
-    "mrp": 3825,
-    "price": 3060.0
-  },
-  {
-    "name": "EEGUSG PACKAGE",
-    "mrp": 3000,
-    "price": 2400.0
-  },
-  {
-    "name": "Electrolytes, 24H Urine",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Electrolytes, Serum",
-    "mrp": 562,
-    "price": 450.0
-  },
-  {
-    "name": "Electrolytes, Urine spot",
-    "mrp": 562,
-    "price": 450.0
-  },
-  {
-    "name": "Erythrocyte Sedimentation Rate (ESR)",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Erythropoitin, Serum",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "Estradiol (E2)",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "Estriol unconjugated (E3)",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Factor-I (Fibrinogen) Activity",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "Fat, Stool",
-    "mrp": 262,
-    "price": 210.0
-  },
-  {
-    "name": "FBS AND PPBS",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Ferritin, Serum",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "FNAC Blind Procedure & Report",
-    "mrp": 1875,
-    "price": 1500.0
-  },
-  {
-    "name": "Folic Acid, serum",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Follicular Stimulating Hormone (FSH)",
-    "mrp": 812,
-    "price": 650.0
-  },
-  {
-    "name": "Free Beta HCG,Serum",
-    "mrp": 1412,
-    "price": 1130.0
-  },
-  {
-    "name": "Fungal Culture, Sputum",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Fungal Stain, CSF",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "G6PD , Blood",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "GAD 65 (Glutamic Acid Decorboxilase) Antibodies",
-    "mrp": 9438,
-    "price": 7550.0
-  },
-  {
-    "name": "Gamma GT (GGTP)",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Ganglioside Antibody,Serum",
-    "mrp": 5000,
-    "price": 4000.0
-  },
-  {
-    "name": "Gene expert (xpert MTB)",
-    "mrp": 3825,
-    "price": 3060.0
-  },
-  {
-    "name": "Gene expert PUS",
-    "mrp": 3825,
-    "price": 3060.0
-  },
-  {
-    "name": "Globulin Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Glucose Challenge Test (GCT)",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "GLUCOSE TOLERANCE TEST (3 Samples)",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Glucose, (RBS)",
-    "mrp": 62,
-    "price": 50.0
-  },
-  {
-    "name": "Glucose, Fasting (FBS)",
-    "mrp": 62,
-    "price": 50.0
-  },
-  {
-    "name": "Glucose, Post Lunch (PLBS)",
-    "mrp": 62,
-    "price": 50.0
-  },
-  {
-    "name": "Glycosylated Hb (HbA1C)",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Grams Stain, Ascitic Fluid",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, Bronchial Wash",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, CSF",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, Pericardial Fluid",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, Pleural Fluid",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, Pus",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, Stool",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Grams Stain, Wound Swab",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "GTT - 1st Hour Plasma Glucose",
-    "mrp": 0,
-    "price": 0.0
-  },
-  {
-    "name": "GTT -Fasting Plasma Glucose( 3 Samples )",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Haemogram",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Haptoglobin",
-    "mrp": 4088,
-    "price": 3270.0
-  },
-  {
-    "name": "HBV-DNA Detection (Qualitative)",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "HBV-DNA Quantification (Viral load)",
-    "mrp": 7000,
-    "price": 5600.0
-  },
-  {
-    "name": "HCV Genotyping",
-    "mrp": 10200,
-    "price": 8160.0
-  },
-  {
-    "name": "HCV RNA Quantification (Viral load)",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "Hemoglobin (HB%)",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Hemoglobin Electrophoresis",
-    "mrp": 1750,
-    "price": 1400.0
-  },
-  {
-    "name": "Hepatitis A Virus (HAV) IgM Antibody",
-    "mrp": 1875,
-    "price": 1500.0
-  },
-  {
-    "name": "Hepatitis A Virus Antibody, (IgG) Total",
-    "mrp": 1625,
-    "price": 1300.0
-  },
-  {
-    "name": "Hepatitis B Core Antibody Toatl(HBcAb - Total)",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Hepatitis B Core Antigen (HBcAg), IgM Antibody",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Hepatitis B Envelope Antibody (HBeAb)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Hepatitis B Envelope Antigen (HBeAg )",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Hepatitis B Surface Antibody,Total (Anti Hbs Titre)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Hepatitis B surface Antigen (HBsAg)",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Hepatitis B surface Antigen (HBsAg) - Elisa",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "Hepatitis B Surface antigen (HBsAg) (CMIA)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Hepatitis B surface Antigen (HBsAg) Screening (Rapid)",
-    "mrp": 375,
+    "code": "CME_70",
+    "name": "A/G RATIO",
+    "mrp": 300.0,
     "price": 300.0
   },
   {
-    "name": "Hepatitis C Virus (HCV) Antibody",
-    "mrp": 2125,
-    "price": 1700.0
+    "code": "CME_61",
+    "name": "ABSOLUTE BASOPHIL COUNT",
+    "mrp": 150.0,
+    "price": 150.0
   },
   {
-    "name": "Hepatitis C Virus (HCV) Antibody - Elisa",
-    "mrp": 900,
-    "price": 720.0
+    "code": "CME_407",
+    "name": "ABSOLUTE EOSINOPHIL COUNT",
+    "mrp": 180.0,
+    "price": 180.0
   },
   {
-    "name": "Hepatitis C Virus Antibody (Anti HCV) Screening (Rapid)",
-    "mrp": 625,
-    "price": 500.0
+    "code": "CME_774",
+    "name": "ABSOLUTE LYMPHOCYTE COUNT",
+    "mrp": 300.0,
+    "price": 300.0
   },
   {
-    "name": "Hepatitis C Virus(HCV Anitibody)  (CLIA)",
-    "mrp": 1875,
-    "price": 1500.0
+    "code": "CME_731",
+    "name": "ABSOLUTE MONOCYTE COUNT",
+    "mrp": 372.0,
+    "price": 372.0
   },
   {
-    "name": "Hepatitis E Virus (HEV) IgG Antibody",
-    "mrp": 3125,
-    "price": 2500.0
+    "code": "CME_723",
+    "name": "ABSOLUTE NEUTROPHIL COUNT",
+    "mrp": 372.0,
+    "price": 372.0
   },
   {
-    "name": "Hepatitis E Virus (HEV) IgM Antibody",
-    "mrp": 3188,
-    "price": 2550.0
+    "code": "CME_425",
+    "name": "ABSOLUTE RETICULOCYTE COUNT",
+    "mrp": 240.0,
+    "price": 240.0
   },
   {
-    "name": "Herpes Simplex Virus I & II - IgG",
-    "mrp": 1500,
-    "price": 1200.0
+    "code": "CME_170",
+    "name": "ACETOACETATE",
+    "mrp": 960.0,
+    "price": 960.0
   },
   {
-    "name": "High Sensitivity - CRP (HS-CRP)",
-    "mrp": 1225,
-    "price": 980.0
+    "code": "CME_703",
+    "name": "ACETYL CHOLINE RECEPTOR ANTIBODY",
+    "mrp": 5004.0,
+    "price": 5004.0
   },
   {
-    "name": "Histopathology ( Medium )",
-    "mrp": 1250,
-    "price": 1000.0
+    "code": "CME_172",
+    "name": "ACETYL CHOLINE RECEPTOR BINDING ANTIBODY",
+    "mrp": 5880.0,
+    "price": 5880.0
   },
   {
-    "name": "Histopathology (Extra Large)",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Histopathology (Large)",
-    "mrp": 2000,
-    "price": 1600.0
-  },
-  {
-    "name": "Histopathology (Small)",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "HIV 1& 2 Ag/Ab (4th generation)  (CMIA)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "HIV ELISA",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "HIV I & II Antibody Screening (Rapid)",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "HIV P-24 Antigen",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "HIV-1-RNA Quantification (Viral Load)",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "HLA - B27",
-    "mrp": 4125,
-    "price": 3300.0
-  },
-  {
-    "name": "HLA - B27 By PCR",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "HLA - Cross Match",
-    "mrp": 7650,
-    "price": 6120.0
-  },
-  {
-    "name": "Homocysteine-Serum",
-    "mrp": 1188,
-    "price": 950.0
-  },
-  {
-    "name": "Homogentisic Acid",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "HPV-DNA detection (Qualitative)",
-    "mrp": 4750,
-    "price": 3800.0
-  },
-  {
-    "name": "HSV I & II IgG & IgM antibodies",
-    "mrp": 3125,
-    "price": 2500.0
-  },
-  {
-    "name": "Immunoglobulin IgA",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Immunoglobulin IgG",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Immunoglobulin IgM",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Immunoglobulin Profile, CSF",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "Insulin - Fasting serum",
-    "mrp": 1125,
-    "price": 900.0
-  },
-  {
-    "name": "Insulin - Post ,Serum",
-    "mrp": 1125,
-    "price": 900.0
-  },
-  {
-    "name": "Insulin Antibody, Serum",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Insulin like Growth factor(IGF)-1(Somatomedin C)",
-    "mrp": 5500,
-    "price": 4400.0
-  },
-  {
-    "name": "Intact Parathyroid Hormone (iPTH)",
-    "mrp": 2812,
-    "price": 2250.0
-  },
-  {
-    "name": "INTERLEUKIN 6",
-    "mrp": 3125,
-    "price": 2500.0
-  },
-  {
-    "name": "Iron",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Iron with TIBC",
-    "mrp": 900,
-    "price": 720.0
-  },
-  {
-    "name": "JAK-2 Mutation,Blood",
-    "mrp": 8925,
-    "price": 7140.0
-  },
-  {
-    "name": "Kappa & Lambda Light Chains- Free, Urine",
-    "mrp": 7012,
-    "price": 5610.0
-  },
-  {
-    "name": "Kappa Light Chains- Free, Serum",
-    "mrp": 3825,
-    "price": 3060.0
-  },
-  {
-    "name": "Karyotyping Whole Blood",
-    "mrp": 5738,
-    "price": 4590.0
-  },
-  {
-    "name": "KOH Examination, Fluid",
-    "mrp": 388,
-    "price": 310.0
-  },
-  {
-    "name": "KOH Examination, Nasal swab",
-    "mrp": 388,
-    "price": 310.0
-  },
-  {
-    "name": "KOH Examination, Sputum",
-    "mrp": 388,
-    "price": 310.0
-  },
-  {
-    "name": "KOH Examination, Urine",
-    "mrp": 438,
-    "price": 350.0
-  },
-  {
-    "name": "Lactate",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Lactate Dehydrogenase (LDH), Fluid",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Lactate Dehydrogenase (LDH), Serum",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "LC-1 (Liver Cytosolic Antigen type-1)Antibody",
-    "mrp": 3825,
-    "price": 3060.0
-  },
-  {
-    "name": "Legionella Antigen Detection, Urine",
-    "mrp": 3325,
-    "price": 2660.0
-  },
-  {
-    "name": "Leishmania Antibody-IgG(Kala Azar)",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Leptin",
-    "mrp": 7650,
-    "price": 6120.0
-  },
-  {
-    "name": "Leptospira Detection,Blood",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Leptospira Detection,CSF",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Leptospira IgG Antibody",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Leptospira IgM Antibody",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Levetiracetam, Serum",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "Lipase serum",
-    "mrp": 688,
-    "price": 550.0
-  },
-  {
-    "name": "Lipase,Fluid",
-    "mrp": 1000,
-    "price": 800.0
-  },
-  {
-    "name": "Lipase,Urine",
-    "mrp": 1025,
-    "price": 820.0
-  },
-  {
-    "name": "Lipid Profile",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Lipoprotein-(a)",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Lithium",
-    "mrp": 1025,
-    "price": 820.0
-  },
-  {
-    "name": "Liver Function Test (LFT)",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "LKM I Antibody",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Lupus Anticoagulants (LAC)",
-    "mrp": 4088,
-    "price": 3270.0
-  },
-  {
-    "name": "Luteinizing Hormone (LH)",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Lyme (Borrelia Burgdorferi) Antibody IgM",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Lyme (Borrelia Burgdorferi)Antibody IgG",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Magnesium",
-    "mrp": 762,
-    "price": 610.0
-  },
-  {
-    "name": "Magnesium 24Hrs Urine",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "MCH",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Measels (Rubeola) IgM Antibody",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Metanephrine, Urine 24H",
-    "mrp": 4125,
-    "price": 3300.0
-  },
-  {
-    "name": "Metanephrine-Free,Plasma",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "Meth haemoglobin",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Microalbumin, Urine 24H",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Microalbumin/Creatinine ratio, Urine Spot",
-    "mrp": 775,
-    "price": 620.0
-  },
-  {
-    "name": "Mitochondrial Antibody (AMA)",
-    "mrp": 2812,
-    "price": 2250.0
-  },
-  {
-    "name": "MRI CARDIAC WITH CONTRAST",
-    "mrp": 15625,
-    "price": 12500.0
-  },
-  {
-    "name": "MRI LEFT KNEE JOINT",
-    "mrp": 6250,
+    "code": "CME_1344",
+    "name": "Achr acetylcholine receptor antibodies",
+    "mrp": 5000.0,
     "price": 5000.0
   },
   {
-    "name": "Mullerian Inhibiting Substance (AMH)",
-    "mrp": 2625,
-    "price": 2100.0
+    "code": "CME_187",
+    "name": "ACTIVATED PARTIAL THROMPOPLASTIN TIME - APTT",
+    "mrp": 360.0,
+    "price": 360.0
   },
   {
-    "name": "Mumps IgG Antibody",
-    "mrp": 3188,
-    "price": 2550.0
+    "code": "CME_175",
+    "name": "ACTIVATED PROTEIN C RESISTANCE-APC-R",
+    "mrp": 7200.0,
+    "price": 7200.0
   },
   {
-    "name": "Mumps IgM Antibody",
-    "mrp": 2550,
-    "price": 2040.0
+    "code": "CME_980",
+    "name": "ADAMTS13 ACTIVITY",
+    "mrp": 25920.0,
+    "price": 25920.0
   },
   {
-    "name": "Musk Antibody,Serum",
-    "mrp": 8288,
-    "price": 6630.0
+    "code": "CME_714",
+    "name": "ADENOSINE DEAMINASE - ADA PLEURAL FLUID",
+    "mrp": 1164.0,
+    "price": 1164.0
   },
   {
-    "name": "Mycobacterium TB DNA Detection",
-    "mrp": 2812,
-    "price": 2250.0
-  },
-  {
-    "name": "Mycoplasma Pneumoniae IgG Antibody",
-    "mrp": 4000,
-    "price": 3200.0
-  },
-  {
-    "name": "Mycoplasma Pneumoniae IgM Antibody",
-    "mrp": 4000,
-    "price": 3200.0
-  },
-  {
-    "name": "Nasal Smear for Eosinophil Count",
-    "mrp": 388,
-    "price": 310.0
-  },
-  {
-    "name": "Natural Killer Cells (NKC), Blood",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "Neuronal Antibody Profile",
-    "mrp": 14025,
-    "price": 11220.0
-  },
-  {
-    "name": "NIPT",
-    "mrp": 50000,
-    "price": 40000.0
-  },
-  {
-    "name": "Occult Blood, Stool",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Oligoclonal band By IEF, CSF",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "ORTHOPANTOMOGRAM (OPG)",
-    "mrp": 600,
-    "price": 480.0
-  },
-  {
-    "name": "Osmolality, Serum",
-    "mrp": 1025,
-    "price": 820.0
-  },
-  {
-    "name": "Osmolality, Urine",
-    "mrp": 1025,
-    "price": 820.0
-  },
-  {
-    "name": "Osmotic Fragility Test",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Ova Cyst, Stool",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "P-ANCA",
-    "mrp": 2625,
-    "price": 2100.0
-  },
-  {
-    "name": "PAPP - A",
-    "mrp": 2300,
-    "price": 1840.0
-  },
-  {
-    "name": "Parathyroid Hormone (PTH)",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Peripheral Smear for Abnormal Cells",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Peripheral Smear For Malarial Parasites",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Peripheral Smear Study",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Phenytoin (Eptoin)",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Phospholipid Antibody (IgG)",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "Phospholipid Antibody (IgM)",
-    "mrp": 1538,
-    "price": 1230.0
-  },
-  {
-    "name": "Phosphorous, 24Hrs Urine",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Phosphorous, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Phosphorous, Urine Spot",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Platelet Count",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Pneumocystis Carinii Detection, Fluid",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "PNH- Confirmation test, Blood",
-    "mrp": 10200,
-    "price": 8160.0
-  },
-  {
-    "name": "Porphobilinogen (PBG), Quantitative Urine 24 H",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "POST PRANDIAL BLOOD SUGAR (PPBS)",
-    "mrp": 62,
-    "price": 50.0
-  },
-  {
-    "name": "Potassium Urine Spot",
-    "mrp": 512,
-    "price": 410.0
-  },
-  {
-    "name": "Potassium, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Potassium, Urine 24H",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Potassium/Creatinine ratio, Urine spot",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Pregnancy Test, Urine",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Procalcitonin, Serum",
-    "mrp": 4325,
-    "price": 3460.0
-  },
-  {
-    "name": "Progesterone",
-    "mrp": 1125,
-    "price": 900.0
-  },
-  {
-    "name": "Prolactin",
-    "mrp": 750,
-    "price": 600.0
-  },
-  {
-    "name": "Prostate Specific Antigen, Free",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Prostate Specific Antigen, Total (PSA)",
-    "mrp": 1125,
-    "price": 900.0
-  },
-  {
-    "name": "Protein Electrophoresis",
-    "mrp": 2000,
-    "price": 1600.0
-  },
-  {
-    "name": "Protein Electrophoresis (Oligoclonal Bands), CSF",
-    "mrp": 7012,
-    "price": 5610.0
-  },
-  {
-    "name": "Protein Electrophoresis, Serum",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Protein Total with Albumin",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Protein/Creatinine ratio, Urine 24 Hours",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Protein/Creatinine ratio, Urine Spot",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Protein/Creatinine ratio, Urine Spot",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Proteins Total, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Proteins, Urine 24H",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Proteins, Urine Spot",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Prothrombin Time (PT)",
-    "mrp": 562,
-    "price": 450.0
-  },
-  {
-    "name": "Prothrombin Time With INR",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Pulmonary Function Test",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "QBC for MP",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Quadraple marker",
-    "mrp": 3812,
-    "price": 3050.0
-  },
-  {
-    "name": "Quadruple Markar Graph",
-    "mrp": 4125,
-    "price": 3300.0
-  },
-  {
-    "name": "Rapid Malaria Test (PF)",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Red Blood Cells Count (RBC)",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "Reducing Substances, Stool",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "RENAL FUNCTION TESTS",
-    "mrp": 1488,
-    "price": 1190.0
-  },
-  {
-    "name": "Reticulocyte Count",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Rheumatoid Factor (RA Factor)",
-    "mrp": 600,
-    "price": 480.0
-  },
-  {
-    "name": "Rheumatoid Factor IgM, Antibody",
-    "mrp": 2050,
-    "price": 1640.0
-  },
-  {
-    "name": "RT PCR FOR COVID 19",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Rubella Antibodies (IgG & IgM)",
-    "mrp": 1912,
-    "price": 1530.0
-  },
-  {
-    "name": "Rubella IgG Antibody",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Rubella IgM Antibody",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "SAR2 (COVID 19) IG G ANTIBODIES",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "SARS 2 (COVID19) ANTIBODIES IG G, IG M QUANTITATIVE",
-    "mrp": 2000,
-    "price": 1600.0
-  },
-  {
-    "name": "Scrub Typhus Antibody",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Second Opinion, Slide",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Selenium, Serum",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "Selenium, Urine",
-    "mrp": 6375,
-    "price": 5100.0
-  },
-  {
-    "name": "Semen  Analysis (CASA)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Semen Analysis",
-    "mrp": 375,
-    "price": 300.0
-  },
-  {
-    "name": "Semen Analysis (Casa Method)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Sex Hormone Binding Globulin (SHBG)",
-    "mrp": 3188,
-    "price": 2550.0
-  },
-  {
-    "name": "Sickle Cell Test",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Small Bowel Enema",
-    "mrp": 3125,
-    "price": 2500.0
-  },
-  {
-    "name": "Smear of Microfilaria Detection ,Blood",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Smith IgG Antibody",
-    "mrp": 2812,
-    "price": 2250.0
-  },
-  {
-    "name": "Smooth Muscle Antibody (ASMA)",
-    "mrp": 2050,
-    "price": 1640.0
-  },
-  {
-    "name": "Sodium, Serum",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Sodium, Urine 24H",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "Sodium, Urine Spot",
-    "mrp": 500,
-    "price": 400.0
-  },
-  {
-    "name": "Soluble Liver Antigen (SLA)",
-    "mrp": 4550,
-    "price": 3640.0
-  },
-  {
-    "name": "Sono Mammography",
-    "mrp": 1875,
-    "price": 1500.0
-  },
-  {
-    "name": "Stool Routine Examination",
-    "mrp": 125,
-    "price": 100.0
-  },
-  {
-    "name": "SURGICAL PROFILE 1 Padmasri Ivf",
-    "mrp": 3036,
-    "price": 2429.0
-  },
-  {
-    "name": "TB -PCR",
-    "mrp": 2750,
-    "price": 2200.0
-  },
-  {
-    "name": "TB Quantiferon",
-    "mrp": 4600,
-    "price": 3680.0
-  },
-  {
-    "name": "TB-Gold",
-    "mrp": 3625,
-    "price": 2900.0
-  },
-  {
-    "name": "Testosterone, Free",
-    "mrp": 2250,
-    "price": 1800.0
-  },
-  {
-    "name": "Testosterone, Total",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Thyroglobulin,Serum",
-    "mrp": 2875,
-    "price": 2300.0
-  },
-  {
-    "name": "Thyroid Antibodies (TG,TPO)",
-    "mrp": 3375,
-    "price": 2700.0
-  },
-  {
-    "name": "Thyroid Peroxidase Antibodies (TPO, Microsomal)",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Thyroid Profile (T3,T4,TSH)",
-    "mrp": 625,
-    "price": 500.0
-  },
-  {
-    "name": "Thyroid Stimulating Hormone (TSH)",
-    "mrp": 312,
-    "price": 250.0
-  },
-  {
-    "name": "Thyroxine, Free (F-T4)",
-    "mrp": 438,
-    "price": 350.0
-  },
-  {
-    "name": "Thyroxine, Total (T4)",
-    "mrp": 188,
-    "price": 150.0
-  },
-  {
-    "name": "Tissue Transglutaminase Antibody IgA, Serum",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "Tissue Transglutaminase IgG Antibody",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "Torch Profile - 10",
-    "mrp": 4000,
-    "price": 3200.0
-  },
-  {
-    "name": "Torch Profile - 4 IgM",
-    "mrp": 2550,
-    "price": 2040.0
-  },
-  {
-    "name": "Total IGE",
-    "mrp": 1500,
-    "price": 1200.0
-  },
-  {
-    "name": "Total Iron Binding Capacity (TIBC)",
-    "mrp": 638,
-    "price": 510.0
-  },
-  {
-    "name": "TOTAL LFT",
-    "mrp": 938,
-    "price": 750.0
-  },
-  {
-    "name": "Toxoplasma IgG Antibody",
-    "mrp": 1150,
-    "price": 920.0
-  },
-  {
-    "name": "Toxoplasma IgM Antibody",
-    "mrp": 875,
-    "price": 700.0
-  },
-  {
-    "name": "Transferrin",
-    "mrp": 1625,
-    "price": 1300.0
-  },
-  {
-    "name": "Transferrin Saturation",
-    "mrp": 900,
+    "code": "CME_89",
+    "name": "ADENOSINE DEAMINASE - ADA SERUM",
+    "mrp": 720.0,
     "price": 720.0
   },
   {
-    "name": "Treponema Pallidum Haemagglutination Assay (TPHA)",
-    "mrp": 1250,
-    "price": 1000.0
+    "code": "CME_990",
+    "name": "ADENOSINE DEAMINASE - ASCITIC FLUID",
+    "mrp": 1200.0,
+    "price": 1200.0
   },
   {
-    "name": "TRIDOT",
-    "mrp": 312,
-    "price": 250.0
+    "code": "CME_1133",
+    "name": "ADENOSINE DEAMINASE - CSF (ADA)",
+    "mrp": 1158.0,
+    "price": 1158.0
   },
   {
-    "name": "Triglycerides",
-    "mrp": 438,
-    "price": 350.0
+    "code": "CME_63",
+    "name": "ADENOVIRUS ANTIGEN FOR GASTROENTERITIS",
+    "mrp": 10800.0,
+    "price": 10800.0
   },
   {
-    "name": "Triidothyronine, Free (F-T3)",
-    "mrp": 438,
-    "price": 350.0
+    "code": "CME_660",
+    "name": "ADENOVIRUS ANTIGEN FOR RESPIRATORY INFECTIONS",
+    "mrp": 14400.0,
+    "price": 14400.0
   },
   {
-    "name": "Triidothyronine, Total (T3)",
-    "mrp": 188,
-    "price": 150.0
+    "code": "CME_637",
+    "name": "ADENOVIRUS, QUALITATIVE PCR",
+    "mrp": 7200.0,
+    "price": 7200.0
   },
   {
-    "name": "Triple Marker",
-    "mrp": 3825,
-    "price": 3060.0
+    "code": "CME_785",
+    "name": "ADIPONECTIN",
+    "mrp": 4800.0,
+    "price": 4800.0
   },
   {
-    "name": "Triple Marker Graph",
-    "mrp": 3625,
-    "price": 2900.0
+    "code": "CME_635",
+    "name": "ADRENO CORTICOTROPHIC HORMONE - ACTH",
+    "mrp": 2160.0,
+    "price": 2160.0
   },
   {
-    "name": "Troponin-I",
-    "mrp": 1625,
-    "price": 1300.0
+    "code": "CME_27",
+    "name": "Aerobic culture",
+    "mrp": 1210.0,
+    "price": 1210.0
   },
   {
-    "name": "Troponin-T",
-    "mrp": 1875,
-    "price": 1500.0
+    "code": "CME_982",
+    "name": "AFB - PUS",
+    "mrp": 240.0,
+    "price": 240.0
   },
   {
-    "name": "Trus Guided Prostate Biopsy",
-    "mrp": 8750,
-    "price": 7000.0
+    "code": "CME_284",
+    "name": "AFB - SPUTUM",
+    "mrp": 540.0,
+    "price": 540.0
   },
   {
-    "name": "TSH Receptor Antibodies (LATS-TSI), Serum",
-    "mrp": 6375,
-    "price": 5100.0
+    "code": "CME_275",
+    "name": "AFB - SPUTUM (3 DAYS)",
+    "mrp": 540.0,
+    "price": 540.0
   },
   {
-    "name": "Tuberculin Skin Test (Mantoux)",
-    "mrp": 125,
-    "price": 100.0
+    "code": "CME_530",
+    "name": "AFB - STAINING",
+    "mrp": 720.0,
+    "price": 720.0
   },
   {
-    "name": "Typhi. IgM Antibody",
-    "mrp": 500,
-    "price": 400.0
+    "code": "CME_71",
+    "name": "AFB - URINE",
+    "mrp": 280.0,
+    "price": 280.0
   },
   {
-    "name": "Urea, Serum",
-    "mrp": 150,
-    "price": 120.0
+    "code": "CME_1351",
+    "name": "AFB culture MGIT (Mycobacteria Growth Indicator Tube)",
+    "mrp": 2530.0,
+    "price": 2530.0
   },
   {
-    "name": "Urea, Urine 24H",
-    "mrp": 500,
-    "price": 400.0
+    "code": "CME_806",
+    "name": "AFB IDENTIFICATION, RAPID PNB TEST",
+    "mrp": 1800.0,
+    "price": 1800.0
   },
   {
-    "name": "Uric Acid, Serum",
-    "mrp": 250,
-    "price": 200.0
-  },
-  {
-    "name": "Urine Cotinine",
-    "mrp": 625,
+    "code": "CME_1330",
+    "name": "AFB STAIN CSF",
+    "mrp": 500.0,
     "price": 500.0
   },
   {
-    "name": "Urine Routine",
-    "mrp": 125,
-    "price": 100.0
+    "code": "CME_1367",
+    "name": "AG RATIO",
+    "mrp": 276.0,
+    "price": 276.0
   },
   {
-    "name": "US THYROID",
-    "mrp": 1250,
-    "price": 1000.0
+    "code": "CME_681",
+    "name": "ALBERT STAIN",
+    "mrp": 720.0,
+    "price": 720.0
   },
   {
-    "name": "USG THYROID",
-    "mrp": 1250,
-    "price": 1000.0
+    "code": "CME_119",
+    "name": "ALBUMIN - CSF",
+    "mrp": 240.0,
+    "price": 240.0
   },
   {
-    "name": "Valproic Acid",
-    "mrp": 1538,
-    "price": 1230.0
+    "code": "CME_971",
+    "name": "ALBUMIN - FLUID",
+    "mrp": 240.0,
+    "price": 240.0
   },
   {
-    "name": "Vanillyl Mandelic Acid (VMA), Urine 24H",
-    "mrp": 4875,
-    "price": 3900.0
+    "code": "CME_571",
+    "name": "ALBUMIN - SERUM",
+    "mrp": 180.0,
+    "price": 180.0
   },
   {
-    "name": "VDRL (RPR), CSF",
-    "mrp": 388,
-    "price": 310.0
+    "code": "CME_1216",
+    "name": "ALBUMIN - URINE",
+    "mrp": 180.0,
+    "price": 180.0
   },
   {
-    "name": "VDRL (RPR), Serum",
-    "mrp": 250,
-    "price": 200.0
+    "code": "CME_399",
+    "name": "ALBUMIN AND IgG CSF",
+    "mrp": 240.0,
+    "price": 240.0
   },
   {
-    "name": "Vitamin -A (Retinol), Serum",
-    "mrp": 5738,
-    "price": 4590.0
+    "code": "CME_859",
+    "name": "ALBUMIN/CREATININE RATIO",
+    "mrp": 720.0,
+    "price": 720.0
   },
   {
-    "name": "Vitamin B1 (Thaimine),Blood",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "Vitamin B12 (Cyanocobalamine),Serum",
-    "mrp": 1250,
-    "price": 1000.0
-  },
-  {
-    "name": "Vitamin B2 (Riboflavin), Serum",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "Vitamin B6 (Pyridoxin), Serum",
-    "mrp": 4462,
-    "price": 3570.0
-  },
-  {
-    "name": "Vitamin C (Ascorbic Acid)",
-    "mrp": 5100,
-    "price": 4080.0
-  },
-  {
-    "name": "Vitamin E (Tocopherol), Serum",
-    "mrp": 5738,
-    "price": 4590.0
-  },
-  {
-    "name": "Vitamin K1",
-    "mrp": 7500,
+    "code": "CME_144",
+    "name": "ALCOHOL ETHYL SULPHATE (ETS) QUANTITATIVE ASSAY",
+    "mrp": 6000.0,
     "price": 6000.0
   },
   {
-    "name": "Weil Feilx Test",
-    "mrp": 1912,
-    "price": 1530.0
+    "code": "CME_188",
+    "name": "ALCOHOL, ETHYL GLUCURONIDE (ETG) QUANTITATIVE ASSAY",
+    "mrp": 6000.0,
+    "price": 6000.0
   },
   {
-    "name": "Western Blot Test For HIV- 1",
-    "mrp": 4625,
-    "price": 3700.0
+    "code": "CME_171",
+    "name": "ALDEHYDE CHOPRA TEST FOR KALA AZAR",
+    "mrp": 576.0,
+    "price": 576.0
   },
   {
-    "name": "Widal Test, Slide Method",
-    "mrp": 250,
+    "code": "CME_134",
+    "name": "ALDOLASE - SERUM",
+    "mrp": 1716.0,
+    "price": 1716.0
+  },
+  {
+    "code": "CME_884",
+    "name": "ALDOSTERONE - 24 HRS URINE",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_968",
+    "name": "ALDOSTERONE / PLASMA RENIN (DIRECT) RATIO",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_780",
+    "name": "ALKALINE PHOSPHATASE",
+    "mrp": 200.0,
     "price": 200.0
   },
   {
-    "name": "Zinc, Serum",
-    "mrp": 4125,
+    "code": "CME_85",
+    "name": "ALKALINE PHOSPHATASE ( ALP) ISOENZYMES",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_907",
+    "name": "ALKAPTONURIA, URINE, QUALITATIVE",
+    "mrp": 1098.0,
+    "price": 1098.0
+  },
+  {
+    "code": "CME_757",
+    "name": "ALKAPTONURIA, URINE, QUANTITATIVE",
+    "mrp": 5100.0,
+    "price": 5100.0
+  },
+  {
+    "code": "CME_566",
+    "name": "ALLERGIC PROFILE - NON VEGETARIAN FOOD",
+    "mrp": 15240.0,
+    "price": 15240.0
+  },
+  {
+    "code": "CME_92",
+    "name": "ALLERGIC PROFILE - VEGETARIAN FOOD",
+    "mrp": 8880.0,
+    "price": 8880.0
+  },
+  {
+    "code": "CME_1356",
+    "name": "ALLERGY DRUGS",
+    "mrp": 2500.0,
+    "price": 2500.0
+  },
+  {
+    "code": "CME_168",
+    "name": "ALPHA AMINO NITROGEN - AAN",
+    "mrp": 2760.0,
+    "price": 2760.0
+  },
+  {
+    "code": "CME_390",
+    "name": "ALPHA FETO PROTEIN - AFP",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_511",
+    "name": "ALPHA-1-ANTITRYPSIN QUANTITATION",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_113",
+    "name": "ALPHA2-ANTIPLASMIN ACTIVITY",
+    "mrp": 1260.0,
+    "price": 1260.0
+  },
+  {
+    "code": "CME_163",
+    "name": "ALUMINIUM, SERUM",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_628",
+    "name": "ALUMINUM, DIALYSIS FLUID",
+    "mrp": 2808.0,
+    "price": 2808.0
+  },
+  {
+    "code": "CME_83",
+    "name": "AMIKACIN LEVEL",
+    "mrp": 19200.0,
+    "price": 19200.0
+  },
+  {
+    "code": "CME_693",
+    "name": "AMINO ACID NON KETOTIC HYPERGLYCINEMIA PANEL QUANTITATIVE, CSF - PLASMA",
+    "mrp": 10800.0,
+    "price": 10800.0
+  },
+  {
+    "code": "CME_1147",
+    "name": "AMINO ACIDS - URINE",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_634",
+    "name": "AMINO ACIDS QUALITATIVE - URINE",
+    "mrp": 12000.0,
+    "price": 12000.0
+  },
+  {
+    "code": "CME_869",
+    "name": "AMMONIA",
+    "mrp": 1224.0,
+    "price": 1224.0
+  },
+  {
+    "code": "CME_139",
+    "name": "AMOEBIC SEROLOGY, IgG",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_845",
+    "name": "AMPHETAMINE SCREEN",
+    "mrp": 1476.0,
+    "price": 1476.0
+  },
+  {
+    "code": "CME_165",
+    "name": "AMPHETAMINES CONFIRMATION",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_180",
+    "name": "AMYLASE - BODY FLUID",
+    "mrp": 492.0,
+    "price": 492.0
+  },
+  {
+    "code": "CME_1123",
+    "name": "AMYLASE - SERUM",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_818",
+    "name": "AMYLASE - URINE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_2",
+    "name": "ANA ELISA METHOD",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1362",
+    "name": "ANA IFA",
+    "mrp": 3080.0,
+    "price": 3080.0
+  },
+  {
+    "code": "CME_1386",
+    "name": "ANAEMIA PROFILE - MINI",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_28",
+    "name": "Anaerobic culture",
+    "mrp": 1330.0,
+    "price": 1330.0
+  },
+  {
+    "code": "CME_102",
+    "name": "ANDROSTENEDIONE",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_86",
+    "name": "ANDROSTENEDIONE STIMULATION BY ACTH, SERUM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_672",
+    "name": "ANGIOTENSIN CONVERTING ENZYME",
+    "mrp": 3300.0,
     "price": 3300.0
   },
   {
-    "name": "Zinc, Urine 24H",
-    "mrp": 3212,
-    "price": 2570.0
+    "code": "CME_147",
+    "name": "ANGIOTENSIN CONVERTING ENZYME - ACE",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_79",
+    "name": "ANION GAP",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_488",
+    "name": "ANTI A TITRE, IgG",
+    "mrp": 1980.0,
+    "price": 1980.0
+  },
+  {
+    "code": "CME_950",
+    "name": "ANTI A TITRE, IgM",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_981",
+    "name": "ANTI B TITRE, IgG",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_84",
+    "name": "ANTI B TITRE, IgM",
+    "mrp": 1140.0,
+    "price": 1140.0
+  },
+  {
+    "code": "CME_173",
+    "name": "ANTI CARDIOLIPIN ANTIBODY - IgG",
+    "mrp": 1476.0,
+    "price": 1476.0
+  },
+  {
+    "code": "CME_1124",
+    "name": "ANTI CARDIOLIPIN ANTIBODY - IgM",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_897",
+    "name": "ANTI CCP",
+    "mrp": 2100.0,
+    "price": 2100.0
+  },
+  {
+    "code": "CME_860",
+    "name": "ANTI DIURETIC HORMONE - VASOPRESSIN",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_537",
+    "name": "ANTI DNase B",
+    "mrp": 5820.0,
+    "price": 5820.0
+  },
+  {
+    "code": "CME_532",
+    "name": "ANTI Ds DNA",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_549",
+    "name": "ANTI GLIADIN ANTIBODY - IgA",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_126",
+    "name": "ANTI GLIADIN ANTIBODY - IgG",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_997",
+    "name": "ANTI GLIADIN ANTIBODY - IgM",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_624",
+    "name": "ANTI HAV - IgM",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_736",
+    "name": "ANTI HAV TOTAL",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_161",
+    "name": "ANTI HBc TOTAL",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_972",
+    "name": "ANTI HBe",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_584",
+    "name": "ANTI HBs",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_792",
+    "name": "ANTI HCV RAPID",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_164",
+    "name": "ANTI HEV - IgG",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_118",
+    "name": "ANTI HEV - IgM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_109",
+    "name": "ANTI HIV I -II - RAPID",
+    "mrp": 350.0,
+    "price": 350.0
+  },
+  {
+    "code": "CME_547",
+    "name": "ANTI IA-2 (INSULINOMA ASSOCIATED ANTIGEN)",
+    "mrp": 6600.0,
+    "price": 6600.0
+  },
+  {
+    "code": "CME_145",
+    "name": "ANTI INTRINSIC FACTOR",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_128",
+    "name": "ANTI LIVER KIDNEY MICROSOMAL ANTIBODIES - ANTI LKM",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_1104",
+    "name": "Anti Microsomal Antibody(Anti Thyroperoxidase antibody)AMA",
+    "mrp": 2700.0,
+    "price": 2700.0
+  },
+  {
+    "code": "CME_963",
+    "name": "ANTI MULLERIAN HORMONE - AMH",
+    "mrp": 2100.0,
+    "price": 2100.0
+  },
+  {
+    "code": "CME_1345",
+    "name": "Anti musk antibody myasthenia gravis",
+    "mrp": 8000.0,
+    "price": 8000.0
+  },
+  {
+    "code": "CME_986",
+    "name": "ANTI NMO (NEUROMYELITIS OPTICA) PANEL, CSF",
+    "mrp": 9480.0,
+    "price": 9480.0
+  },
+  {
+    "code": "CME_167",
+    "name": "ANTI NMO (NEUROMYELITIS OPTICA) PANEL, SERUM",
+    "mrp": 9600.0,
+    "price": 9600.0
+  },
+  {
+    "code": "CME_953",
+    "name": "ANTI NUCLEAR ANTIBODY (ANA SCREENING)",
+    "mrp": 1400.0,
+    "price": 1400.0
+  },
+  {
+    "code": "CME_1329",
+    "name": "ANTI NUCLEAR ANTIBODY PROFILE (ANA PROFILE)",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_842",
+    "name": "ANTI PARIETAL CELLS ANTIBODY",
+    "mrp": 2110.8,
+    "price": 2110.8
+  },
+  {
+    "code": "CME_158",
+    "name": "ANTI PHOSPHOLIPID ANTIBODY - IgG",
+    "mrp": 7320.0,
+    "price": 7320.0
+  },
+  {
+    "code": "CME_991",
+    "name": "ANTI PHOSPHOLIPID ANTIBODY - IgM",
+    "mrp": 1476.0,
+    "price": 1476.0
+  },
+  {
+    "code": "CME_76",
+    "name": "ANTI SMITH ANTIBODY",
+    "mrp": 3240.0,
+    "price": 3240.0
+  },
+  {
+    "code": "CME_367",
+    "name": "ANTI SMOOTH MUSCLE ANTIBODIES - ASMA",
+    "mrp": 3900.0,
+    "price": 3900.0
+  },
+  {
+    "code": "CME_621",
+    "name": "ANTI SOLUBLE LIVER ANTIGEN (SLA), SERUM",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_629",
+    "name": "ANTI SPERM ANTIBODY",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_156",
+    "name": "ANTI THROMBIN III ACTIVITY",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_772",
+    "name": "Anti Thyroglobulin Antibody (ATG)",
+    "mrp": 2800.0,
+    "price": 2800.0
+  },
+  {
+    "code": "CME_913",
+    "name": "ANTI THYROID ANTIBODIES PANEL",
+    "mrp": 3240.0,
+    "price": 3240.0
+  },
+  {
+    "code": "CME_100",
+    "name": "ANTI THYROID PEROXIDASE ANTIBODIES-ANTI TPO",
+    "mrp": 1400.0,
+    "price": 1400.0
+  },
+  {
+    "code": "CME_138",
+    "name": "ANTI TISSUE TRANSGLUTAMINASE ANTIBODIES",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_881",
+    "name": "ANTI-D NASE",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_803",
+    "name": "ANTI-F-ACTIN ANTIBODIES",
+    "mrp": 3840.0,
+    "price": 3840.0
+  },
+  {
+    "code": "CME_20",
+    "name": "Anti-HCV ELISA Igg",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_863",
+    "name": "ANTI-MAG",
+    "mrp": 5472.0,
+    "price": 5472.0
+  },
+  {
+    "code": "CME_157",
+    "name": "Anti-MOG (MYELIN OLIGODENDROCYTE GLYCOPROTEIN) ANTIBODY",
+    "mrp": 9600.0,
+    "price": 9600.0
+  },
+  {
+    "code": "CME_835",
+    "name": "Anti-MOG (MYELIN OLIGODENDROCYTE GLYCOPROTEIN) ANTIBODY, CSF",
+    "mrp": 6636.0,
+    "price": 6636.0
+  },
+  {
+    "code": "CME_756",
+    "name": "ANTI-MYELOPEROXIDASE ANTIBODY",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_148",
+    "name": "Anti-NMO (NEUROMYELITIS OPTICA) ANTIBODY / AQUAPORIN 4",
+    "mrp": 7800.0,
+    "price": 7800.0
+  },
+  {
+    "code": "CME_868",
+    "name": "ANTIBODIES TO DOUBLE-STRANDED DNA",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_912",
+    "name": "ANTIBODY TO SS-A/Ro",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_160",
+    "name": "ANTIBODY TO SSB/La",
+    "mrp": 5520.0,
+    "price": 5520.0
+  },
+  {
+    "code": "CME_876",
+    "name": "ANTICARDIOLIPIN ANTIBODIES IgG and IgM",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_685",
+    "name": "ANTIHISTONE ANTBODIES",
+    "mrp": 2700.0,
+    "price": 2700.0
+  },
+  {
+    "code": "CME_854",
+    "name": "ANTIMITOCHONDRIAL ANTIBODIES",
+    "mrp": 2700.0,
+    "price": 2700.0
+  },
+  {
+    "code": "CME_559",
+    "name": "ANTISTREPTOLYSIN O TITER - ASO",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_116",
+    "name": "ANTITHROMBIN ACTIVITY, FUNCTIONAL",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_618",
+    "name": "ANTITHROMIN III",
+    "mrp": 5640.0,
+    "price": 5640.0
+  },
+  {
+    "code": "CME_8",
+    "name": "APLA PROFILE (BETA 2 GLYCO PROTEINS IGG IGM ANTI CARDIO LIPIDS IGG IGM LOPUS ANTI COAGULATINS)",
+    "mrp": 2500.0,
+    "price": 2500.0
+  },
+  {
+    "code": "CME_985",
+    "name": "APO B - APO A1 RATIO",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1175",
+    "name": "APOLIPOPROTEIN - A1",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_844",
+    "name": "APOLIPOPROTEIN - B",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1110",
+    "name": "ARSENIC 24-HOUR URINE",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_169",
+    "name": "ARSENIC BLOOD",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_614",
+    "name": "ARSENIC, RANDOM URINE",
+    "mrp": 4800.0,
+    "price": 4800.0
+  },
+  {
+    "code": "CME_945",
+    "name": "ARTERIAL BLOOD GAS STUDIES-ABGS",
+    "mrp": 1600.0,
+    "price": 1600.0
+  },
+  {
+    "code": "CME_720",
+    "name": "ASCA (ANTI SACCHAROMYCES CEREVISIAE) ANTIBODY, IgA",
+    "mrp": 5940.0,
+    "price": 5940.0
+  },
+  {
+    "code": "CME_1113",
+    "name": "ASCA (ANTI SACCHAROMYCES CEREVISIAE) ANTIBODY, IgG",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_1346",
+    "name": "Ascitic Fluid Analysis",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_704",
+    "name": "ASCORBIC ACID (VITAMIN C)",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_919",
+    "name": "ASPERGILLUS ANTIBODIES PANEL IgG and IgM, SERUM",
+    "mrp": 39480.0,
+    "price": 39480.0
+  },
+  {
+    "code": "CME_970",
+    "name": "ASPERGILLUS ANTIBODY IgG, SERUM",
+    "mrp": 3312.0,
+    "price": 3312.0
+  },
+  {
+    "code": "CME_609",
+    "name": "ASPERGILLUS ANTIBODY IgM, SERUM",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_152",
+    "name": "ASPIRATION FLUID",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_825",
+    "name": "AST/ALT RATIO",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_759",
+    "name": "ATYPICAL ANCA",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_995",
+    "name": "AUTOIMMUNE ENCEPHALITIS PANEL, SERUM",
+    "mrp": 26040.0,
+    "price": 26040.0
+  },
+  {
+    "code": "CME_581",
+    "name": "AUTOIMMUNE LIVER DISEASES PROFILE IgG",
+    "mrp": 10440.0,
+    "price": 10440.0
+  },
+  {
+    "code": "CME_43",
+    "name": "Bacterial culture and sensitivity",
+    "mrp": 880.0,
+    "price": 880.0
+  },
+  {
+    "code": "CME_494",
+    "name": "BACTERIAL MENINGITIS SCREEN",
+    "mrp": 8640.0,
+    "price": 8640.0
+  },
+  {
+    "code": "CME_665",
+    "name": "BACTERIAL VAGINOSIS (BV) TEST ,RAPID, VAGINAL SWAB",
+    "mrp": 648.0,
+    "price": 648.0
+  },
+  {
+    "code": "CME_969",
+    "name": "BENCE JONES PROTEIN - BJP",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_871",
+    "name": "BETA 2 GLYCOPROTEIN 1 PANEL, IgG, IgM, IgA",
+    "mrp": 7560.0,
+    "price": 7560.0
+  },
+  {
+    "code": "CME_883",
+    "name": "BETA 2 GLYCOPROTEIN I - IgG",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_812",
+    "name": "BETA 2 GLYCOPROTEIN I - IgM",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_625",
+    "name": "BETA 2 GLYCOPROTEIN I, IgA",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_91",
+    "name": "BETA 2 MICROGLOBULIN",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_1108",
+    "name": "BETA CELL FUNCTION",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_81",
+    "name": "BETA CROSSLAPS (BETA CTx),",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_802",
+    "name": "BETA hCG",
+    "mrp": 1350.0,
+    "price": 1350.0
+  },
+  {
+    "code": "CME_141",
+    "name": "BETA hCG - URINE",
+    "mrp": 780.0,
+    "price": 780.0
+  },
+  {
+    "code": "CME_485",
+    "name": "BETA HYDROXY BUTYRATE KETONE",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_538",
+    "name": "BETA2 MICROGLOBULIN - BLOOD",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_676",
+    "name": "BETA2 MICROGLOBULIN - FLUID",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_763",
+    "name": "BETA2 MICROGLOBULIN - URINE",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_987",
+    "name": "BICARBONATE",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_620",
+    "name": "BILE PIGMENT",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_615",
+    "name": "BILE SALT",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1391",
+    "name": "BILIRUBIN",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1169",
+    "name": "BILIRUBIN DIRECT",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_967",
+    "name": "BILIRUBIN INDIRECT",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_920",
+    "name": "BILIRUBIN TOTAL",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_1334",
+    "name": "Bilirubin urine",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_851",
+    "name": "BILIRUBIN, FLUID",
+    "mrp": 312.0,
+    "price": 312.0
+  },
+  {
+    "code": "CME_166",
+    "name": "BIOAVAILABLE TESTOSTERONE",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_1402",
+    "name": "BIOCHEMICAL ANALYSIS CSF",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_828",
+    "name": "BIOFIRE GI (GASTROINTESTINAL PANEL),STOOL",
+    "mrp": 26040.0,
+    "price": 26040.0
+  },
+  {
+    "code": "CME_978",
+    "name": "BIOFIRE PNEUMOINIA PLUS PANEL",
+    "mrp": 7800.0,
+    "price": 7800.0
+  },
+  {
+    "code": "CME_952",
+    "name": "BIOPSY LARGE - 1",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_652",
+    "name": "BIOPSY LARGE - 2",
+    "mrp": 2000.0,
+    "price": 2000.0
+  },
+  {
+    "code": "CME_591",
+    "name": "BIOPSY MEDIUM - 1",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_755",
+    "name": "BIOPSY MEDIUM - 2",
+    "mrp": 1400.0,
+    "price": 1400.0
+  },
+  {
+    "code": "CME_826",
+    "name": "BIOPSY SMALL - 1",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_781",
+    "name": "BIOPSY SMALL - 2",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_1069",
+    "name": "BIOPSY, EXTERA LARGE SPECIMEN",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_617",
+    "name": "BIOTINIDASE, NEWBORN SCREEN",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_921",
+    "name": "BLEEDING TIME - BT",
+    "mrp": 60.0,
+    "price": 60.0
+  },
+  {
+    "code": "CME_914",
+    "name": "BLOOD CULTURE AND SENSITIVITY - LEFT(Aerobic)",
+    "mrp": 1900.0,
+    "price": 1900.0
+  },
+  {
+    "code": "CME_37",
+    "name": "BLOOD CULTURE AND SENSITIVITY-LEFT(Anaerobic)",
+    "mrp": 2000.0,
+    "price": 2000.0
+  },
+  {
+    "code": "CME_53",
+    "name": "BLOOD CULTURE AND SENSITIVITY-RIGHT(Aerobic)",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_38",
+    "name": "BLOOD CULTURE AND SENSITIVITY-RIGHT(Anaerobic)",
+    "mrp": 2000.0,
+    "price": 2000.0
+  },
+  {
+    "code": "CME_686",
+    "name": "BLOOD GLUCOSE - PP 2 Hrs",
+    "mrp": 50.0,
+    "price": 50.0
+  },
+  {
+    "code": "CME_784",
+    "name": "BLOOD GROUP ABO AND Rh TYPING",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_745",
+    "name": "BLOOD GROUP, ABO AND RH TYPING AUTOMATED",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_153",
+    "name": "BLOOD UREA NITROGEN - BUN",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_904",
+    "name": "BNP B-TYPE NATRIURETIC PEPTIDE, PLASMA",
+    "mrp": 3924.0,
+    "price": 3924.0
+  },
+  {
+    "code": "CME_252",
+    "name": "BONE MARROW, IRON STAIN",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_646",
+    "name": "BORDETELLA PERTUSSIS ANTIBODY, IgG",
+    "mrp": 3432.0,
+    "price": 3432.0
+  },
+  {
+    "code": "CME_69",
+    "name": "BORRELIA IgG",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_130",
+    "name": "BORRELIA IgM",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_332",
+    "name": "BRUCELLA AGGLUTINATION TEST",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_495",
+    "name": "BRUCELLA ANTIBODY",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_603",
+    "name": "BRUCELLA IgG ANTIBODY",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_16",
+    "name": "BRUCELLOSIS IGG/IGM (EACH)",
+    "mrp": 4430.0,
+    "price": 4430.0
+  },
+  {
+    "code": "CME_770",
+    "name": "BUN/CREATININE RATIO",
+    "mrp": 400.0,
+    "price": 400.0
+  },
+  {
+    "code": "CME_814",
+    "name": "C-ANCA",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_380",
+    "name": "c-ANCA SERIN PROTEINASE 3 (PR-3) ANTIBODIES",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_747",
+    "name": "C-PEPTIDE - FASTING",
+    "mrp": 1968.0,
+    "price": 1968.0
+  },
+  {
+    "code": "CME_486",
+    "name": "C-PEPTIDE - PP",
+    "mrp": 1260.0,
+    "price": 1260.0
+  },
+  {
+    "code": "CME_715",
+    "name": "C-PEPTIDE STIMULATION BY GLUCAGON, SERUM",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_695",
+    "name": "C-PEPTIDE, 24-HOUR URINE",
+    "mrp": 1260.0,
+    "price": 1260.0
+  },
+  {
+    "code": "CME_554",
+    "name": "C-PEPTIDE, FASTING, SERUM",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_699",
+    "name": "C-REACTIVE PROTEIN (High Sensitivity)",
+    "mrp": 1060.0,
+    "price": 1060.0
+  },
+  {
+    "code": "CME_520",
+    "name": "C-REACTIVE PROTEIN - CRP",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_887",
+    "name": "C. DIFFICILE TOXIN A AND B, STOOL",
+    "mrp": 4500.0,
+    "price": 4500.0
+  },
+  {
+    "code": "CME_948",
+    "name": "C1 ESTERASE INHIBITOR, PROTEIN QUANTITATION,C1 INHIBITOR, QUANTITATIVE",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_746",
+    "name": "C3 AND C4 COMPLEMENT PANEL",
+    "mrp": 1860.0,
+    "price": 1860.0
+  },
+  {
+    "code": "CME_232",
+    "name": "CA 15.3",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_146",
+    "name": "CA 19 .9",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_632",
+    "name": "CA 27.29",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_123",
+    "name": "CA 27.29 AND CA 15.3 BREAST CANCER MARKERS PANEL",
+    "mrp": 18000.0,
+    "price": 18000.0
+  },
+  {
+    "code": "CME_88",
+    "name": "CA 72.4 GASTRIC CANCER MARKER",
+    "mrp": 3720.0,
+    "price": 3720.0
+  },
+  {
+    "code": "CME_374",
+    "name": "CA-125",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_78",
+    "name": "CADMIUM",
+    "mrp": 7344.0,
+    "price": 7344.0
+  },
+  {
+    "code": "CME_536",
+    "name": "CADMIUM, 24-HOUR URINE",
+    "mrp": 6240.0,
+    "price": 6240.0
+  },
+  {
+    "code": "CME_682",
+    "name": "CALCITONIN",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_783",
+    "name": "CALCITONIN STIMULATION BY CALCIUM - PENTAGASTRIN",
+    "mrp": 17400.0,
+    "price": 17400.0
+  },
+  {
+    "code": "CME_467",
+    "name": "CALCIUM ,CREATININE RATIO, SPOT URINE",
+    "mrp": 648.0,
+    "price": 648.0
+  },
+  {
+    "code": "CME_151",
+    "name": "CALCIUM EXCRETION 2 HOUR FASTING URINE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_131",
+    "name": "CALCIUM, IONIZED",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_516",
+    "name": "CALCIUM, RANDOM URINE",
+    "mrp": 648.0,
+    "price": 648.0
+  },
+  {
+    "code": "CME_493",
+    "name": "CALCIUM, TOTAL and IONIZED",
+    "mrp": 876.0,
+    "price": 876.0
+  },
+  {
+    "code": "CME_836",
+    "name": "CALR MUTATION DETECTION",
+    "mrp": 5880.0,
+    "price": 5880.0
+  },
+  {
+    "code": "CME_586",
+    "name": "CAMPYLOBACTER ANTIGEN",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_533",
+    "name": "CANAVAN DISEASE",
+    "mrp": 24000.0,
+    "price": 24000.0
+  },
+  {
+    "code": "CME_1387",
+    "name": "CANCER PROFILE - FEMALE",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_1389",
+    "name": "CANCER PROFILE - MALE",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_120",
+    "name": "CANDIDA MANNAN ANTIGEN",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_728",
+    "name": "CANNABINOIDS SCREEN, URINE",
+    "mrp": 1020.0,
+    "price": 1020.0
+  },
+  {
+    "code": "CME_605",
+    "name": "CARBAMAZEPINE",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_104",
+    "name": "CARBONDIOXIDE CONTENT",
+    "mrp": 1128.0,
+    "price": 1128.0
+  },
+  {
+    "code": "CME_719",
+    "name": "CARBOXYHEMOGLOBIN",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_496",
+    "name": "CARCINO EMBRYONIC ANTIGEN - CEA",
+    "mrp": 918.0,
+    "price": 918.0
+  },
+  {
+    "code": "CME_114",
+    "name": "CARCINOID TUMOR PANEL",
+    "mrp": 7920.0,
+    "price": 7920.0
+  },
+  {
+    "code": "CME_1379",
+    "name": "CARDIAC RISK MARKERS",
+    "mrp": 3660.0,
+    "price": 3660.0
+  },
+  {
+    "code": "CME_796",
+    "name": "CARDIOLIPIN ANTIBODY, IgA ,SERUM",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_136",
+    "name": "CARDIOMETABOLIC SYNDROME PANEL",
+    "mrp": 3960.0,
+    "price": 3960.0
+  },
+  {
+    "code": "CME_105",
+    "name": "CAROTENE",
+    "mrp": 14400.0,
+    "price": 14400.0
+  },
+  {
+    "code": "CME_935",
+    "name": "CATECHOLAMINES - BLOOD",
+    "mrp": 5508.0,
+    "price": 5508.0
+  },
+  {
+    "code": "CME_121",
+    "name": "CATECHOLAMINES - URINE",
+    "mrp": 6600.0,
+    "price": 6600.0
+  },
+  {
+    "code": "CME_631",
+    "name": "CATECHOLAMINES, PLASMA",
+    "mrp": 12480.0,
+    "price": 12480.0
+  },
+  {
+    "code": "CME_518",
+    "name": "CATECHOLAMINES, RANDOM URINE",
+    "mrp": 12000.0,
+    "price": 12000.0
+  },
+  {
+    "code": "CME_52",
+    "name": "CB NAT SPUTUM",
+    "mrp": 3500.0,
+    "price": 3500.0
+  },
+  {
+    "code": "CME_15",
+    "name": "CBNAAT CSF FLUID",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_801",
+    "name": "CD3/CD4/CD8 COUNT PROFILE",
+    "mrp": 3240.0,
+    "price": 3240.0
+  },
+  {
+    "code": "CME_850",
+    "name": "CD34 enumeration",
+    "mrp": 2280.0,
+    "price": 2280.0
+  },
+  {
+    "code": "CME_25",
+    "name": "CD4",
+    "mrp": 2180.0,
+    "price": 2180.0
+  },
+  {
+    "code": "CME_1162",
+    "name": "CD4 T-LYMPHOCYTE COUNT",
+    "mrp": 1546.8,
+    "price": 1546.8
+  },
+  {
+    "code": "CME_540",
+    "name": "CELL COUNT and CELL TYPE CSF",
+    "mrp": 660.0,
+    "price": 660.0
+  },
+  {
+    "code": "CME_94",
+    "name": "CENTROMERE ANTIBODY SERUM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_484",
+    "name": "CERULOPLASMIN",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_880",
+    "name": "CERULOPLASMIN - COPPER OXIDE",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_361",
+    "name": "CERULOPLASMIN - SERUM",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_350",
+    "name": "CHIKUNGUNYA - IgG",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_360",
+    "name": "CHIKUNGUNYA - IgM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_696",
+    "name": "CHIKUNGUNYA VIRUS ANTIBODY, IgM",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_289",
+    "name": "CHIKUNGUNYA VIRUS, PCR QUALITATIVE",
+    "mrp": 5760.0,
+    "price": 5760.0
+  },
+  {
+    "code": "CME_867",
+    "name": "CHIMERISM SPLIT CELL ANALYSIS",
+    "mrp": 7440.0,
+    "price": 7440.0
+  },
+  {
+    "code": "CME_501",
+    "name": "CHIMERISM SPLIT CELL ANALYSIS - B CELL (CD19)",
+    "mrp": 13200.0,
+    "price": 13200.0
+  },
+  {
+    "code": "CME_1095",
+    "name": "CHIMERISM SPLIT CELL ANALYSIS - MYELOID CELL (CD15)",
+    "mrp": 13680.0,
+    "price": 13680.0
+  },
+  {
+    "code": "CME_805",
+    "name": "CHIMERISM, POST-ENGRAFTMENT",
+    "mrp": 7440.0,
+    "price": 7440.0
+  },
+  {
+    "code": "CME_872",
+    "name": "CHIMERISM, PRE-ENGRAFTMENT",
+    "mrp": 7440.0,
+    "price": 7440.0
+  },
+  {
+    "code": "CME_140",
+    "name": "CHIMERISM, PRE-ENGRAFTMENT, DONOR AND RECIPIENT",
+    "mrp": 15600.0,
+    "price": 15600.0
+  },
+  {
+    "code": "CME_626",
+    "name": "CHLAMYDIA ANTIGEN",
+    "mrp": 2088.0,
+    "price": 2088.0
+  },
+  {
+    "code": "CME_941",
+    "name": "CHLAMYDIA ANTIGEN,RAPID",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_492",
+    "name": "CHLAMYDIA TRACHOMATIS - IgG",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_924",
+    "name": "CHLAMYDIA TRACHOMATIS - IgM",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_334",
+    "name": "CHLAMYDIA TRACHOMATIS, PCR",
+    "mrp": 8520.0,
+    "price": 8520.0
+  },
+  {
+    "code": "CME_934",
+    "name": "CHLORIDE, FLUID",
+    "mrp": 372.0,
+    "price": 372.0
+  },
+  {
+    "code": "CME_356",
+    "name": "CHLORIDE, RANDOM URINE",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_622",
+    "name": "CHLORIDE,SERUM",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_464",
+    "name": "CHOL / HDL RATIO",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_616",
+    "name": "CHOLESTEROL, FLUID",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_1085",
+    "name": "CHOLINESTERASE",
+    "mrp": 1224.0,
+    "price": 1224.0
+  },
+  {
+    "code": "CME_848",
+    "name": "CHROMIUM, 24-HOUR URINE",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_155",
+    "name": "CHROMIUM, BLOOD",
+    "mrp": 4800.0,
+    "price": 4800.0
+  },
+  {
+    "code": "CME_951",
+    "name": "CHROMIUM, RANDOM URINE",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_668",
+    "name": "CHROMOGRANIN A",
+    "mrp": 18240.0,
+    "price": 18240.0
+  },
+  {
+    "code": "CME_684",
+    "name": "CHROMOGRANIN A,CGA",
+    "mrp": 11400.0,
+    "price": 11400.0
+  },
+  {
+    "code": "CME_800",
+    "name": "CHRONIC LYMPHOCYTIC LEUKEMIA (CLL) MUTATIONS DETECTION PANEL 2",
+    "mrp": 23280.0,
+    "price": 23280.0
+  },
+  {
+    "code": "CME_733",
+    "name": "CHRONIC LYMPHOCYTIC LEUKEMIA (CLL), MUTATIONS DETECTION PANEL 1",
+    "mrp": 23280.0,
+    "price": 23280.0
+  },
+  {
+    "code": "CME_255",
+    "name": "CHYLE EXAMINATION",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_901",
+    "name": "CIRCULATING IMMUNE COMPLEXES (CIC)",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_95",
+    "name": "CITRATE",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_862",
+    "name": "CITRATE, 24-HOUR URINE",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_13",
+    "name": "CK LEVELS",
+    "mrp": 1000.0,
+    "price": 1000.0
+  },
+  {
+    "code": "CME_150",
+    "name": "CK-MB",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_653",
+    "name": "CLOSTRIDIUM DIFFICILE DETECTION, PCR",
+    "mrp": 8700.0,
+    "price": 8700.0
+  },
+  {
+    "code": "CME_700",
+    "name": "CLOT RETRACTION TEST",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_527",
+    "name": "CLOTTING TIME (CT)",
+    "mrp": 60.0,
+    "price": 60.0
+  },
+  {
+    "code": "CME_752",
+    "name": "CMV - IgG",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_129",
+    "name": "CMV - IgM",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_992",
+    "name": "COAGULATION FACTORS",
+    "mrp": 1020.0,
+    "price": 1020.0
+  },
+  {
+    "code": "CME_724",
+    "name": "COAGULATION SCREEN",
+    "mrp": 1152.0,
+    "price": 1152.0
+  },
+  {
+    "code": "CME_722",
+    "name": "COBALT, 24-HOUR URINE",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_512",
+    "name": "COBALT, BLOOD",
+    "mrp": 4320.0,
+    "price": 4320.0
+  },
+  {
+    "code": "CME_438",
+    "name": "COCAINE AND METABOLITE CONFIRMATION, URINE",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_450",
+    "name": "COLD AGGLUTININ TITER",
+    "mrp": 984.0,
+    "price": 984.0
+  },
+  {
+    "code": "CME_961",
+    "name": "COMPLEMENT C3",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_435",
+    "name": "COMPLEMENT C4",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_707",
+    "name": "COMPLEMENT COMPONENTS",
+    "mrp": 1860.0,
+    "price": 1860.0
+  },
+  {
+    "code": "CME_1374",
+    "name": "COMPLETE BLOOD COUNT (3P) WITH ESR",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_1384",
+    "name": "COMPLETE BLOOD COUNT - 3P",
+    "mrp": 350.0,
+    "price": 350.0
+  },
+  {
+    "code": "CME_1401",
+    "name": "COMPLETE BLOOD PICTURE",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_223",
+    "name": "COMPLETE URINE EXAMINATION",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_964",
+    "name": "COOMBS TEST, DIRECT",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_908",
+    "name": "COOMBS TEST, INDIRECT",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_460",
+    "name": "COPPER - SERUM",
+    "mrp": 2208.0,
+    "price": 2208.0
+  },
+  {
+    "code": "CME_895",
+    "name": "COPPER - URINE",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_651",
+    "name": "COPPER, 24-HOUR URINE",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_768",
+    "name": "COPPER, RANDOM URINE",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_577",
+    "name": "COPROPORPHYRIN",
+    "mrp": 7800.0,
+    "price": 7800.0
+  },
+  {
+    "code": "CME_162",
+    "name": "CORTICOSTERONE",
+    "mrp": 912.0,
+    "price": 912.0
+  },
+  {
+    "code": "CME_1347",
+    "name": "Cortisol (7 to 9 AM)",
+    "mrp": 800.0,
+    "price": 800.0
+  },
+  {
+    "code": "CME_325",
+    "name": "CORTISOL 4PM",
+    "mrp": 700.0,
+    "price": 700.0
+  },
+  {
+    "code": "CME_68",
+    "name": "CORTISOL SUPPRESSION BY DEXAMETHASONE, OVERNIGHT HIGH DOSE, SERUM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_633",
+    "name": "CORTISOL SUPPRESSION BY DEXAMETHASONE, OVERNIGHT LOW DOSE",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_636",
+    "name": "CORTISOL, FREE, 24-HOUR URINE",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_469",
+    "name": "CORTISOL, MIDNIGHT, SERUM",
+    "mrp": 700.0,
+    "price": 700.0
+  },
+  {
+    "code": "CME_612",
+    "name": "CORTISOL, SALIVA",
+    "mrp": 2808.0,
+    "price": 2808.0
+  },
+  {
+    "code": "CME_893",
+    "name": "CORTISOL, SERUM (MORNING SAMPLE)",
+    "mrp": 700.0,
+    "price": 700.0
+  },
+  {
+    "code": "CME_929",
+    "name": "CORTISONE CORTISOL RATIO",
+    "mrp": 3540.0,
+    "price": 3540.0
+  },
+  {
+    "code": "CME_213",
+    "name": "CORTISONE, SERUM",
+    "mrp": 912.0,
+    "price": 912.0
+  },
+  {
+    "code": "CME_87",
+    "name": "COVID-19 QUALITATIVE PCR",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_761",
+    "name": "CPK",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_900",
+    "name": "CPK - MB",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_949",
+    "name": "CPK ISOENZYME ELECTROPHORESIS",
+    "mrp": 10320.0,
+    "price": 10320.0
+  },
+  {
+    "code": "CME_669",
+    "name": "CREATININE FLUID",
+    "mrp": 316.0,
+    "price": 316.0
+  },
+  {
+    "code": "CME_341",
+    "name": "CREATININE RANDOM URINE",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_640",
+    "name": "CREATININE, 24-HOUR URINE",
+    "mrp": 744.0,
+    "price": 744.0
+  },
+  {
+    "code": "CME_67",
+    "name": "CRYOGLOBULINS PANEL",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_847",
+    "name": "CRYOGLOBULINS QUALITATIVE TEST",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_928",
+    "name": "CRYPTOCOCCUS ANTIGEN RAPID",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_574",
+    "name": "CRYPTOSPORIDIUM / ISOSPORA IDENTIFICATION, STOOL",
+    "mrp": 696.0,
+    "price": 696.0
+  },
+  {
+    "code": "CME_689",
+    "name": "CRYPTOSPORIDIUM ANITGEN, STOOL",
+    "mrp": 540.0,
+    "price": 540.0
+  },
+  {
+    "code": "CME_1083",
+    "name": "CRYSTALS - SYNOVIAL FLUID",
+    "mrp": 492.0,
+    "price": 492.0
+  },
+  {
+    "code": "CME_568",
+    "name": "CULTURE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_432",
+    "name": "CULTURE - BIOLOGICAL INDICATOR",
+    "mrp": 540.0,
+    "price": 540.0
+  },
+  {
+    "code": "CME_705",
+    "name": "CULTURE AND SENSITIVITY - AIR CULTURE",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_916",
+    "name": "CULTURE AND SENSITIVITY - ASCITIC FLUID",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_422",
+    "name": "CULTURE AND SENSITIVITY - BODY FLUID",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1159",
+    "name": "CULTURE AND SENSITIVITY - CSF",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_658",
+    "name": "CULTURE AND SENSITIVITY - EAR SWAB",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_115",
+    "name": "CULTURE AND SENSITIVITY - OTHERS",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_588",
+    "name": "CULTURE AND SENSITIVITY - PUS",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_466",
+    "name": "CULTURE AND SENSITIVITY - SEMEN",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_795",
+    "name": "CULTURE AND SENSITIVITY - SPUTUM",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_453",
+    "name": "CULTURE AND SENSITIVITY - STOOL",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_482",
+    "name": "CULTURE AND SENSITIVITY - SWAB",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_993",
+    "name": "CULTURE AND SENSITIVITY - SYNOVIAL FLUID",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_132",
+    "name": "CULTURE AND SENSITIVITY - THROAT SWAB",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_254",
+    "name": "CULTURE AND SENSITIVITY - TISSUE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_832",
+    "name": "CULTURE AND SENSITIVITY - TISSUE FUNGAL",
+    "mrp": 1620.0,
+    "price": 1620.0
+  },
+  {
+    "code": "CME_563",
+    "name": "CULTURE AND SENSITIVITY - URINE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_748",
+    "name": "CULTURE AND SENSITIVITY - WATER",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_159",
+    "name": "CULTURE AND SENSITIVITY - WOUND SWAB",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_23",
+    "name": "Culture and sensitivity aerobic ( wound swab)",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1184",
+    "name": "CULTURE AND SENSITIVITY- VAGINAL SWAB",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_833",
+    "name": "CULTURE ESBL (EXTENDED SPECTRUM BETA-LACTAMASE), SCREENING",
+    "mrp": 1620.0,
+    "price": 1620.0
+  },
+  {
+    "code": "CME_264",
+    "name": "CULTURE GROUP B STREPTOCOCCUS - GBS",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_641",
+    "name": "CULTURE HELICOBACTER PYLORI",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_573",
+    "name": "CULTURE KPC (CARBAPENEMASE), SCREENING",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_402",
+    "name": "CULTURE MALASSAZIA",
+    "mrp": 1860.0,
+    "price": 1860.0
+  },
+  {
+    "code": "CME_476",
+    "name": "CULTURE, ACTINOMYCES",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_414",
+    "name": "CULTURE, AEROBIC, BODY FLUIDS, RAPID",
+    "mrp": 1620.0,
+    "price": 1620.0
+  },
+  {
+    "code": "CME_451",
+    "name": "CULTURE, AEROBIC, CSF",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_976",
+    "name": "CULTURE, AEROBIC, EAR SWAB",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1064",
+    "name": "CULTURE, AEROBIC, MISCELLANEOUS WITH GRAM STAIN",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_143",
+    "name": "CULTURE, DIPHTHERIA",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_326",
+    "name": "CULTURE, FUNGUS, BLOOD ,BODY FLUIDS RAPID",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_227",
+    "name": "CULTURE, GONOCOCCUS",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_127",
+    "name": "CULTURE, HAEMOPHILUS",
+    "mrp": 1644.0,
+    "price": 1644.0
+  },
+  {
+    "code": "CME_314",
+    "name": "CULTURE, NOCARDIA",
+    "mrp": 1740.0,
+    "price": 1740.0
+  },
+  {
+    "code": "CME_299",
+    "name": "CULTURE, STOOL",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_1077",
+    "name": "CULTURE,AEROBIC,BRONCHOALVEOLAR LAVAGE(BAL)",
+    "mrp": 1296.0,
+    "price": 1296.0
+  },
+  {
+    "code": "CME_455",
+    "name": "CULTURE,AEROBIC,ENDOTRACHEAL (ET) SECRETIONS",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_523",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, 12 DRUGS PANEL",
+    "mrp": 20280.0,
+    "price": 20280.0
+  },
+  {
+    "code": "CME_310",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, 15 DRUGS PANEL",
+    "mrp": 26400.0,
+    "price": 26400.0
+  },
+  {
+    "code": "CME_80",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, 4 DRUGS PANEL",
+    "mrp": 28800.0,
+    "price": 28800.0
+  },
+  {
+    "code": "CME_421",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, CYCLOSERINE",
+    "mrp": 4080.0,
+    "price": 4080.0
+  },
+  {
+    "code": "CME_427",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, ETHAMBUTOL",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_823",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, ETHIONAMIDE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_528",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, ISONIAZID",
+    "mrp": 3780.0,
+    "price": 3780.0
+  },
+  {
+    "code": "CME_643",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, LEVOFLOXACIN",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_112",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, PYRAZINAMIDE",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_734",
+    "name": "CULTURED AFB ANTITUBERCULAR DST, RIFAMPICIN",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_77",
+    "name": "CULTURED ANAEROBIC BACTERIA IDENTIFICATION",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_840",
+    "name": "CULTURED FUNGUS IDENTIFICATION",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_401",
+    "name": "CYCLOSPORINE",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_1174",
+    "name": "CYFRA 21-1 LUNG CANCER MARKER",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_701",
+    "name": "CYSTATIN C LEVEL",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_124",
+    "name": "CYSTIC FIBROSIS, NEWBORN, SCREEN",
+    "mrp": 5880.0,
+    "price": 5880.0
+  },
+  {
+    "code": "CME_107",
+    "name": "CYSTICERCOSIS (TAENIA SOLIUM) ANTIBODY, IgG",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_93",
+    "name": "CYTOLOGY BODY FLUID",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_7",
+    "name": "CYTOLOGY FOR MALIGNANT CELLS BODY FLUID",
+    "mrp": 1400.0,
+    "price": 1400.0
+  },
+  {
+    "code": "CME_1361",
+    "name": "Cytology for malignant cells in CSF",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_510",
+    "name": "CYTOLOGY SPUTUM",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_489",
+    "name": "CYTOMEGALOVIRUS (CMV) ANTIBODIES PANEL, IgG AND IgM, SERUM (CLIA)",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_809",
+    "name": "CYTOMEGALOVIRUS (CMV) ANTIBODY, IgG",
+    "mrp": 11160.0,
+    "price": 11160.0
+  },
+  {
+    "code": "CME_1074",
+    "name": "CYTOMEGALOVIRUS (CMV) AVIDITY, IgG",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_1354",
+    "name": "CYTOMEGALOVIRUS (CMV), DNA, QUALITATIVE PCR",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_994",
+    "name": "CYTOMEGALOVIRUS (CMV), DNA, QUANTITY, PCR",
+    "mrp": 4900.0,
+    "price": 4900.0
+  },
+  {
+    "code": "CME_578",
+    "name": "CYTOMEGALOVIRUS, INTERFERON GAMMA RELEASE ASSAY (IGRA)",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_1070",
+    "name": "D-DIMER",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_666",
+    "name": "D-XYLOSE ABSORPTION",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_525",
+    "name": "DEHYDROEPIANDROSTERONE SULPHATE - DHEA SO4",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_338",
+    "name": "DELTA-AMINOLEVULINIC ACID",
+    "mrp": 9600.0,
+    "price": 9600.0
+  },
+  {
+    "code": "CME_604",
+    "name": "DENGUE - IgG - ELISA",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1148",
+    "name": "DENGUE - IgG - RAPID",
+    "mrp": 800.0,
+    "price": 800.0
+  },
+  {
+    "code": "CME_841",
+    "name": "DENGUE - IgM - ELISA",
+    "mrp": 2040.0,
+    "price": 2040.0
+  },
+  {
+    "code": "CME_575",
+    "name": "DENGUE - IgM - RAPID",
+    "mrp": 1140.0,
+    "price": 1140.0
+  },
+  {
+    "code": "CME_966",
+    "name": "DENGUE - RAPID",
+    "mrp": 850.0,
+    "price": 850.0
+  },
+  {
+    "code": "CME_713",
+    "name": "DENGUE NS1 ANTIGEN - ELISA",
+    "mrp": 1140.0,
+    "price": 1140.0
+  },
+  {
+    "code": "CME_1376",
+    "name": "DENGUE PROFILE WITH NS1",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1373",
+    "name": "DIABETIC SCREEN",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_1058",
+    "name": "DIFFERENTIAL COUNT",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_413",
+    "name": "DIGOXIN - SERUM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_499",
+    "name": "DIHYDROTESTOSTERONE",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_103",
+    "name": "DILUTE RUSSELL VIPER VENOM TIME - DRVVT",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_888",
+    "name": "DIRECT COOMBS TEST - DCT",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_65",
+    "name": "DNPH",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_231",
+    "name": "DOPAMINE - BLOOD",
+    "mrp": 4920.0,
+    "price": 4920.0
+  },
+  {
+    "code": "CME_1219",
+    "name": "DOPAMINE - URINE",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_1371",
+    "name": "DOUBLE MARKER",
+    "mrp": 2000.0,
+    "price": 2000.0
+  },
+  {
+    "code": "CME_474",
+    "name": "DUAL MARKER TEST",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_74",
+    "name": "EBV - IgG",
+    "mrp": 3480.0,
+    "price": 3480.0
+  },
+  {
+    "code": "CME_393",
+    "name": "EBV - IGM",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_959",
+    "name": "ECHINOCOCCUS (HYDATID SEROLOGY) IgG, SERUM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_1086",
+    "name": "ECHINOCOCCUS DETECTION FOR SCOLICES IN HYDATID CYST FLUID",
+    "mrp": 780.0,
+    "price": 780.0
+  },
+  {
+    "code": "CME_827",
+    "name": "EGFR, MUTATIONAL ANALYSIS",
+    "mrp": 15000.0,
+    "price": 15000.0
+  },
+  {
+    "code": "CME_1398",
+    "name": "ELECTROLYTES",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_1380",
+    "name": "ELECTROLYTES WITH CALCIUM",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_570",
+    "name": "ELECTROLYTES, 24 HOUR URINE",
+    "mrp": 756.0,
+    "price": 756.0
+  },
+  {
+    "code": "CME_1031",
+    "name": "ELECTROLYTES, SERUM",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_456",
+    "name": "ELECTROPHORESIS OF SERUM PROTEINS",
+    "mrp": 8568.0,
+    "price": 8568.0
+  },
+  {
+    "code": "CME_209",
+    "name": "ENDOMETRIOSIS PANEL",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_280",
+    "name": "ENDOMYSIAL ANTIBODY, IgA, IFA",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_662",
+    "name": "ENDOMYSIAL ANTIBODY, IgA, IFA IN DILUTIONS",
+    "mrp": 5232.0,
+    "price": 5232.0
+  },
+  {
+    "code": "CME_111",
+    "name": "ENDOTOXIN",
+    "mrp": 5040.0,
+    "price": 5040.0
+  },
+  {
+    "code": "CME_946",
+    "name": "ENHANCED LIVER FIBROSIS (ELF) PANEL",
+    "mrp": 24000.0,
+    "price": 24000.0
+  },
+  {
+    "code": "CME_287",
+    "name": "ENTAMOEBA ANTIGEN TEST , RAPID, STOOL",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_419",
+    "name": "ENTEROHEMORRHAGIC E.COLI, VEROTOXIN 1 AND 2 ANTIGEN",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_387",
+    "name": "ENTEROVIRUS ANTIGEN, STOOL",
+    "mrp": 5700.0,
+    "price": 5700.0
+  },
+  {
+    "code": "CME_1021",
+    "name": "EPINEPHRINE - BLOOD",
+    "mrp": 5508.0,
+    "price": 5508.0
+  },
+  {
+    "code": "CME_1042",
+    "name": "EPINEPHRINE - URINE",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_219",
+    "name": "EPISODIC ATAXIA TYPE 2",
+    "mrp": 24000.0,
+    "price": 24000.0
+  },
+  {
+    "code": "CME_1353",
+    "name": "EPSTEIN BARR VIRUS DNA PCR",
+    "mrp": 6300.0,
+    "price": 6300.0
+  },
+  {
+    "code": "CME_406",
+    "name": "ERYTHROCYTE COUNT",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_874",
+    "name": "ERYTHROCYTE SEDIMENTATION RATE - ESR",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_201",
+    "name": "ERYTHROPOIETIN",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_357",
+    "name": "ERYTHROPOIETIN, EPO",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_506",
+    "name": "ESTIMATED AVERAGE GLUCOSE",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_958",
+    "name": "ESTIMATED GLOMERULAR FILTRATION RATE - eGFR",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_564",
+    "name": "ESTRADIOL (E2)",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_939",
+    "name": "ESTRADIOL - 3rd GENERATION",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_917",
+    "name": "ESTRIOL - BLOOD",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_567",
+    "name": "ESTRIOL - URINE",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_627",
+    "name": "ESTRIOL UNCONJUGATED ,FREE (E3)",
+    "mrp": 1600.0,
+    "price": 1600.0
+  },
+  {
+    "code": "CME_64",
+    "name": "ESTRONE",
+    "mrp": 8760.0,
+    "price": 8760.0
+  },
+  {
+    "code": "CME_1332",
+    "name": "ET SECTION GRAM STAIN",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_600",
+    "name": "ETHANOL",
+    "mrp": 1620.0,
+    "price": 1620.0
+  },
+  {
+    "code": "CME_984",
+    "name": "EUGLOBULIN CLOT LYSIS TIME",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_376",
+    "name": "EVEROLIMUS",
+    "mrp": 29100.0,
+    "price": 29100.0
+  },
+  {
+    "code": "CME_1378",
+    "name": "EXTRACTABLENUCLEAR ANTIGENS (ENA) QUANTITATIVE PROFILE",
+    "mrp": 3500.0,
+    "price": 3500.0
+  },
+  {
+    "code": "CME_426",
+    "name": "FACTOR II",
+    "mrp": 7020.0,
+    "price": 7020.0
+  },
+  {
+    "code": "CME_98",
+    "name": "FACTOR IX ACTIVITY",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_890",
+    "name": "FACTOR V",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_910",
+    "name": "FACTOR V LEIDEN MUTATION ANALYSIS",
+    "mrp": 7956.0,
+    "price": 7956.0
+  },
+  {
+    "code": "CME_137",
+    "name": "FACTOR VIII ACTIVITY",
+    "mrp": 3924.0,
+    "price": 3924.0
+  },
+  {
+    "code": "CME_656",
+    "name": "FACTOR XIII, B SUBUNIT",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_873",
+    "name": "FAECAL CALPROTECTIN - STOOL",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_975",
+    "name": "FASTING BLOOD SUGAR-FBS",
+    "mrp": 50.0,
+    "price": 50.0
+  },
+  {
+    "code": "CME_398",
+    "name": "FATTY LIVER INDEX",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1079",
+    "name": "FEBRILE AGGLUTININS PANEL",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_861",
+    "name": "FECAL FAT",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_561",
+    "name": "FECAL NITROGEN",
+    "mrp": 4560.0,
+    "price": 4560.0
+  },
+  {
+    "code": "CME_1082",
+    "name": "FECAL pH",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_313",
+    "name": "FECAL POTASSIUM",
+    "mrp": 3960.0,
+    "price": 3960.0
+  },
+  {
+    "code": "CME_885",
+    "name": "FECAL SODIUM",
+    "mrp": 660.0,
+    "price": 660.0
+  },
+  {
+    "code": "CME_937",
+    "name": "FECAL UROBILINOGEN",
+    "mrp": 340.0,
+    "price": 340.0
+  },
+  {
+    "code": "CME_973",
+    "name": "FECAL WEIGHT",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_1065",
+    "name": "FERRITIN",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_864",
+    "name": "FIBRINOGEN",
+    "mrp": 1476.0,
+    "price": 1476.0
+  },
+  {
+    "code": "CME_1253",
+    "name": "FIBRINOGEN DEGRADATION PRODUCT - FDP",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_424",
+    "name": "FIBROBLAST GROWTH FACTOR-23",
+    "mrp": 13200.0,
+    "price": 13200.0
+  },
+  {
+    "code": "CME_807",
+    "name": "FILARIA ANTIBODY IgG",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_370",
+    "name": "FILARIA ANTIBODY IGM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_623",
+    "name": "FILARIA ANTIGEN",
+    "mrp": 1536.0,
+    "price": 1536.0
+  },
+  {
+    "code": "CME_839",
+    "name": "FNAC",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1207",
+    "name": "FOLIC ACID",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_479",
+    "name": "FOLLICLE STIMULATING HORMONE - FSH",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_558",
+    "name": "FRACTIONAL EXCRETION OF SODIUM - FeNa",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_106",
+    "name": "FREE BETA - hCG",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_1007",
+    "name": "FREE CORTISOL",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_726",
+    "name": "FREE LIGHT CHAIN KAPPA / LAMDA - SERUM",
+    "mrp": 10200.0,
+    "price": 10200.0
+  },
+  {
+    "code": "CME_529",
+    "name": "FREE LIGHT CHAIN KAPPA / LAMDA - URINE",
+    "mrp": 8340.0,
+    "price": 8340.0
+  },
+  {
+    "code": "CME_72",
+    "name": "FREE PROTEIN S ANTIGEN",
+    "mrp": 6480.0,
+    "price": 6480.0
+  },
+  {
+    "code": "CME_73",
+    "name": "FREE PSA",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_509",
+    "name": "FREE T3",
+    "mrp": 350.0,
+    "price": 350.0
+  },
+  {
+    "code": "CME_678",
+    "name": "FREE T4",
+    "mrp": 350.0,
+    "price": 350.0
+  },
+  {
+    "code": "CME_738",
+    "name": "FREE TESTOSTERONE",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_1385",
+    "name": "FREE THYROID FUNCTION TEST",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_1071",
+    "name": "FREE THYROXINE INDEX - FTI",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_215",
+    "name": "FRUCTOSAMINE",
+    "mrp": 1476.0,
+    "price": 1476.0
+  },
+  {
+    "code": "CME_599",
+    "name": "FUNGAL GROWTH - TISSUE",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_97",
+    "name": "FUNGAL SMEAR - KOH",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_429",
+    "name": "FUNGAL STAIN - KOH & LPCB",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1331",
+    "name": "FUNGAL STAIN CSF",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_569",
+    "name": "G-6-PD, NEWBORN SCREEN",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_709",
+    "name": "G6 PDH",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_655",
+    "name": "GALACTOMANNAN (ASPERGILLUS ANTIGEN) SERUM",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_327",
+    "name": "GALACTOSE QUANTITATIVE PLASMA",
+    "mrp": 2280.0,
+    "price": 2280.0
+  },
+  {
+    "code": "CME_500",
+    "name": "GALACTOSEMIA CLASSICAL (TRANSFERASE) QUANTITATIVE BLOOD",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_241",
+    "name": "GALACTOSEMIA NEWBORN SCREEN",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1032",
+    "name": "GALACTOSEMIA SCREENING, BLOOD",
+    "mrp": 16800.0,
+    "price": 16800.0
+  },
+  {
+    "code": "CME_608",
+    "name": "GAMMA GLOBUIN - CSF",
+    "mrp": 21600.0,
+    "price": 21600.0
+  },
+  {
+    "code": "CME_1240",
+    "name": "GAMMA GT",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_1245",
+    "name": "GANGLIOSIDE ANTIBODY PROFILE IgG SERUM",
+    "mrp": 580.0,
+    "price": 580.0
+  },
+  {
+    "code": "CME_766",
+    "name": "GASTRIN",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_44",
+    "name": "Genexpert TB",
+    "mrp": 3080.0,
+    "price": 3080.0
+  },
+  {
+    "code": "CME_954",
+    "name": "GENEXPERT ULTRA (NEXT GENERATION) MTB WITH RIFAMPICIN RESISTANCE, SEMI QUANTITATIVE",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_228",
+    "name": "GENTAMICIN",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_336",
+    "name": "GERM CELL TUMOR PANEL",
+    "mrp": 30000.0,
+    "price": 30000.0
+  },
+  {
+    "code": "CME_274",
+    "name": "GLOBULIN",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_944",
+    "name": "GLUCOMETER BLOOD GLUCOSE",
+    "mrp": 60.0,
+    "price": 60.0
+  },
+  {
+    "code": "CME_416",
+    "name": "GLUCOSE - CSF",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_1003",
+    "name": "GLUCOSE - PLEURAL FLUID",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_819",
+    "name": "GLUCOSE CHALLENGE TEST (GCT) After 75g GLUCOSE",
+    "mrp": 350.0,
+    "price": 350.0
+  },
+  {
+    "code": "CME_125",
+    "name": "GLUCOSE TOLERANCE TEST - GTT",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_1178",
+    "name": "GLUCOSE-6 PHOSPHATE DEHYDROGENASE",
+    "mrp": 1020.0,
+    "price": 1020.0
+  },
+  {
+    "code": "CME_1232",
+    "name": "GLUCOSE-KETONE INDEX - GKI",
+    "mrp": 14340.0,
+    "price": 14340.0
+  },
+  {
+    "code": "CME_354",
+    "name": "GLUTAMIC ACID DECARBOXYLASE- 65 IgG",
+    "mrp": 9060.0,
+    "price": 9060.0
+  },
+  {
+    "code": "CME_799",
+    "name": "GLYCOPROTEIN A-SUBUNIT",
+    "mrp": 10200.0,
+    "price": 10200.0
+  },
+  {
+    "code": "CME_565",
+    "name": "GM1 GANGLIOSIDOSIS QUANTITATIVE",
+    "mrp": 14400.0,
+    "price": 14400.0
+  },
+  {
+    "code": "CME_999",
+    "name": "GM2 GANGLIOSIDOSIS, QUANTITATIVE/BLOOD/TAY SACHS AND SANDHOFF DISEASE",
+    "mrp": 24600.0,
+    "price": 24600.0
+  },
+  {
+    "code": "CME_965",
+    "name": "GRAM STAIN - ASPIRATION FLUID",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_779",
+    "name": "GRAM STAIN - PUS",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_353",
+    "name": "GRAM STAIN - SMEAR",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_1209",
+    "name": "GRAM STAIN - URINE",
+    "mrp": 372.0,
+    "price": 372.0
+  },
+  {
+    "code": "CME_846",
+    "name": "GRAMSTAIN - BODY FLUID",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_925",
+    "name": "GRAMSTAIN - CSF",
+    "mrp": 440.0,
+    "price": 440.0
+  },
+  {
+    "code": "CME_1073",
+    "name": "GRAMSTAIN - SPUTUM",
+    "mrp": 340.0,
+    "price": 340.0
+  },
+  {
+    "code": "CME_51",
+    "name": "GRBS",
+    "mrp": 60.0,
+    "price": 60.0
+  },
+  {
+    "code": "CME_210",
+    "name": "GRIN2A",
+    "mrp": 24000.0,
+    "price": 24000.0
+  },
+  {
+    "code": "CME_224",
+    "name": "GROUP A STREPTOCOCCAL ANTIGEN",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_642",
+    "name": "GROWTH DISORDER PANEL, SERUM",
+    "mrp": 21600.0,
+    "price": 21600.0
+  },
+  {
+    "code": "CME_1176",
+    "name": "GROWTH HORMONE",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_441",
+    "name": "H.PYLORI - IgG",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_190",
+    "name": "H.PYLORI - IgM",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_351",
+    "name": "H.PYLORI ANTIGEN DETECTION - STOOL",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_688",
+    "name": "H1N1 (SWINE FLU) QUALITATIVE, REAL TIME PCR",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_808",
+    "name": "H3N2 And INFLUENZA B QUALITATIVE, PCR",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_765",
+    "name": "HAEMATOCRIT - HCT",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_648",
+    "name": "HAEMATOLOGY II",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_998",
+    "name": "HAEMOGLOBIN - HB%",
+    "mrp": 100.0,
+    "price": 100.0
+  },
+  {
+    "code": "CME_1257",
+    "name": "HAEMOGLOBIN A1C",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1397",
+    "name": "HAEMOGRAM (CBC with Smear Study)",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_821",
+    "name": "HAPTOGLOBIN",
+    "mrp": 3924.0,
+    "price": 3924.0
+  },
+  {
+    "code": "CME_1067",
+    "name": "HB ELECTROPHORESIS",
+    "mrp": 1400.0,
+    "price": 1400.0
+  },
+  {
+    "code": "CME_647",
+    "name": "HbA1c",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_487",
+    "name": "HBeAg",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_725",
+    "name": "HBsAg - ELISA",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_448",
+    "name": "HBsAg - RAPID",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_405",
+    "name": "HBV DNA QUANTIFICATION",
+    "mrp": 6720.0,
+    "price": 6720.0
+  },
+  {
+    "code": "CME_1051",
+    "name": "HCG BETA TOTAL QUANTITATIVE, RANDOM",
+    "mrp": 1620.0,
+    "price": 1620.0
+  },
+  {
+    "code": "CME_667",
+    "name": "HCG BETA, TOTAL, TUMOR MARKER",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_409",
+    "name": "HCG, BETA, TOTAL, QUANTITATIVE, 24 HOUR URINE",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_788",
+    "name": "HCG,BETA,TOTAL, PREGNANCY, SERUM",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_321",
+    "name": "HCV COMBO (RT PCR) TEST HCV QNT RT PCR HCV GENOTYPE",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_1066",
+    "name": "HCV GENOTYPING",
+    "mrp": 9792.0,
+    "price": 9792.0
+  },
+  {
+    "code": "CME_19",
+    "name": "HCV PCR",
+    "mrp": 6450.0,
+    "price": 6450.0
+  },
+  {
+    "code": "CME_384",
+    "name": "HCV RNA QUALITATIVE",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_1060",
+    "name": "HCV RNA QUANTIFICATION",
+    "mrp": 6720.0,
+    "price": 6720.0
+  },
+  {
+    "code": "CME_263",
+    "name": "HDL CHOLESTEROL - DIRECT",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_922",
+    "name": "HE4 (HUMAN EPIDIDYMIS PROTEIN 4)",
+    "mrp": 2028.0,
+    "price": 2028.0
+  },
+  {
+    "code": "CME_691",
+    "name": "HEAVY METAL SCREE",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_318",
+    "name": "HEINZ BODIES, PERIPHERAL BLOOD",
+    "mrp": 492.0,
+    "price": 492.0
+  },
+  {
+    "code": "CME_1341",
+    "name": "Helicobacter Pylori Antigen - Qualitative",
+    "mrp": 1900.0,
+    "price": 1900.0
+  },
+  {
+    "code": "CME_790",
+    "name": "HELICOBACTER PYLORI ANTIGEN, RAPID STOO",
+    "mrp": 4797.6,
+    "price": 4797.6
+  },
+  {
+    "code": "CME_1247",
+    "name": "HELICOBACTER PYLORI, ANTIBODIES PANEL, IgG and IgA",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_797",
+    "name": "HELICOBACTER PYLORI, IgA",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_295",
+    "name": "HELICOBACTER PYLORI, IgG",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_557",
+    "name": "HEMATOCRIT",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_290",
+    "name": "HEMOGLOBIN FRACTIONATION",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_1063",
+    "name": "HEMOGLOBIN, FREE",
+    "mrp": 312.0,
+    "price": 312.0
+  },
+  {
+    "code": "CME_277",
+    "name": "HEMOGLOBINOPATHY NEWBORN SCREEN",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_778",
+    "name": "HEMOPHILIA A CARRIER DETECTIO",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_503",
+    "name": "HEMOPHILIA PANEL",
+    "mrp": 39600.0,
+    "price": 39600.0
+  },
+  {
+    "code": "CME_930",
+    "name": "HEMOSIDERIN",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_773",
+    "name": "HEPARIN ANTI FACTOR Xa ASSAY",
+    "mrp": 12420.0,
+    "price": 12420.0
+  },
+  {
+    "code": "CME_386",
+    "name": "HEPARIN INDUCED THROMBOCYTOPENIA (HIT) IgG ANTI PLATELET FACTOR 4 -HEPARIN (PF4-H), IgG QUANTITATIVE",
+    "mrp": 13200.0,
+    "price": 13200.0
+  },
+  {
+    "code": "CME_983",
+    "name": "HEPARIN-PF4 ANTIBODY",
+    "mrp": 15480.0,
+    "price": 15480.0
+  },
+  {
+    "code": "CME_1027",
+    "name": "HEPATIC COPPER",
+    "mrp": 2208.0,
+    "price": 2208.0
+  },
+  {
+    "code": "CME_366",
+    "name": "HEPATIC IRON INDEX",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_59",
+    "name": "Hepatiti B Surface Antigen (CMIA)",
+    "mrp": 800.0,
+    "price": 800.0
+  },
+  {
+    "code": "CME_638",
+    "name": "HEPATITIS A ANTIBODY (ANTI HAV), IgM, SER",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_1252",
+    "name": "HEPATITIS A ANTIBODY (ANTI HAV),IgM",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_974",
+    "name": "HEPATITIS B",
+    "mrp": 400.0,
+    "price": 400.0
+  },
+  {
+    "code": "CME_212",
+    "name": "HEPATITIS B CORE ANTIBODY (Anti- HBc), TOTAL",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1171",
+    "name": "HEPATITIS B CORE ANTIBODY (Anti-HBc), IgM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1127",
+    "name": "HEPATITIS B IMMUNITY SCREEN",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_471",
+    "name": "HEPATITIS B PROFILE",
+    "mrp": 4800.0,
+    "price": 4800.0
+  },
+  {
+    "code": "CME_938",
+    "name": "HEPATITIS B SURFACE ANTIBODY (Anti-HBs)",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_782",
+    "name": "HEPATITIS B SURFACE ANTIGEN (HBsAg) CONFIRMATION",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_339",
+    "name": "HEPATITIS B SURFACE ANTIGEN HBsAg",
+    "mrp": 660.0,
+    "price": 660.0
+  },
+  {
+    "code": "CME_1013",
+    "name": "HEPATITIS B SURFACE ANTIGEN HBsAg, QUANTITATIVE",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_260",
+    "name": "HEPATITIS B VIRAL (HBV DNA) QUANTITATIVE, REAL TIME PCR",
+    "mrp": 6960.0,
+    "price": 6960.0
+  },
+  {
+    "code": "CME_292",
+    "name": "HEPATITIS B VIRAL (HBV DNA), QUANTITATIVE REAL TIME PCR, ULTRA",
+    "mrp": 6960.0,
+    "price": 6960.0
+  },
+  {
+    "code": "CME_639",
+    "name": "HEPATITIS B VIRUS (HBV DNA) GENOTYPE AND DRUG RESISTANCE",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_462",
+    "name": "HEPATITIS B VIRUS (HBV DNA) PCR, QUALITATIVE",
+    "mrp": 6900.0,
+    "price": 6900.0
+  },
+  {
+    "code": "CME_278",
+    "name": "HEPATITIS Be ANTIBODY (Anti-HBe)",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_218",
+    "name": "HEPATITIS Be ANTIGEN (HBeAg)",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_830",
+    "name": "HEPATITIS Be PANEL,",
+    "mrp": 4560.0,
+    "price": 4560.0
+  },
+  {
+    "code": "CME_531",
+    "name": "HEPATITIS C ANTIBODY (Anti-HCV)",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_199",
+    "name": "HEPATITIS C VIRAL (HCV RNA) QUANTITATIVE, REAL TIME PCR",
+    "mrp": 6732.0,
+    "price": 6732.0
+  },
+  {
+    "code": "CME_906",
+    "name": "HEPATITIS C VIRAL (HCV RNA), GENOTYPE",
+    "mrp": 9792.0,
+    "price": 9792.0
+  },
+  {
+    "code": "CME_741",
+    "name": "HEPATITIS C VIRAL (HCV RNA), QUANTITATIVE, ULTRA",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_57",
+    "name": "Hepatitis C Virus(HCV Antibody) (CLIA)",
+    "mrp": 1000.0,
+    "price": 1000.0
+  },
+  {
+    "code": "CME_362",
+    "name": "HEPATITIS DELTA ANTIBODY (HDV), IgM",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_1078",
+    "name": "HEPATITIS E ANTIBODY ( Anti-HEV), IgM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_716",
+    "name": "HEPATITIS E ANTIBODY (Anti-HEV), IGG",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_1072",
+    "name": "HEPATITIS E ANTIBODY (Anti-HEV), IGM",
+    "mrp": 2040.0,
+    "price": 2040.0
+  },
+  {
+    "code": "CME_395",
+    "name": "HEPATITS E VIRUS DETECTION, PCR",
+    "mrp": 9600.0,
+    "price": 9600.0
+  },
+  {
+    "code": "CME_1039",
+    "name": "HERPES SIMPLEX VIRUS (HSV) 1 2 IgM",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_439",
+    "name": "HERPES SIMPLEX VIRUS (HSV) 1 and 2 ANTIBODIES PANEL, IgG And IgM,",
+    "mrp": 3180.0,
+    "price": 3180.0
+  },
+  {
+    "code": "CME_1028",
+    "name": "HERPES SIMPLEX VIRUS (HSV) 1 IgG",
+    "mrp": 732.0,
+    "price": 732.0
+  },
+  {
+    "code": "CME_305",
+    "name": "HERPES SIMPLEX VIRUS (HSV) 1 IgM",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1223",
+    "name": "HERPES SIMPLEX VIRUS (HSV) 2 IgG",
+    "mrp": 5508.0,
+    "price": 5508.0
+  },
+  {
+    "code": "CME_491",
+    "name": "HERPES SIMPLEX VIRUS (HSV) 2 IgM",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_265",
+    "name": "HERPES SIMPLEX VIRUS (HSV) TYPE 1, PCR, QUALITATIVE",
+    "mrp": 6960.0,
+    "price": 6960.0
+  },
+  {
+    "code": "CME_932",
+    "name": "HERPES SIMPLEX VIRUS (HSV) TYPE 2, PCR, QUALITATIVE",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_253",
+    "name": "HERPES SIMPLEX VIRUS 1&2 - IgG",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_1050",
+    "name": "HERPES SIMPLEX VIRUS 1&2 - IgM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_17",
+    "name": "HERPES ZOSTER PCR (QUALITATIVE)",
+    "mrp": 4000.0,
+    "price": 4000.0
+  },
+  {
+    "code": "CME_1270",
+    "name": "HHH SYNDROME HYPERORNITHINEMIA - HYPERAMMONEMIA - HOMOCITRULLINURIA SYNDROME (LC-MS/MS, GC-MS",
+    "mrp": 9120.0,
+    "price": 9120.0
+  },
+  {
+    "code": "CME_513",
+    "name": "HIRSUTISM PANEL",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_291",
+    "name": "HISTAMINE EXCRETION",
+    "mrp": 7320.0,
+    "price": 7320.0
+  },
+  {
+    "code": "CME_664",
+    "name": "HISTONE ANTIBODIES",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_58",
+    "name": "HIV 1 and 2 Ag /Ab (4th generation ) (CMIA )",
+    "mrp": 800.0,
+    "price": 800.0
+  },
+  {
+    "code": "CME_477",
+    "name": "HIV ELISA",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_216",
+    "name": "HIV I RNA QUANTITATIVE PCR",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_1360",
+    "name": "HIV P24 ANTIGEN",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_26",
+    "name": "HIV viral load",
+    "mrp": 7260.0,
+    "price": 7260.0
+  },
+  {
+    "code": "CME_309",
+    "name": "HLA - B27",
+    "mrp": 3960.0,
+    "price": 3960.0
+  },
+  {
+    "code": "CME_585",
+    "name": "HLA B 51",
+    "mrp": 6372.0,
+    "price": 6372.0
+  },
+  {
+    "code": "CME_1055",
+    "name": "HLA MIXED ANTIBODY SCREEN - PRA CLASS I, II AND MICA",
+    "mrp": 14400.0,
+    "price": 14400.0
+  },
+  {
+    "code": "CME_208",
+    "name": "HLA- PANEL REACTIVE IgG ANTIBODIES - SCREEN",
+    "mrp": 7080.0,
+    "price": 7080.0
+  },
+  {
+    "code": "CME_12",
+    "name": "Holo Transcobalamine",
+    "mrp": 2500.0,
+    "price": 2500.0
+  },
+  {
+    "code": "CME_1100",
+    "name": "HOMA IR Insulin Resistance Index",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_674",
+    "name": "HOMOCYSTEINE",
+    "mrp": 1050.0,
+    "price": 1050.0
+  },
+  {
+    "code": "CME_1273",
+    "name": "HOMOCYSTEINE, QUANTITATIVE",
+    "mrp": 1140.0,
+    "price": 1140.0
+  },
+  {
+    "code": "CME_459",
+    "name": "HPE ER/PR & Her-2/ Neu",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_820",
+    "name": "hsCRP (High-Sensitivity C-Reactive Protein )",
+    "mrp": 1180.0,
+    "price": 1180.0
+  },
+  {
+    "code": "CME_1053",
+    "name": "HSV I - IgG",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_602",
+    "name": "HSV I - IgM",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_408",
+    "name": "HSV II - IgG",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_266",
+    "name": "HSV II - IgM",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_18",
+    "name": "HSV PCR",
+    "mrp": 6450.0,
+    "price": 6450.0
+  },
+  {
+    "code": "CME_377",
+    "name": "HUMAN PAPILLOMA VIRUS, REAL TIME PCR",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_739",
+    "name": "HYDROXYPROLINE",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1188",
+    "name": "IMMATURE PLATELET FRACTION",
+    "mrp": 864.0,
+    "price": 864.0
+  },
+  {
+    "code": "CME_205",
+    "name": "IMMUNE DEFICIENCY PANEL",
+    "mrp": 2760.0,
+    "price": 2760.0
+  },
+  {
+    "code": "CME_702",
+    "name": "IMMUNOGLOBULIN A - IgA",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_363",
+    "name": "IMMUNOGLOBULIN G - IgG",
+    "mrp": 1020.0,
+    "price": 1020.0
+  },
+  {
+    "code": "CME_458",
+    "name": "IMMUNOGLOBULIN G - IgG 4 SUBCLASS",
+    "mrp": 12240.0,
+    "price": 12240.0
+  },
+  {
+    "code": "CME_680",
+    "name": "IMMUNOGLOBULIN IgG SYNTHESIS INDEX AND RATE",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_388",
+    "name": "IMMUNOGLOBULIN M - IgM",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_892",
+    "name": "IMMUNOGLOBULIN PROFILE",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_1068",
+    "name": "IMMUNOHISTOCHEMISTRY - IHC",
+    "mrp": 9792.0,
+    "price": 9792.0
+  },
+  {
+    "code": "CME_856",
+    "name": "INDIRECT COOMBS TEST - ICT",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_1092",
+    "name": "INHIBIN A",
+    "mrp": 1400.0,
+    "price": 1400.0
+  },
+  {
+    "code": "CME_244",
+    "name": "INHIBIN B",
+    "mrp": 16800.0,
+    "price": 16800.0
+  },
+  {
+    "code": "CME_202",
+    "name": "INSULIN - PP",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_204",
+    "name": "INSULIN ANTIBODY",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_251",
+    "name": "INSULIN FASTING",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_903",
+    "name": "INSULIN RESISTANCE - HOMA-IR",
+    "mrp": 1300.0,
+    "price": 1300.0
+  },
+  {
+    "code": "CME_598",
+    "name": "INSULIN SENSITIVITY",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_909",
+    "name": "INSULIN-LIKE GROWTH FACTOR 1 - (IGF-1)",
+    "mrp": 5280.0,
+    "price": 5280.0
+  },
+  {
+    "code": "CME_1061",
+    "name": "IODINE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_329",
+    "name": "IONISED CALCIUM",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_1",
+    "name": "iPTH (Intact Parathyroid Hormone)",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1241",
+    "name": "IRON",
+    "mrp": 492.0,
+    "price": 492.0
+  },
+  {
+    "code": "CME_1375",
+    "name": "IRON PROFILE",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1256",
+    "name": "IRON SATURATION INDEX",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_507",
+    "name": "IRON STUDIES",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_445",
+    "name": "IRON STUDIES MONITORING PANEL",
+    "mrp": 768.0,
+    "price": 768.0
+  },
+  {
+    "code": "CME_258",
+    "name": "ISLET CELL ANTIBODY",
+    "mrp": 3240.0,
+    "price": 3240.0
+  },
+  {
+    "code": "CME_962",
+    "name": "ISLET CELL ANTIBODY, IN DILUTIONS",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_926",
+    "name": "JAK 2 EXON 12, MUTATION DETECTION",
+    "mrp": 8568.0,
+    "price": 8568.0
+  },
+  {
+    "code": "CME_936",
+    "name": "JAK 2, GENE MUTATION, PCR QUALITATIVE",
+    "mrp": 8568.0,
+    "price": 8568.0
+  },
+  {
+    "code": "CME_328",
+    "name": "Jo-1 ANTIBODY SERUM",
+    "mrp": 2820.0,
+    "price": 2820.0
+  },
+  {
+    "code": "CME_837",
+    "name": "KARYOTYPING",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_947",
+    "name": "KIDNEY STONE FORMATION, THERAPEUTIC MONITORING PANEL",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_1041",
+    "name": "LACTATE, ARTERIAL",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_894",
+    "name": "LACTATE, CSF",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_447",
+    "name": "LACTATE, VENOUS",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_197",
+    "name": "LACTIC ACID",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1020",
+    "name": "LACTOSE TOLERANCE TEST",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_657",
+    "name": "LDH",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1036",
+    "name": "LDH - CSF",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_96",
+    "name": "LDH - PLEURAL FLUID",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_349",
+    "name": "LDH ASCITIC FLUID",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_333",
+    "name": "LDL - CHOLESTEROL",
+    "mrp": 380.0,
+    "price": 380.0
+  },
+  {
+    "code": "CME_1046",
+    "name": "LDL / HDL RATIO",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_544",
+    "name": "LDL CHOLESTEROL - DIRECT",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_583",
+    "name": "LE CELL PHENOMENON",
+    "mrp": 528.0,
+    "price": 528.0
+  },
+  {
+    "code": "CME_226",
+    "name": "LEAD, 24-HOUR URINE",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_383",
+    "name": "LEAD, BLOOD",
+    "mrp": 2700.0,
+    "price": 2700.0
+  },
+  {
+    "code": "CME_979",
+    "name": "LEAD, RANDOM URINE",
+    "mrp": 4320.0,
+    "price": 4320.0
+  },
+  {
+    "code": "CME_239",
+    "name": "LEBERS HEREDITARY OPTIC NEUROPATHY - LHON",
+    "mrp": 30000.0,
+    "price": 30000.0
+  },
+  {
+    "code": "CME_181",
+    "name": "LEGIONELLA ANTIGEN, URINE",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_898",
+    "name": "LEIGH SYNDROME MITOCHONDRIAL MUTATION DETECTION",
+    "mrp": 9000.0,
+    "price": 9000.0
+  },
+  {
+    "code": "CME_312",
+    "name": "LEISHMANIA ( KALA AZAR) ANTIBODY, IgG,SERUM",
+    "mrp": 2640.0,
+    "price": 2640.0
+  },
+  {
+    "code": "CME_1056",
+    "name": "LEPTIN",
+    "mrp": 7344.0,
+    "price": 7344.0
+  },
+  {
+    "code": "CME_915",
+    "name": "LEPTOSPIRA - IgG",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_247",
+    "name": "LEPTOSPIRA - IgM",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_189",
+    "name": "LEUCOCYTE ADHESION DEFICIENCY (LAD I and II)",
+    "mrp": 5160.0,
+    "price": 5160.0
+  },
+  {
+    "code": "CME_673",
+    "name": "LEUKOCYTE COUNT - BLOOD",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_579",
+    "name": "LEUKOCYTE COUNT - URINE",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_1372",
+    "name": "LFT",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1231",
+    "name": "LIPASE - BODY FLUID",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_1309",
+    "name": "LIPASE - SERUM",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1381",
+    "name": "LIPID PROFILE",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_877",
+    "name": "LIPOPROTEIN - a",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_392",
+    "name": "LISTERIA ANTIGEN STOOL",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_556",
+    "name": "LITHIUM",
+    "mrp": 984.0,
+    "price": 984.0
+  },
+  {
+    "code": "CME_302",
+    "name": "LIVER KIDNEY MICROSOMAL (LKM) ANTIBODY",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_1059",
+    "name": "LUPUS ANTICOAGULANT",
+    "mrp": 3924.0,
+    "price": 3924.0
+  },
+  {
+    "code": "CME_229",
+    "name": "LUPUS ANTICOAGULANT BY DRVVT",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_342",
+    "name": "LUTEINIZING HORMONE - LH",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_580",
+    "name": "LYMPHOCYTE SUBSETS",
+    "mrp": 9960.0,
+    "price": 9960.0
+  },
+  {
+    "code": "CME_1029",
+    "name": "MAGNESIUM",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1004",
+    "name": "MAGNESIUM, RANDOM",
+    "mrp": 1836.0,
+    "price": 1836.0
+  },
+  {
+    "code": "CME_200",
+    "name": "MALARIAL PARASITE",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_1089",
+    "name": "MALARIAL PARASITE - MP BY CARD",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_1043",
+    "name": "MALARIAL PARASITE - MP BY QBC",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_182",
+    "name": "MANGANESE, RANDOM",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_957",
+    "name": "MANTOUX TEST",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_472",
+    "name": "MEAN CORPUSCULAR HAEMOGLOBIN - MCH",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1035",
+    "name": "MEAN CORPUSCULAR HAEMOGLOBIN CONCENTRATION - MCHC",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_543",
+    "name": "MEAN CORPUSCULAR VOLUME - MCV",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_524",
+    "name": "MEAN PLASMA GLUCOSE - MPG",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_879",
+    "name": "MEAN PLATELET VOLUME - MPV",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_764",
+    "name": "MEASLES ANTIBODY - IgG",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_396",
+    "name": "MEASLES ANTIBODY - IgM",
+    "mrp": 4200.0,
+    "price": 4200.0
+  },
+  {
+    "code": "CME_650",
+    "name": "MENOPAUSE SCREENING PANEL",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_196",
+    "name": "MENORRHAGIA SCREEN",
+    "mrp": 8400.0,
+    "price": 8400.0
+  },
+  {
+    "code": "CME_551",
+    "name": "MERCURY, 24-HOUR",
+    "mrp": 5400.0,
+    "price": 5400.0
+  },
+  {
+    "code": "CME_193",
+    "name": "METACHROMATIC LEUCODYSTROPHY, QUANTITATIVE",
+    "mrp": 5880.0,
+    "price": 5880.0
+  },
+  {
+    "code": "CME_375",
+    "name": "METANEPHRINE - BLOOD",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_1153",
+    "name": "METANEPHRINE - URINE",
+    "mrp": 3960.0,
+    "price": 3960.0
+  },
+  {
+    "code": "CME_1173",
+    "name": "METANEPHRINES, 24-HOUR URINE",
+    "mrp": 5400.0,
+    "price": 5400.0
+  },
+  {
+    "code": "CME_303",
+    "name": "METANEPHRINES, FRACTIONATED - BLOOD",
+    "mrp": 9840.0,
+    "price": 9840.0
+  },
+  {
+    "code": "CME_1262",
+    "name": "METANEPHRINES, FRACTIONATED - URINE",
+    "mrp": 7440.0,
+    "price": 7440.0
+  },
+  {
+    "code": "CME_446",
+    "name": "MICROFILARIA - MF",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_1377",
+    "name": "MINERAL SCREEN",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_437",
+    "name": "MIXING STUDIES - APTT",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_541",
+    "name": "MTB - GENEXPERT (CBNAAT) CSF",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_1249",
+    "name": "MTB PCR",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_791",
+    "name": "MUCOPOLYSACCHARIDOSIS (MPS) SCREEN",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_184",
+    "name": "MUCOPOLYSACCHARIDOSIS (MPS) TYPE 1 (HURLER)",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1160",
+    "name": "MUMPS - IgG",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_1005",
+    "name": "MUMPS - IgM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_1018",
+    "name": "MYOGLOBIN - SERUM",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_852",
+    "name": "MYOGLOBIN - URINE",
+    "mrp": 1306.8,
+    "price": 1306.8
+  },
+  {
+    "code": "CME_794",
+    "name": "N-TELOPEPTIDE",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_865",
+    "name": "NAFLD FIBROSIS SCORE",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_1275",
+    "name": "NATURAL KILLER CELLS",
+    "mrp": 5040.0,
+    "price": 5040.0
+  },
+  {
+    "code": "CME_619",
+    "name": "NEISSERIA GONORRHOEAE PCR, QUALITATIVE",
+    "mrp": 4680.0,
+    "price": 4680.0
+  },
+  {
+    "code": "CME_1243",
+    "name": "NEUROBLASTOMA PROFILE, 24 HOUR URINE",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_359",
+    "name": "NEURON SPECIFIC ENOLASE",
+    "mrp": 5400.0,
+    "price": 5400.0
+  },
+  {
+    "code": "CME_1057",
+    "name": "NEUTROPHIL GELATINASE ASSOCIATED LIPOCALIN - NGAL",
+    "mrp": 2820.0,
+    "price": 2820.0
+  },
+  {
+    "code": "CME_911",
+    "name": "NEUTROPHIL TO LYMPHOCYTE RATIO",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_1187",
+    "name": "NICKEL, 24-HOUR URINE",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_517",
+    "name": "NICKEL, RANDOM URINE",
+    "mrp": 5400.0,
+    "price": 5400.0
+  },
+  {
+    "code": "CME_1272",
+    "name": "NICOTINE SCREEN, URINE",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_505",
+    "name": "NIEMANN PICK DISEASE, QUANTITATIVE, BLOOD",
+    "mrp": 30000.0,
+    "price": 30000.0
+  },
+  {
+    "code": "CME_498",
+    "name": "NITROSONAPHTHOL",
+    "mrp": 25200.0,
+    "price": 25200.0
+  },
+  {
+    "code": "CME_195",
+    "name": "NMDA RECEPTOR / ANTI-GLUTAMATE ANTIBODY",
+    "mrp": 12840.0,
+    "price": 12840.0
+  },
+  {
+    "code": "CME_1145",
+    "name": "NMDA RECEPTOR / ANTI-GLUTAMATE ANTIBODY, CSF",
+    "mrp": 9120.0,
+    "price": 9120.0
+  },
+  {
+    "code": "CME_1366",
+    "name": "NMO MOG ANTIBODY",
+    "mrp": 8400.0,
+    "price": 8400.0
+  },
+  {
+    "code": "CME_1054",
+    "name": "NOCARDIA STAIN",
+    "mrp": 312.0,
+    "price": 312.0
+  },
+  {
+    "code": "CME_1210",
+    "name": "NON HDL CHOLESTEROL",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_394",
+    "name": "NOREPINEPHRINE - BLOOD",
+    "mrp": 12000.0,
+    "price": 12000.0
+  },
+  {
+    "code": "CME_415",
+    "name": "NOREPINEPHRINE - URINE",
+    "mrp": 5340.0,
+    "price": 5340.0
+  },
+  {
+    "code": "CME_793",
+    "name": "NPM1 GENE MUTATION",
+    "mrp": 6600.0,
+    "price": 6600.0
+  },
+  {
+    "code": "CME_1154",
+    "name": "NRAS MUTATION, CODON 12, 13 , 6",
+    "mrp": 8040.0,
+    "price": 8040.0
+  },
+  {
+    "code": "CME_286",
+    "name": "NT-proBNP",
+    "mrp": 3800.0,
+    "price": 3800.0
+  },
+  {
+    "code": "CME_457",
+    "name": "OBESITY PANEL",
+    "mrp": 7200.0,
+    "price": 7200.0
+  },
+  {
+    "code": "CME_1388",
+    "name": "OBESITY PANEL",
+    "mrp": 5424.0,
+    "price": 5424.0
+  },
+  {
+    "code": "CME_355",
+    "name": "OCCULT BLOOD - STOOL",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1129",
+    "name": "OLIGOCLONAL BANDS IgG, CSF",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_1128",
+    "name": "ONCOPRO EGFR ARMS PCR",
+    "mrp": 9120.0,
+    "price": 9120.0
+  },
+  {
+    "code": "CME_430",
+    "name": "OPIATES CONFIRMATION, URINE",
+    "mrp": 7320.0,
+    "price": 7320.0
+  },
+  {
+    "code": "CME_185",
+    "name": "OPIATES SCREEN, URINE",
+    "mrp": 4080.0,
+    "price": 4080.0
+  },
+  {
+    "code": "CME_1290",
+    "name": "OSMOLAL GAP, SERUM",
+    "mrp": 984.0,
+    "price": 984.0
+  },
+  {
+    "code": "CME_431",
+    "name": "OSMOLALITY - SERUM",
+    "mrp": 984.0,
+    "price": 984.0
+  },
+  {
+    "code": "CME_269",
+    "name": "OSMOLALITY - URINE",
+    "mrp": 984.0,
+    "price": 984.0
+  },
+  {
+    "code": "CME_1274",
+    "name": "OSMOTIC FRAGILITY OF ERYTHROCYTES",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1285",
+    "name": "OSTEOCALCIN",
+    "mrp": 3480.0,
+    "price": 3480.0
+  },
+  {
+    "code": "CME_521",
+    "name": "OSTEOCALCIN BONE Gla PROTEIN (BGP), SERUM",
+    "mrp": 3720.0,
+    "price": 3720.0
+  },
+  {
+    "code": "CME_1267",
+    "name": "OSTEOPOROSIS PANEL",
+    "mrp": 3598.8,
+    "price": 3598.8
+  },
+  {
+    "code": "CME_220",
+    "name": "OXYGEN CONSUMPTION",
+    "mrp": 2880.0,
+    "price": 2880.0
+  },
+  {
+    "code": "CME_1009",
+    "name": "OXYGEN SATURATION",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_933",
+    "name": "P-ANCA",
+    "mrp": 2520.0,
+    "price": 2520.0
+  },
+  {
+    "code": "CME_1044",
+    "name": "p-ANCA ANTI MYELOPEROXIDASE (MPO) ANTIBODIES",
+    "mrp": 2820.0,
+    "price": 2820.0
+  },
+  {
+    "code": "CME_1237",
+    "name": "PACKED CELL VOLUME - PCV",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1399",
+    "name": "PANCREAS PROFILE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1259",
+    "name": "PAP SMEAR",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_515",
+    "name": "PAP SMEAR - LIQUID BASED CYTOLOGY",
+    "mrp": 1476.0,
+    "price": 1476.0
+  },
+  {
+    "code": "CME_418",
+    "name": "PAPP-A (PREGNANCY ASSOCIATED PLASMA PROTEIN-A)",
+    "mrp": 2220.0,
+    "price": 2220.0
+  },
+  {
+    "code": "CME_1112",
+    "name": "PARATHYROID HORMONE - PTH",
+    "mrp": 2448.0,
+    "price": 2448.0
+  },
+  {
+    "code": "CME_1261",
+    "name": "PARTIAL THROMBOPLASTIN TIME, ACTIVATED,PTT,APTT",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1114",
+    "name": "PARTIAL THROMBOPLASTIN TIME-LUPUS ANTICOAGULANT SPECIFIC (PTT-LA)",
+    "mrp": 3732.0,
+    "price": 3732.0
+  },
+  {
+    "code": "CME_878",
+    "name": "PARVOVIRUS B19 ANTIBODIES PANEL, IgG - IgM",
+    "mrp": 3120.0,
+    "price": 3120.0
+  },
+  {
+    "code": "CME_777",
+    "name": "PARVOVIRUS B19 ANTIBODY, IgG,",
+    "mrp": 6480.0,
+    "price": 6480.0
+  },
+  {
+    "code": "CME_420",
+    "name": "PARVOVIRUS B19 ANTIBODY, IgM",
+    "mrp": 4800.0,
+    "price": 4800.0
+  },
+  {
+    "code": "CME_1109",
+    "name": "PARVOVIRUS B19, QUALITATIVE PCR",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_1355",
+    "name": "PARVOVIRUS B19, QUANTITATIVE PCR",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_324",
+    "name": "PERIPHERAL SMEAR STUDY",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_769",
+    "name": "PERNICIOUS ANEMIA PANEL",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_824",
+    "name": "pH - URINE",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_497",
+    "name": "PHENOBARBITONE",
+    "mrp": 1680.0,
+    "price": 1680.0
+  },
+  {
+    "code": "CME_179",
+    "name": "PHENOLSULFONPHTHALEIN",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_504",
+    "name": "PHENYLALANINE, NEWBORN SCREEN",
+    "mrp": 7884.0,
+    "price": 7884.0
+  },
+  {
+    "code": "CME_347",
+    "name": "PHENYTOIN",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1244",
+    "name": "PHENYTOIN - EPTOIN",
+    "mrp": 1600.0,
+    "price": 1600.0
+  },
+  {
+    "code": "CME_905",
+    "name": "PHOSPHATIDYLSERINE ANTIBODY, IgG",
+    "mrp": 1260.0,
+    "price": 1260.0
+  },
+  {
+    "code": "CME_1236",
+    "name": "PHOSPHOLIPASE A2 RECEPTOR ANTIBODY (PLA2R) QUALITATIVE",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_1205",
+    "name": "PHOSPHOLIPID ANTIBODIES PANEL, IgG ANDIgM",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1000",
+    "name": "PHOSPHOLIPIDS TOTAL",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1149",
+    "name": "PHOSPHOROUS",
+    "mrp": 380.0,
+    "price": 380.0
+  },
+  {
+    "code": "CME_1211",
+    "name": "PIIINP (PROCOLLAGEN TYPE III AMINO TERMINAL PROPEPTIDE",
+    "mrp": 5160.0,
+    "price": 5160.0
+  },
+  {
+    "code": "CME_1026",
+    "name": "PLACENTAL GROWTH FACTOR (PlGF)",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_886",
+    "name": "PLATELET COUNT",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_891",
+    "name": "PLATELET COUNT, FLUORESCENT",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_480",
+    "name": "PLATELET DISTRIBUTION WIDTH - CV",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_1131",
+    "name": "PLATELET DISTRIBUTION WIDTH - SD",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1198",
+    "name": "PLATELET FUNCTION ANALYSIS (PFA-100)",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_760",
+    "name": "PLATELET TO LARGE CELL RATIO - PLCR",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_866",
+    "name": "PLATELETCRIT",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_465",
+    "name": "PLEURAL FLUID - WBC COUNT",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_1364",
+    "name": "PLEURAL FLUID ANALYSIS",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1357",
+    "name": "PLEURAL FLUID FOR AFB",
+    "mrp": 1300.0,
+    "price": 1300.0
+  },
+  {
+    "code": "CME_1358",
+    "name": "PLEURAL FLUID FOR FOR CULTURE SENSITIVITY",
+    "mrp": 1300.0,
+    "price": 1300.0
+  },
+  {
+    "code": "CME_6",
+    "name": "PLEURAL FLUID FOR FUNGAL STAIN",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_5",
+    "name": "PLEURAL FLUID FOR GRAM STAIN",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_468",
+    "name": "POMPE DISEASE, QUANTITATIVE",
+    "mrp": 30000.0,
+    "price": 30000.0
+  },
+  {
+    "code": "CME_1115",
+    "name": "PORPHOBILINOGEN (PBG), QUALITATIVE",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_611",
+    "name": "PORPHYRINS TOTAL, QUALITATIVE, RANDOM",
+    "mrp": 5880.0,
+    "price": 5880.0
+  },
+  {
+    "code": "CME_754",
+    "name": "POST PRANDIAL BLOOD SUGAR-PPBS",
+    "mrp": 50.0,
+    "price": 50.0
+  },
+  {
+    "code": "CME_834",
+    "name": "POTASSIUM",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_259",
+    "name": "POTASSIUM, RANDOM",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_1382",
+    "name": "PRE DIABETIC SCREEN",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_737",
+    "name": "PRE-ECLAMPSIA PREDICTION PANEL (PLGF, SFLT, SFLT-1/PLGF RATIO)",
+    "mrp": 3840.0,
+    "price": 3840.0
+  },
+  {
+    "code": "CME_1280",
+    "name": "PRE-ECLAMPSIA SCREENING PANEL",
+    "mrp": 3360.0,
+    "price": 3360.0
+  },
+  {
+    "code": "CME_1195",
+    "name": "PREALBUMIN - SERUM",
+    "mrp": 4920.0,
+    "price": 4920.0
+  },
+  {
+    "code": "CME_1120",
+    "name": "PREGNANETRIOL",
+    "mrp": 804.0,
+    "price": 804.0
+  },
+  {
+    "code": "CME_1150",
+    "name": "PROCALCITONIN",
+    "mrp": 1700.0,
+    "price": 1700.0
+  },
+  {
+    "code": "CME_249",
+    "name": "PROGESTERONE",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_1010",
+    "name": "PROINSULIN",
+    "mrp": 1240.8,
+    "price": 1240.8
+  },
+  {
+    "code": "CME_1048",
+    "name": "PROLACTIN",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_410",
+    "name": "PROSTATE - SPECIFIC ANTIGEN, TOTAL",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1166",
+    "name": "PROSTATE SPECIFIC ANTIGEN - PSA",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_1099",
+    "name": "PROSTATIC ACID PHOSPHATASE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1158",
+    "name": "PROTEIN - BODY FLUID",
+    "mrp": 460.0,
+    "price": 460.0
+  },
+  {
+    "code": "CME_1218",
+    "name": "PROTEIN - CREATININE RATIO",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_381",
+    "name": "PROTEIN - PLEURAL FLUID",
+    "mrp": 3601.2,
+    "price": 3601.2
+  },
+  {
+    "code": "CME_1037",
+    "name": "PROTEIN C",
+    "mrp": 5508.0,
+    "price": 5508.0
+  },
+  {
+    "code": "CME_371",
+    "name": "PROTEIN C ACTIVITY",
+    "mrp": 6660.0,
+    "price": 6660.0
+  },
+  {
+    "code": "CME_1301",
+    "name": "PROTEIN C ANTIGEN",
+    "mrp": 4800.0,
+    "price": 4800.0
+  },
+  {
+    "code": "CME_1030",
+    "name": "PROTEIN CATABOLIC RATE",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_449",
+    "name": "PROTEIN ELECTROPHORESIS-24 HOURS URINE",
+    "mrp": 2088.0,
+    "price": 2088.0
+  },
+  {
+    "code": "CME_1294",
+    "name": "PROTEIN S",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_412",
+    "name": "PROTEIN S ACTIVITY",
+    "mrp": 9600.0,
+    "price": 9600.0
+  },
+  {
+    "code": "CME_1268",
+    "name": "PROTEIN S FUNCTIONAL,ACTIVITY",
+    "mrp": 4440.0,
+    "price": 4440.0
+  },
+  {
+    "code": "CME_198",
+    "name": "PROTEIN S, (FREE) ANTIGEN",
+    "mrp": 7440.0,
+    "price": 7440.0
+  },
+  {
+    "code": "CME_315",
+    "name": "PROTEIN TOTAL, BODY",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_391",
+    "name": "PROTEIN, TOTAL, CSF",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1291",
+    "name": "PROTEINS CSF TOTAL",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_789",
+    "name": "PROTHROMBIN TIME - PT INR",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1383",
+    "name": "PSA PROFILE",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_1226",
+    "name": "PYRUVIC ACID",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_1369",
+    "name": "QUADRAPLE MARKER",
+    "mrp": 3180.0,
+    "price": 3180.0
+  },
+  {
+    "code": "CME_767",
+    "name": "QUALITATIVE RT - PCR - COVID 19 (SARS - COV 2)",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1204",
+    "name": "QUANTIFERON - TB GOLD",
+    "mrp": 3480.0,
+    "price": 3480.0
+  },
+  {
+    "code": "CME_1025",
+    "name": "QUINIDINE",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_1342",
+    "name": "RA FACTOR (SERUM) Immunoturbidimetry",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_344",
+    "name": "RAPID TB ANTIGEN",
+    "mrp": 3300.0,
+    "price": 3300.0
+  },
+  {
+    "code": "CME_613",
+    "name": "RBS (RANDOM BLOOD SUGAR)",
+    "mrp": 60.0,
+    "price": 60.0
+  },
+  {
+    "code": "CME_1349",
+    "name": "RECEPTOR ANTIBODIES(THYROID STIMULATING HORMONES)",
+    "mrp": 3500.0,
+    "price": 3500.0
+  },
+  {
+    "code": "CME_242",
+    "name": "RED BLOOD CELL FOLATE - RCF",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1136",
+    "name": "RED CELL DISTRIBUTION WITH CV",
+    "mrp": 320.0,
+    "price": 320.0
+  },
+  {
+    "code": "CME_1269",
+    "name": "RED CELL DISTRIBUTION WITH SD",
+    "mrp": 372.0,
+    "price": 372.0
+  },
+  {
+    "code": "CME_1139",
+    "name": "RED CELL MASS - RCM",
+    "mrp": 990.0,
+    "price": 990.0
+  },
+  {
+    "code": "CME_1400",
+    "name": "RENAL FUNCTION TEST 1",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_1393",
+    "name": "RENAL FUNCTION WITH ELECTROLYTES",
+    "mrp": 780.0,
+    "price": 780.0
+  },
+  {
+    "code": "CME_1263",
+    "name": "RENIN ACTIVITY",
+    "mrp": 6360.0,
+    "price": 6360.0
+  },
+  {
+    "code": "CME_817",
+    "name": "REPTILASE TIME",
+    "mrp": 1080.0,
+    "price": 1080.0
+  },
+  {
+    "code": "CME_740",
+    "name": "RETICULOCYTE COUNT",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_1101",
+    "name": "REVERSE T3 - rRT3",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_283",
+    "name": "RHEUMATOID FACTOR (RA), SYNOVIAL FLUID",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_1151",
+    "name": "ROTAVIRUS ANTIGEN, STOOL",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_1286",
+    "name": "RUBELLA - IgG",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_403",
+    "name": "RUBELLA - IgM",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_1368",
+    "name": "RUBELLA IgG and IgM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_411",
+    "name": "SALICYLATE",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1260",
+    "name": "SALMONELLA TYPHI AND PARATYPHI A ANTIGEN DETECTION",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_1279",
+    "name": "SARS-COV-2 (COVID-19) IGG ANTIBODY",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_1199",
+    "name": "SARS-COV-2 (COVID-19) NEUTRALIZING ANTIBODY",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_297",
+    "name": "Scl-70 (SCLERODERMA ) ANTIBODY SERUM",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_389",
+    "name": "SCRUB TYPHUS - Igg IgM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1157",
+    "name": "SELENIUM, RANDOM URINE",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_698",
+    "name": "SELENIUM, SERUM",
+    "mrp": 10200.0,
+    "price": 10200.0
+  },
+  {
+    "code": "CME_1183",
+    "name": "SEMEN ANALYSIS",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_742",
+    "name": "SEMEN FRUCTOSE, QUALITATIVE",
+    "mrp": 900.0,
+    "price": 900.0
+  },
+  {
+    "code": "CME_1298",
+    "name": "SEROTONIN (5-HT), SERUM",
+    "mrp": 7344.0,
+    "price": 7344.0
+  },
+  {
+    "code": "CME_1251",
+    "name": "SEROTONIN, 24 HOUR URINE",
+    "mrp": 7368.0,
+    "price": 7368.0
+  },
+  {
+    "code": "CME_335",
+    "name": "SEROTONIN, RANDOM URINE",
+    "mrp": 10800.0,
+    "price": 10800.0
+  },
+  {
+    "code": "CME_1359",
+    "name": "Serum aldosterone",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_385",
+    "name": "SERUM ASCITES ALBUMIN GRADIENT (SAAG)",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_597",
+    "name": "SERUM CALCIUM",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_110",
+    "name": "SERUM CREATININE",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_1177",
+    "name": "SERUM FOLATE",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1365",
+    "name": "SERUM IGG 4",
+    "mrp": 7000.0,
+    "price": 7000.0
+  },
+  {
+    "code": "CME_31",
+    "name": "SERUM LACTATE",
+    "mrp": 970.0,
+    "price": 970.0
+  },
+  {
+    "code": "CME_11",
+    "name": "Serum MMA",
+    "mrp": 4000.0,
+    "price": 4000.0
+  },
+  {
+    "code": "CME_3",
+    "name": "SERUM PHENYIOIN LEVEL",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_24",
+    "name": "Serum Phosphate",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_14",
+    "name": "SERUM SODIUM VALPROATE LEVEL",
+    "mrp": 1100.0,
+    "price": 1100.0
+  },
+  {
+    "code": "CME_4",
+    "name": "SERUM VALPROATE LEVEL",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1283",
+    "name": "SEX HORMONE BINDING GLOBULIN - SHBG",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_1264",
+    "name": "SGOT - AST",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1165",
+    "name": "SGPT - ALT",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1132",
+    "name": "SICKLE CELL ANEMIA MUTATION DETECTION",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_1306",
+    "name": "SICKLING, SCREENING TEST",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_378",
+    "name": "SILVER, SERUM",
+    "mrp": 8400.0,
+    "price": 8400.0
+  },
+  {
+    "code": "CME_304",
+    "name": "SIROLIMUS, WHOLE BLOOD",
+    "mrp": 7920.0,
+    "price": 7920.0
+  },
+  {
+    "code": "CME_1278",
+    "name": "SJOGRENS SYNDROME ANTIBODIES",
+    "mrp": 24600.0,
+    "price": 24600.0
+  },
+  {
+    "code": "CME_373",
+    "name": "SKIN SCRAPING FOR FUNGUS",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_1191",
+    "name": "SLE (SYSTEMIC LUPUS ERYTHEMATOSUS) PANEL",
+    "mrp": 620.0,
+    "price": 620.0
+  },
+  {
+    "code": "CME_364",
+    "name": "Sm (SMITH) ANTIBODY IgG SERUM",
+    "mrp": 2100.0,
+    "price": 2100.0
+  },
+  {
+    "code": "CME_1146",
+    "name": "SMEAR FOR GONOCOCCI",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1212",
+    "name": "SMEAR FOR MF",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_1313",
+    "name": "SMEAR FOR MP",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_810",
+    "name": "SMOOTH MUSCLE ANTIBODY (ASMA), IFA IN DILUTIONS",
+    "mrp": 1968.0,
+    "price": 1968.0
+  },
+  {
+    "code": "CME_815",
+    "name": "SODIUM",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1185",
+    "name": "SODIUM OSMOLALITY RATIO",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_1105",
+    "name": "SODIUM RANDOM URINE",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_1193",
+    "name": "SPECIFIC GRAVITY",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_317",
+    "name": "SPERM DENSITY",
+    "mrp": 3120.0,
+    "price": 3120.0
+  },
+  {
+    "code": "CME_352",
+    "name": "SPHINGOLIPIDOSIS PANEL",
+    "mrp": 14400.0,
+    "price": 14400.0
+  },
+  {
+    "code": "CME_48",
+    "name": "Sputum for fat globules",
+    "mrp": 550.0,
+    "price": 550.0
+  },
+  {
+    "code": "CME_36",
+    "name": "SPUTUM FOR FUNGAL STAIN",
+    "mrp": 780.0,
+    "price": 780.0
+  },
+  {
+    "code": "CME_268",
+    "name": "SSA/Ro ANTIBODY SERUM",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_1111",
+    "name": "SSB/La ANTIBODY SERUM",
+    "mrp": 2268.0,
+    "price": 2268.0
+  },
+  {
+    "code": "CME_1117",
+    "name": "STEROID PANEL 2, 8 STEROIDS",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_1281",
+    "name": "STEROID PANEL 3,15 STEROIDS",
+    "mrp": 5160.0,
+    "price": 5160.0
+  },
+  {
+    "code": "CME_311",
+    "name": "STEROID PANEL FOR CONGENITAL ADRENAL HYPERPLASIA (CAH)",
+    "mrp": 24600.0,
+    "price": 24600.0
+  },
+  {
+    "code": "CME_1287",
+    "name": "STEROID PANEL FOR PCOS / CAH DIFFERENTIATION",
+    "mrp": 3838.8,
+    "price": 3838.8
+  },
+  {
+    "code": "CME_1006",
+    "name": "STEROID PANEL FOR POLYCYSTIC OVARY SYNDROME (PCOS)",
+    "mrp": 3838.8,
+    "price": 3838.8
+  },
+  {
+    "code": "CME_729",
+    "name": "STEROID PANEL FOR PREMATURE ADRENARCHE",
+    "mrp": 5400.0,
+    "price": 5400.0
+  },
+  {
+    "code": "CME_1143",
+    "name": "STEROID PANEL L 2,9 STEROIDS",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_606",
+    "name": "STOMACH HEALTH TEST / GASTRO PANEL",
+    "mrp": 5160.0,
+    "price": 5160.0
+  },
+  {
+    "code": "CME_798",
+    "name": "STONE ANALYSIS",
+    "mrp": 1968.0,
+    "price": 1968.0
+  },
+  {
+    "code": "CME_33",
+    "name": "STOOL CULOSTRIDIUM DIFFICILE TOXIN",
+    "mrp": 4500.0,
+    "price": 4500.0
+  },
+  {
+    "code": "CME_690",
+    "name": "STOOL EXAMINATION, HANGING DROP PREPARATION",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_1317",
+    "name": "STOOL EXAMINATION, OCCULT BLOOD",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_1315",
+    "name": "STOOL EXAMINATION, pH REDUCING SUBSTANCES",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_340",
+    "name": "STOOL EXAMINATION, ROUTINE, STOOL, R/E",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_10",
+    "name": "Stool microscopic examination occcult blood",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1098",
+    "name": "STOOL ROUTINE",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_1023",
+    "name": "STREPTOCOCCUS GROUP B ANTIGEN DETECTION",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_1107",
+    "name": "STRIATED / SKELETAL MUSCLE ANTIBODY, IFA IN DILUTIONS",
+    "mrp": 4560.0,
+    "price": 4560.0
+  },
+  {
+    "code": "CME_1008",
+    "name": "SUCCINYLACETONE, URINE",
+    "mrp": 6900.0,
+    "price": 6900.0
+  },
+  {
+    "code": "CME_1289",
+    "name": "SUGAR - BODY FLUID",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_337",
+    "name": "SUGAR - CSF",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_22",
+    "name": "Synovial fluid analysis",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_270",
+    "name": "SYPHILIS SEROLOGY",
+    "mrp": 1860.0,
+    "price": 1860.0
+  },
+  {
+    "code": "CME_1034",
+    "name": "T AND B CELL FLOW CYTOMETRY CROSS MATCH (FCXM)",
+    "mrp": 4920.0,
+    "price": 4920.0
+  },
+  {
+    "code": "CME_382",
+    "name": "T3 RESIN UPTAKE",
+    "mrp": 660.0,
+    "price": 660.0
+  },
+  {
+    "code": "CME_1304",
+    "name": "TACROLIMUS",
+    "mrp": 4318.8,
+    "price": 4318.8
+  },
+  {
+    "code": "CME_1134",
+    "name": "TB - IgA",
+    "mrp": 756.0,
+    "price": 756.0
+  },
+  {
+    "code": "CME_294",
+    "name": "TB - IgG",
+    "mrp": 3000.0,
+    "price": 3000.0
+  },
+  {
+    "code": "CME_1305",
+    "name": "TB - IgM",
+    "mrp": 540.0,
+    "price": 540.0
+  },
+  {
+    "code": "CME_1126",
+    "name": "TESTOSTERONE",
+    "mrp": 950.0,
+    "price": 950.0
+  },
+  {
+    "code": "CME_1293",
+    "name": "TESTOSTERONE TOTAL,",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_1326",
+    "name": "TGL / HDL RATIO",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_225",
+    "name": "THALLIUM, 24-HOUR URINE",
+    "mrp": 6120.0,
+    "price": 6120.0
+  },
+  {
+    "code": "CME_762",
+    "name": "THALLIUM, BLOOD",
+    "mrp": 5220.0,
+    "price": 5220.0
+  },
+  {
+    "code": "CME_234",
+    "name": "THALLIUM, RANDOM URINE",
+    "mrp": 6900.0,
+    "price": 6900.0
+  },
+  {
+    "code": "CME_365",
+    "name": "THEOPHYLLINE",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_1012",
+    "name": "THROMBIN TIME",
+    "mrp": 432.0,
+    "price": 432.0
+  },
+  {
+    "code": "CME_1182",
+    "name": "THROMBOTIC RISK SCREEN",
+    "mrp": 360.0,
+    "price": 360.0
+  },
+  {
+    "code": "CME_319",
+    "name": "THYROGLOBULIN",
+    "mrp": 2460.0,
+    "price": 2460.0
+  },
+  {
+    "code": "CME_1395",
+    "name": "THYROID FUNCTION TEST",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1201",
+    "name": "THYROID STIMULATING HORMONE - TSH",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_1093",
+    "name": "THYROID STIMULATING IMMUNOGLOBULIN - TSI",
+    "mrp": 4896.0,
+    "price": 4896.0
+  },
+  {
+    "code": "CME_1390",
+    "name": "THYROID TOTAL",
+    "mrp": 1500.0,
+    "price": 1500.0
+  },
+  {
+    "code": "CME_238",
+    "name": "THYROXINE BINDING GLOBULIN - TBG",
+    "mrp": 8568.0,
+    "price": 8568.0
+  },
+  {
+    "code": "CME_1103",
+    "name": "TISSUE TRANSGLUTAMINASE ANTIBODY IgA",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_1138",
+    "name": "TISSUE TRANSGLUTAMINASE ANTIBODY IgG",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_1392",
+    "name": "TORCH IgM",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1394",
+    "name": "TORCH PANEL",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_1296",
+    "name": "TOTAL ACID PHOSPHATASE",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_483",
+    "name": "TOTAL ANTIOXIDANT STATUS",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_1090",
+    "name": "TOTAL CHOLESTEROL",
+    "mrp": 190.0,
+    "price": 190.0
+  },
+  {
+    "code": "CME_475",
+    "name": "TOTAL IMMUNOGLOBULIN E (TOTAL IgE)",
+    "mrp": 1600.0,
+    "price": 1600.0
+  },
+  {
+    "code": "CME_753",
+    "name": "TOTAL IRON BINDING CAPACITY - TIBC",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_1396",
+    "name": "TOTAL LFT",
+    "mrp": 650.0,
+    "price": 650.0
+  },
+  {
+    "code": "CME_535",
+    "name": "TOTAL PROTEIN",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_298",
+    "name": "TOTAL PROTEIN S ANTIGEN",
+    "mrp": 8520.0,
+    "price": 8520.0
+  },
+  {
+    "code": "CME_1221",
+    "name": "TOTAL RBC COUNT",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_281",
+    "name": "TOTAL THYROXINE - T4",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_712",
+    "name": "TOTAL TRIIODOTHYRONINE - T3",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_732",
+    "name": "TOTAL URINE VOLUME",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1307",
+    "name": "TOTAL WBC COUNT - TC",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_1266",
+    "name": "TOXIC ELEMENTS",
+    "mrp": 2400.0,
+    "price": 2400.0
+  },
+  {
+    "code": "CME_1314",
+    "name": "TOXOPLASMA - IgG",
+    "mrp": 1104.0,
+    "price": 1104.0
+  },
+  {
+    "code": "CME_744",
+    "name": "TOXOPLASMA - IgM",
+    "mrp": 840.0,
+    "price": 840.0
+  },
+  {
+    "code": "CME_46",
+    "name": "Tracheostomy tube secretions AFB",
+    "mrp": 450.0,
+    "price": 450.0
+  },
+  {
+    "code": "CME_47",
+    "name": "TRACHEOSTOMY TUBE SECRETIONS CULTURE AND SENSITIVITY",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_293",
+    "name": "TRANSFERRIN",
+    "mrp": 1560.0,
+    "price": 1560.0
+  },
+  {
+    "code": "CME_276",
+    "name": "TRANSFERRIN SATURATION",
+    "mrp": 864.0,
+    "price": 864.0
+  },
+  {
+    "code": "CME_343",
+    "name": "TREPONEMA PALLIDUM HEMAGGLUTINATION-TPHA",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1311",
+    "name": "TRIGLYCERIDES",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_1370",
+    "name": "TRIPLE MARKER",
+    "mrp": 2100.0,
+    "price": 2100.0
+  },
+  {
+    "code": "CME_1094",
+    "name": "TRIPLE MARKER - SECOND TRIMESTER TEST",
+    "mrp": 3672.0,
+    "price": 3672.0
+  },
+  {
+    "code": "CME_323",
+    "name": "TROPONIN - I QUANTITATIVE",
+    "mrp": 2160.0,
+    "price": 2160.0
+  },
+  {
+    "code": "CME_461",
+    "name": "TROPONIN I - QUALITATIVE",
+    "mrp": 2460.0,
+    "price": 2460.0
+  },
+  {
+    "code": "CME_1096",
+    "name": "TROPONIN T LEVEL",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_1202",
+    "name": "Truenat COVID-19 RNA Semi Quantitative real time PCR",
+    "mrp": 1200.0,
+    "price": 1200.0
+  },
+  {
+    "code": "CME_1002",
+    "name": "TRYPTASE",
+    "mrp": 2496.0,
+    "price": 2496.0
+  },
+  {
+    "code": "CME_587",
+    "name": "TUMOUR NECROSIS FACTOR (TNF) ALPHA, SERUM",
+    "mrp": 5760.0,
+    "price": 5760.0
+  },
+  {
+    "code": "CME_1258",
+    "name": "TYPHI DOT/ SALMONELLA TYPHI IgM",
+    "mrp": 960.0,
+    "price": 960.0
+  },
+  {
+    "code": "CME_1186",
+    "name": "TYPHIDOT IgG IgM",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_1011",
+    "name": "U1-SnRNP",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_272",
+    "name": "U1RNP ANTIBODIES SERUM",
+    "mrp": 6000.0,
+    "price": 6000.0
+  },
+  {
+    "code": "CME_1350",
+    "name": "UGT1 A1 GENE",
+    "mrp": 12000.0,
+    "price": 12000.0
+  },
+  {
+    "code": "CME_246",
+    "name": "ULTRA SENSITIVE INSULIN - FASTING",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_730",
+    "name": "UNBOUND IRON BINDING CAPACITY - UIBC",
+    "mrp": 540.0,
+    "price": 540.0
+  },
+  {
+    "code": "CME_1288",
+    "name": "UREA",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_1152",
+    "name": "UREA - URINE",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_279",
+    "name": "UREA CLEARANCE",
+    "mrp": 720.0,
+    "price": 720.0
+  },
+  {
+    "code": "CME_749",
+    "name": "UREA NITROGEN",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_710",
+    "name": "UREA NITROGEN, 24-HOUR URINE",
+    "mrp": 420.0,
+    "price": 420.0
+  },
+  {
+    "code": "CME_256",
+    "name": "UREA NITROGEN, RANDOM URINE",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1284",
+    "name": "UREA, FLUID",
+    "mrp": 250.0,
+    "price": 250.0
+  },
+  {
+    "code": "CME_1164",
+    "name": "URIC ACID",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1052",
+    "name": "URINE -MICRO ALBUMIN CREATININE RATIO",
+    "mrp": 744.0,
+    "price": 744.0
+  },
+  {
+    "code": "CME_1255",
+    "name": "URINE ACETONE",
+    "mrp": 120.0,
+    "price": 120.0
+  },
+  {
+    "code": "CME_1239",
+    "name": "URINE CALCIUM - SPOT",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_30",
+    "name": "Urine CBNAAT",
+    "mrp": 2200.0,
+    "price": 2200.0
+  },
+  {
+    "code": "CME_1295",
+    "name": "URINE COTININE",
+    "mrp": 500.0,
+    "price": 500.0
+  },
+  {
+    "code": "CME_1321",
+    "name": "URINE CREATININE - SPOT",
+    "mrp": 300.0,
+    "price": 300.0
+  },
+  {
+    "code": "CME_977",
+    "name": "URINE CULTURE (VITEK)",
+    "mrp": 2000.0,
+    "price": 2000.0
+  },
+  {
+    "code": "CME_1246",
+    "name": "URINE FOR EOSINOPHILS",
+    "mrp": 414.0,
+    "price": 414.0
+  },
+  {
+    "code": "CME_49",
+    "name": "Urine for fat globules",
+    "mrp": 350.0,
+    "price": 350.0
+  },
+  {
+    "code": "CME_1343",
+    "name": "URINE KETONE BODIES",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_718",
+    "name": "URINE MICROALBUMIN",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_9",
+    "name": "URINE PHOSPHATES",
+    "mrp": 650.0,
+    "price": 650.0
+  },
+  {
+    "code": "CME_56",
+    "name": "URINE POTASSIUM",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_804",
+    "name": "URINE PREGNANCY",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_560",
+    "name": "URINE PROTEIN",
+    "mrp": 600.0,
+    "price": 600.0
+  },
+  {
+    "code": "CME_1141",
+    "name": "URINE PROTEIN - SPOT",
+    "mrp": 180.0,
+    "price": 180.0
+  },
+  {
+    "code": "CME_1310",
+    "name": "URINE PROTEIN CREATININE RATIO",
+    "mrp": 400.0,
+    "price": 400.0
+  },
+  {
+    "code": "CME_60",
+    "name": "URINE ROUTINE",
+    "mrp": 100.0,
+    "price": 100.0
+  },
+  {
+    "code": "CME_267",
+    "name": "URINE SODIUM - SPOT",
+    "mrp": 480.0,
+    "price": 480.0
+  },
+  {
+    "code": "CME_1327",
+    "name": "URINE SUGAR",
+    "mrp": 70.0,
+    "price": 70.0
+  },
+  {
+    "code": "CME_708",
+    "name": "URINE SUGAR - FASTING",
+    "mrp": 50.0,
+    "price": 50.0
+  },
+  {
+    "code": "CME_1303",
+    "name": "URINE SUGAR - PP",
+    "mrp": 60.0,
+    "price": 60.0
+  },
+  {
+    "code": "CME_423",
+    "name": "URINE SUGAR - RANDOM",
+    "mrp": 100.0,
+    "price": 100.0
+  },
+  {
+    "code": "CME_775",
+    "name": "URINE, DYSMORPHIC RBCURINE, DYSMORPHIC RBC",
+    "mrp": 540.0,
+    "price": 540.0
+  },
+  {
+    "code": "CME_348",
+    "name": "URINE, REDUCING SUBSTANCES",
+    "mrp": 240.0,
+    "price": 240.0
+  },
+  {
+    "code": "CME_1250",
+    "name": "UROBILINOGEN, QUALITATIVE, 24-HOUR URINE",
+    "mrp": 440.0,
+    "price": 440.0
+  },
+  {
+    "code": "CME_1181",
+    "name": "UROBILONOGEN",
+    "mrp": 280.0,
+    "price": 280.0
+  },
+  {
+    "code": "CME_1312",
+    "name": "UROPORPHYRIN",
+    "mrp": 298.8,
+    "price": 298.8
+  },
+  {
+    "code": "CME_322",
+    "name": "VALPROIC ACID",
+    "mrp": 1320.0,
+    "price": 1320.0
+  },
+  {
+    "code": "CME_589",
+    "name": "VANCOMYCIN",
+    "mrp": 9180.0,
+    "price": 9180.0
+  },
+  {
+    "code": "CME_1214",
+    "name": "VANCOMYCIN RESISTANT ENTEROCOCCI (VRE) , SCREENING",
+    "mrp": 8568.0,
+    "price": 8568.0
+  },
+  {
+    "code": "CME_697",
+    "name": "VARICELLA ZOSTER ANTIBODY - IgG",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_308",
+    "name": "VARICELLA ZOSTER ANTIBODY - IgM",
+    "mrp": 3060.0,
+    "price": 3060.0
+  },
+  {
+    "code": "CME_257",
+    "name": "VASCULITIS PANEL",
+    "mrp": 7800.0,
+    "price": 7800.0
+  },
+  {
+    "code": "CME_1319",
+    "name": "VDRL",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_316",
+    "name": "VENOUS BLOOD GAS STUDIES-VBGS",
+    "mrp": 2280.0,
+    "price": 2280.0
+  },
+  {
+    "code": "CME_237",
+    "name": "VGKC (VOLTAGE GATED POTASSIUM CHANNEL) ANTIBODIES",
+    "mrp": 10200.0,
+    "price": 10200.0
+  },
+  {
+    "code": "CME_694",
+    "name": "VGKC (VOLTAGE GATED POTASSIUM CHANNEL) ANTIBODY, CSF",
+    "mrp": 12000.0,
+    "price": 12000.0
+  },
+  {
+    "code": "CME_1230",
+    "name": "VISCOSITY",
+    "mrp": 6600.0,
+    "price": 6600.0
+  },
+  {
+    "code": "CME_721",
+    "name": "VITAMIN A",
+    "mrp": 5508.0,
+    "price": 5508.0
+  },
+  {
+    "code": "CME_1299",
+    "name": "VITAMIN B1 (THIAMINE PYROPHOSPHATE)",
+    "mrp": 4284.0,
+    "price": 4284.0
+  },
+  {
+    "code": "CME_1271",
+    "name": "VITAMIN B12",
+    "mrp": 1000.0,
+    "price": 1000.0
+  },
+  {
+    "code": "CME_1017",
+    "name": "VITAMIN D TOTAL (25-OH) - LCMS",
+    "mrp": 1920.0,
+    "price": 1920.0
+  },
+  {
+    "code": "CME_526",
+    "name": "VITAMIN D, ULTRASENSITIVE",
+    "mrp": 3600.0,
+    "price": 3600.0
+  },
+  {
+    "code": "CME_1197",
+    "name": "VITAMIN D3 1,25-DIHYDROXYVITAMIN",
+    "mrp": 3500.0,
+    "price": 3500.0
+  },
+  {
+    "code": "CME_1242",
+    "name": "VITAMIN E",
+    "mrp": 5508.0,
+    "price": 5508.0
+  },
+  {
+    "code": "CME_1277",
+    "name": "VITAMIN SCREEN",
+    "mrp": 1800.0,
+    "price": 1800.0
+  },
+  {
+    "code": "CME_750",
+    "name": "VLDL",
+    "mrp": 150.0,
+    "price": 150.0
+  },
+  {
+    "code": "CME_562",
+    "name": "VMA (VANILMANDELIC ACID),24 HOUR URINE",
+    "mrp": 4680.0,
+    "price": 4680.0
+  },
+  {
+    "code": "CME_1276",
+    "name": "VON WILLEBRAND DISEASE PANEL",
+    "mrp": 12960.0,
+    "price": 12960.0
+  },
+  {
+    "code": "CME_743",
+    "name": "VON WILLEBRAND FACTOR RISTOCETIN COFACTOR ACTIVITY",
+    "mrp": 12840.0,
+    "price": 12840.0
+  },
+  {
+    "code": "CME_1318",
+    "name": "WESTERN BLOT FOR HIV-I & II",
+    "mrp": 4440.0,
+    "price": 4440.0
+  },
+  {
+    "code": "CME_1228",
+    "name": "WIDAL - SLIDE AGGLUTINATION",
+    "mrp": 200.0,
+    "price": 200.0
+  },
+  {
+    "code": "CME_1102",
+    "name": "WIDAL - TUBE AGGLUTINATION",
+    "mrp": 612.0,
+    "price": 612.0
+  },
+  {
+    "code": "CME_1238",
+    "name": "WIEL FELIX TEST",
+    "mrp": 1440.0,
+    "price": 1440.0
+  },
+  {
+    "code": "CME_29",
+    "name": "Ziehl-Neelsen staining",
+    "mrp": 850.0,
+    "price": 850.0
+  },
+  {
+    "code": "CME_1080",
+    "name": "ZINC",
+    "mrp": 2960.0,
+    "price": 2960.0
+  },
+  {
+    "code": "CME_1308",
+    "name": "ZINC, 24-HOUR URINE",
+    "mrp": 3084.0,
+    "price": 3084.0
+  },
+  {
+    "code": "CME_545",
+    "name": "ZINC, RANDOM URINE",
+    "mrp": 3084.0,
+    "price": 3084.0
   }
 ]

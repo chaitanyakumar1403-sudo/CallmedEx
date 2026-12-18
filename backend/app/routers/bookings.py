@@ -17,7 +17,9 @@ from app.models.schemas import (
 )
 from app.middleware.auth import get_current_user
 from app.database import supabase
+from app.utils.slot_time import _to_24h, slot_date_ist, slot_hhmm_ist
 from app.services.marketplace import MarketplaceService
+from app.services import lab_pricing
 from app.services.processing_center import assign_booking
 from app.services.dispatch_engine import UniversalDispatchEngine
 from app.routers.family_members import ensure_self_member
@@ -87,12 +89,7 @@ def _home_slot_counts(city: str, date_str: str) -> dict:
         query = query.eq("collection_city", city)
     counts: dict = {}
     for b in _rows(query.execute()):
-        parts = (b.get("slot_id") or "").split("|")
-        t = None
-        if len(parts) == 3 and parts[1] == date_str and ":" in parts[2]:
-            t = parts[2][:5]
-        elif (b.get("slot_start") or "").startswith(date_str) and "T" in b["slot_start"]:
-            t = b["slot_start"].split("T")[1][:5]
+        t = slot_hhmm_ist(b) if slot_date_ist(b) == date_str else ""
         if t:
             counts[t] = counts.get(t, 0) + 1
     return counts
@@ -382,17 +379,13 @@ def _enrich_bookings_with_patient_info(bookings: list[dict]) -> list[dict]:
         b["patient_email"] = person.get("email") or ""
         b["patient_date_of_birth"] = person.get("date_of_birth")
 
-        slot_id = b.get("slot_id") or ""
-        parts = slot_id.split("|")
-        if len(parts) == 3:
-            b.setdefault("slot_time", parts[2])
-        elif b.get("slot_start"):
-            try:
-                b.setdefault("slot_time", b["slot_start"].split("T")[1][:5])
-            except Exception:
-                pass
-        if b.get("slot_start"):
-            b["slot_date"] = b["slot_start"][:10]
+        parts = (b.get("slot_id") or "").split("|")
+        if len(parts) >= 3 and ":" in parts[2]:
+            b.setdefault("slot_time", parts[2])  # verbatim, e.g. doctor "10:00 AM"
+        elif slot_hhmm_ist(b):
+            b.setdefault("slot_time", slot_hhmm_ist(b))
+        if slot_date_ist(b):
+            b["slot_date"] = slot_date_ist(b)
         if not b.get("home_visit_address"):
             notes_txt = b.get("notes") or ""
             for marker in ("Home Visit Address:", "Collection address:"):
@@ -598,7 +591,10 @@ def _provision_home_collection(
             "source": "booking",
         }).execute()
 
-    for entry in selected_tests or []:
+    for raw_entry in selected_tests or []:
+        # "<test> (Add-on 30% OFF)" and "<package> (Couple Plan)" are priced
+        # variants of the same test/package: what to draw is the plain name.
+        entry = lab_pricing.plain_name(str(raw_entry))
         svc = _resolve_home_service(str(entry), by_id, by_code, by_name)
         if svc:
             _create_booking_test(svc)
@@ -694,21 +690,61 @@ async def get_booked_slots(
                 .execute()
             )
             for b in active_bookings:
-                slot_id = b.get("slot_id") or ""
-                parts = slot_id.split("|")
-                if len(parts) == 3 and parts[1] == date_str:
-                    booked_times.append(parts[2])
-                elif b.get("slot_start") and b["slot_start"].startswith(date_str):
-                    try:
-                        time_part = b["slot_start"].split("T")[1][:5]
-                        booked_times.append(time_part)
-                    except Exception:
-                        pass
+                parts = (b.get("slot_id") or "").split("|")
+                if len(parts) >= 3 and parts[1] == date_str and ":" in parts[2]:
+                    booked_times.append(parts[2])  # verbatim: doctor slots are "10:00 AM"
+                elif slot_date_ist(b) == date_str and slot_hhmm_ist(b):
+                    booked_times.append(slot_hhmm_ist(b))
 
         return APIResponse(success=True, message="Booked slots", data={"booked_slots": list(set(booked_times))})
     except Exception as e:
         logger.warning(f"Failed to fetch booked slots: {e}")
         return APIResponse(success=True, message="Booked slots", data={"booked_slots": []})
+
+
+# Booking types whose price is a list of tests / scans / packages.
+LAB_SERVICE_TYPES = {
+    ServiceType.LAB_TEST, ServiceType.IMAGING,
+    ServiceType.HEALTH_PACKAGE, ServiceType.HOME_COLLECTION,
+}
+
+
+def _price_lab_selection(booking: BookingCreate, allocation: Optional[dict]) -> list:
+    """Price every selected item server-side (see app/services/lab_pricing.py).
+
+    A centre the patient chose that publishes its own list is priced from that
+    list -- the same rule the booking page uses to decide which list to show.
+    Everything else (partner-blind, on-demand, re-order) is the CallMedex list.
+    """
+    chosen_centre = (
+        not allocation
+        and booking.provider_id
+        and booking.provider_id not in ("on_demand",)
+    )
+    if chosen_centre and booking.service_type == ServiceType.IMAGING and len(booking.selected_tests or []) == 1:
+        # The radiology directory card: that centre's live offer for the study,
+        # priced by MarketplaceService exactly as the card showed it.
+        study = lab_pricing._key(booking.selected_tests[0])
+        for svc in MarketplaceService.radiology_services_with_offers():
+            if lab_pricing._key(svc.get("name")) != study:
+                continue
+            for offer in svc.get("offers") or []:
+                if offer.get("provider_id") == booking.provider_id and float(offer.get("callmedex_price") or 0) > 0:
+                    return [{"name": svc["name"], "price": float(offer["callmedex_price"]), "kind": "imaging"}]
+    if chosen_centre and supabase:
+        services = _rows(
+            supabase.table("provider_services").select("name, base_price")
+            .eq("provider_user_id", booking.provider_id).eq("is_active", True).execute()
+        )
+        if services:
+            packages = _rows(
+                supabase.table("provider_packages").select("name, price")
+                .eq("provider_user_id", booking.provider_id).eq("is_active", True)
+                .eq("status", "approved").execute()
+            )
+            tests, pkgs = lab_pricing.centre_lists(services, packages)
+            return lab_pricing.price_items(booking.selected_tests, tests, pkgs)
+    return lab_pricing.price_callmedex(booking.selected_tests)
 
 
 @router.post("", response_model=APIResponse)
@@ -728,6 +764,8 @@ async def create_booking(
     slot_parts = booking.slot_id.split("|")
     if len(slot_parts) == 3 and slot_parts[2] != "pending" and ":" in slot_parts[2]:
         slot_provider, slot_date, slot_time = slot_parts
+        # "10:00 AM" / "10:00AM" (doctor and radiology cards) -> "10:00" for ISO.
+        slot_time = _to_24h(slot_time) or slot_time
         slot_start = f"{slot_date}T{slot_time}:00+05:30"
         try:
             slot_end = (datetime.fromisoformat(slot_start) + timedelta(minutes=30)).isoformat()
@@ -825,7 +863,26 @@ async def create_booking(
     resolved_price = _resolve_provider_fee(
         resolved_provider_id, resolved_provider_type, booking.consultation_mode
     )
-    if resolved_price is None:
+    lab_priced = None
+    if booking.service_type in LAB_SERVICE_TYPES:
+        # Tests, scans and packages are priced here from records the browser
+        # cannot touch. The page's total_price (once taken from the URL) is only
+        # a cross-check: lower than ours means a stale or edited quote.
+        try:
+            lab_priced = _price_lab_selection(booking, allocation)
+        except lab_pricing.LabPriceError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        server_total = lab_pricing.total(lab_priced)
+        if booking.total_price is not None and float(booking.total_price) + 0.01 < server_total:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"The price for your selection is Rs {server_total:.2f}. "
+                    "Please refresh and book again."
+                ),
+            )
+        resolved_price = server_total
+    elif resolved_price is None:
         resolved_price = booking.total_price or 0
     elif booking.total_price is not None and float(booking.total_price) + 0.01 < resolved_price:
         # The client was quoting less than the provider charges. Confirming it
@@ -1136,8 +1193,21 @@ async def create_booking(
             except Exception as conflict_err:
                 logger.warning(f"Area conflict check failed: {conflict_err}")
 
+        if lab_priced is not None:
+            # Server-written, so payment bills this rather than any client figure.
+            booking_data["final_amount"] = resolved_price
         try:
-            supabase.table("bookings").insert(booking_data).execute()
+            try:
+                supabase.table("bookings").insert(booking_data).execute()
+            except Exception as ins_err:
+                # database/task18_server_priced_bookings.sql not applied yet:
+                # book without the column rather than fail the patient.
+                if "final_amount" in booking_data and "final_amount" in str(ins_err):
+                    logger.warning("bookings.final_amount missing; run task18 migration")
+                    booking_data.pop("final_amount")
+                    supabase.table("bookings").insert(booking_data).execute()
+                else:
+                    raise
             if is_home_collection:
                 # Processing-centre assignment and sample creation must never
                 # break checkout. The booking row above is already committed;

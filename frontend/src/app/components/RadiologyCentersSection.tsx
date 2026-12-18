@@ -195,6 +195,8 @@ export default function RadiologyCentersSection({
           service_type: "imaging",
           slot_id: `diag|${bookingDate}|${bookingSlot.replace(/\s+/g, "")}`,
           notes: `${bookingModal.service.name} at ${bookingModal.offer.center_name} (${bookingSlot})`,
+          // The server re-prices this study from the centre's live offer.
+          selected_tests: [bookingModal.service.name],
           total_price: bookingModal.offer.callmedex_price,
         }),
       });
