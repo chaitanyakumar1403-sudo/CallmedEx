@@ -36,4 +36,38 @@ test("fallbacks", () => {
   assert.equal(formatINR(948), "₹948");
   assert.equal(formatINR(189.6), "₹189.60");
   assert.equal(bookingKindLabel("doctor_appointment"), "Doctor Consultation");
+  assert.equal(bookingKindLabel("physiotherapy"), "Physiotherapy Session");
+  assert.equal(bookingKindLabel("physio_home_visit"), "Physiotherapy Home Visit");
+});
+
+test("physiotherapy home visit notes parse address without leaking into title", () => {
+  const notes = "Orthopedic Knee Rehab (Session 2 of 5) — Post-ACL recovery\nHome Visit Address: Flat 204, Beach Road, Visakhapatnam 530003";
+  const r = parseBookingNotes(notes, "physiotherapy", "physiotherapist");
+  assert.equal(r.title, "Orthopedic Knee Rehab (Session 2 of 5) — Post-ACL recovery");
+  assert.equal(r.address, "Flat 204, Beach Road, Visakhapatnam 530003");
+  assert.ok(!r.title.includes("Home Visit Address"));
+});
+
+test("physiotherapist marker never prepends Dr. prefix", () => {
+  const notes = "Physiotherapist: Kiran Rao · BPT, MPT\nHome Visit Address: MVP Colony, Vizag";
+  const r = parseBookingNotes(notes, "physiotherapy", "physiotherapist");
+  assert.equal(r.providerName, "Kiran Rao");
+  assert.equal(r.title, "Kiran Rao");
+  assert.equal(r.address, "MVP Colony, Vizag");
+  assert.ok(!r.providerName.startsWith("Dr."));
+
+  const legacy = "Doctor: Anita Nair\nHome Visit Address: Seethammadhara, Vizag";
+  const r2 = parseBookingNotes(legacy, "physiotherapy", "physiotherapist");
+  assert.equal(r2.providerName, "Anita Nair");
+  assert.ok(!r2.providerName.startsWith("Dr."));
+});
+
+test("physiotherapy cancellation policy notes strip raw timestamp", () => {
+  const notes = "Post-Op Rehab\nHome Visit Address: Dwaraka Nagar\n[2026-12-23T10:15:00+05:30] Cancelled by patient. Penalty: ₹160.";
+  const r = parseBookingNotes(notes, "physio_home_visit", "physiotherapist");
+  assert.equal(r.title, "Post-Op Rehab");
+  assert.equal(r.address, "Dwaraka Nagar");
+  assert.equal(r.fee, 160);
+  assert.equal(r.statusNote, "Cancelled by you · ₹160 late-cancellation fee");
+  assert.ok(!JSON.stringify(r).includes("2026-12-23T"));
 });

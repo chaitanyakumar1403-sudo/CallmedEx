@@ -170,15 +170,15 @@ class PaymentService:
         if str(booking.get("patient_id")) != str(patient_id):
             raise PermissionError("This booking belongs to another patient.")
 
-        # Multi-day nursing series billed together on primary booking checkout
-        if booking.get("series_id") and booking.get("service_type") == "nurse_visit":
+        # Multi-session nursing or physiotherapy series billed together on primary booking checkout
+        if booking.get("series_id") and booking.get("service_type") in ("nurse_visit", "physiotherapy"):
             try:
                 series_rows = (
                     supabase.table("bookings")
                     .select("total_price, final_amount, status")
                     .eq("series_id", booking["series_id"])
                     .eq("patient_id", patient_id)
-                    .not_.in_("status", ["cancelled", "slot_rejected"])
+                    .not_.in_("status", ["cancelled", "slot_rejected", "expired"])
                     .execute()
                 ).data or []
                 if len(series_rows) > 1:
@@ -282,6 +282,7 @@ class PaymentService:
             "provider_payout": provider_payout,
             "currency": "INR",
             "razorpay_order_id": razorpay_order_id,
+            "gateway": "razorpay",
             "status": "created",
             "description": description,
             "receipt_number": receipt,
@@ -293,13 +294,24 @@ class PaymentService:
             try:
                 supabase.table("payments").insert(payment_record).execute()
             except Exception as e:
-                logger.warning(f"Could not save payment to DB: {e}")
+                if "gateway" in str(e):
+                    payment_record.pop("gateway", None)
+                    try:
+                        supabase.table("payments").insert(payment_record).execute()
+                    except Exception as e2:
+                        logger.error(f"Could not save payment order {razorpay_order_id} to DB: {e2}")
+                        raise RuntimeError("Failed to persist payment order.") from e2
+                else:
+                    logger.error(f"Could not save payment order {razorpay_order_id} to DB: {e}")
+                    raise RuntimeError("Failed to persist payment order.") from e
 
         return {
             "payment_id": payment_id,
             "razorpay_order_id": razorpay_order_id,
             "amount": amount,
             "amount_paise": amount_paise,
+            "platform_fee": platform_fee,
+            "provider_payout": provider_payout,
             "key_id": settings.RAZORPAY_KEY_ID or "rzp_test_DEMO",
             "currency": "INR",
             "receipt": receipt,
@@ -388,19 +400,35 @@ class PaymentService:
                     return {"verified": False, "error": f"Payment is in '{existing.get('status')}' state, not 'created'"}
 
                 # Atomic update — only capture if still "created"
-                result = (
-                    supabase.table("payments")
-                    .update({
-                        "razorpay_payment_id": razorpay_payment_id,
-                        "razorpay_signature": razorpay_signature,
-                        "status": "captured",
-                        "captured_at": now,
-                        "updated_at": now,
-                    })
-                    .eq("razorpay_order_id", razorpay_order_id)
-                    .eq("status", "created")  # ← optimistic lock: only update if still "created"
-                    .execute()
-                )
+                update_fields = {
+                    "razorpay_payment_id": razorpay_payment_id,
+                    "razorpay_signature": razorpay_signature,
+                    "gateway": "razorpay",
+                    "gateway_payment_id": razorpay_payment_id,
+                    "status": "captured",
+                    "captured_at": now,
+                    "updated_at": now,
+                }
+                result = None
+                for _ in range(3):
+                    try:
+                        result = (
+                            supabase.table("payments")
+                            .update(update_fields)
+                            .eq("razorpay_order_id", razorpay_order_id)
+                            .eq("status", "created")  # ← optimistic lock: only update if still "created"
+                            .execute()
+                        )
+                        break
+                    except Exception as ue:
+                        msg = str(ue)
+                        removed = False
+                        for opt in ("gateway", "gateway_payment_id"):
+                            if opt in msg and opt in update_fields:
+                                update_fields.pop(opt, None)
+                                removed = True
+                        if not removed:
+                            raise
 
                 if result.data:
                     payment = result.data[0]
@@ -467,6 +495,19 @@ class PaymentService:
                             ).result(timeout=15)
                     except RuntimeError:
                         asyncio.run(NurseDispatchService.activate_paid_nurse_bookings(booking_id))
+                elif b_meta and b_meta[0].get("service_type") == "physiotherapy":
+                    import asyncio
+                    from concurrent.futures import ThreadPoolExecutor
+                    from app.services.physio_dispatch import PhysioDispatchService
+                    try:
+                        asyncio.get_running_loop()
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            pool.submit(
+                                asyncio.run,
+                                PhysioDispatchService.activate_paid_physio_bookings(booking_id),
+                            ).result(timeout=15)
+                    except RuntimeError:
+                        asyncio.run(PhysioDispatchService.activate_paid_physio_bookings(booking_id))
             except Exception as e:
                 logger.error(f"Failed to update booking {booking_id}: {e}")
 
@@ -552,3 +593,558 @@ class PaymentService:
         except Exception as e:
             logger.warning(f"Could not fetch earnings: {e}")
             return {"total_earned": 0, "pending_settlement": 0, "transactions": []}
+
+    # ─── Razorpay Webhook (HMAC-SHA256, fail-closed, idempotent) ─────────
+
+    @staticmethod
+    def razorpay_webhook_valid(raw_body: bytes, signature: Optional[str]) -> bool:
+        """Verify X-Razorpay-Signature HMAC-SHA256 against RAZORPAY_WEBHOOK_SECRET.
+
+        Fails closed when RAZORPAY_WEBHOOK_SECRET is unset or signature is missing.
+        """
+        secret = (getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "") or "").strip()
+        sig = (signature or "").strip()
+        if not secret or not sig or not raw_body:
+            return False
+        expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, sig)
+
+    @staticmethod
+    def handle_razorpay_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Handle Razorpay webhook events idempotently with optimistic locking."""
+        if not supabase:
+            return {"handled": False, "error": "Database unavailable"}
+
+        event = str((payload or {}).get("event") or "").strip().lower()
+        now = datetime.now(timezone.utc).isoformat()
+
+        if event == "payment.captured":
+            entity = (((payload.get("payload") or {}).get("payment") or {}).get("entity") or {})
+            order_id = str(entity.get("order_id") or "").strip()
+            rz_pay_id = str(entity.get("id") or "").strip()
+            raw_amt = entity.get("amount")
+            if not order_id or not rz_pay_id:
+                return {"handled": False, "reason": "missing_order_or_payment_id"}
+
+            rows = (
+                supabase.table("payments")
+                .select("*")
+                .eq("razorpay_order_id", order_id)
+                .limit(1)
+                .execute()
+            ).data or []
+            if not rows:
+                logger.warning(f"Razorpay webhook payment.captured for unknown order {order_id}")
+                return {"handled": False, "reason": "payment_not_found"}
+
+            existing = rows[0]
+            if existing.get("status") in ("captured", "settled"):
+                return {
+                    "handled": True,
+                    "duplicate": True,
+                    "payment_id": existing["id"],
+                    "booking_id": existing.get("booking_id"),
+                    "status": existing["status"],
+                }
+            if existing.get("status") != "created":
+                return {
+                    "handled": False,
+                    "reason": f"unexpected_status:{existing.get('status')}",
+                }
+
+            try:
+                captured_rupees = float(raw_amt or 0) / 100.0
+            except (TypeError, ValueError):
+                return {"handled": False, "reason": "invalid_amount"}
+
+            if not PaymentService.amounts_match(existing.get("amount"), captured_rupees):
+                logger.error(
+                    f"Razorpay webhook amount mismatch for {order_id}: "
+                    f"stored={existing.get('amount')} captured={captured_rupees}"
+                )
+                return {"handled": False, "reason": "amount_mismatch"}
+
+            update_fields = {
+                "razorpay_payment_id": rz_pay_id,
+                "gateway": "razorpay",
+                "gateway_payment_id": rz_pay_id,
+                "status": "captured",
+                "captured_at": now,
+                "updated_at": now,
+            }
+            result = None
+            for _ in range(3):
+                try:
+                    result = (
+                        supabase.table("payments")
+                        .update(update_fields)
+                        .eq("id", existing["id"])
+                        .eq("status", "created")
+                        .execute()
+                    )
+                    break
+                except Exception as ue:
+                    msg = str(ue)
+                    removed = False
+                    for opt in ("gateway", "gateway_payment_id"):
+                        if opt in msg and opt in update_fields:
+                            update_fields.pop(opt, None)
+                            removed = True
+                    if not removed:
+                        raise
+
+            if not result or not result.data:
+                return {
+                    "handled": True,
+                    "duplicate": True,
+                    "payment_id": existing["id"],
+                    "status": "captured",
+                }
+
+            captured_row = result.data[0]
+            PaymentService.finalize_capture(captured_row)
+            return {
+                "handled": True,
+                "payment_id": captured_row["id"],
+                "booking_id": captured_row.get("booking_id"),
+                "status": "captured",
+            }
+
+        if event in ("refund.processed", "refund.failed"):
+            entity = (((payload.get("payload") or {}).get("refund") or {}).get("entity") or {})
+            gw_refund_id = str(entity.get("id") or "").strip()
+            if not gw_refund_id:
+                return {"handled": False, "reason": "missing_refund_id"}
+
+            target_status = "completed" if event == "refund.processed" else "failed"
+            try:
+                rows = (
+                    supabase.table("payment_refunds")
+                    .select("*")
+                    .eq("gateway_refund_id", gw_refund_id)
+                    .limit(1)
+                    .execute()
+                ).data or []
+                if not rows:
+                    return {"handled": False, "reason": "refund_not_found"}
+
+                ref_row = rows[0]
+                supabase.table("payment_refunds").update({
+                    "status": target_status,
+                    "updated_at": now,
+                }).eq("id", ref_row["id"]).execute()
+
+                if target_status == "failed":
+                    from app.services.ops_alerts import OpsAlertService
+                    OpsAlertService.create_alert(
+                        alert_type="refund_failed",
+                        entity_type="payment_refund",
+                        entity_id=ref_row["id"],
+                        severity="critical",
+                        details={
+                            "gateway": "razorpay",
+                            "gateway_refund_id": gw_refund_id,
+                            "booking_id": ref_row.get("booking_id"),
+                            "amount": ref_row.get("amount"),
+                        },
+                    )
+                elif target_status == "completed" and ref_row.get("payment_id"):
+                    # Re-sum cumulative completed refunds and flip payment to refunded once fully covered
+                    try:
+                        pay_id = ref_row["payment_id"]
+                        p_rows = (
+                            supabase.table("payments")
+                            .select("id, amount, status")
+                            .eq("id", pay_id)
+                            .limit(1)
+                            .execute()
+                        ).data or []
+                        if p_rows:
+                            captured_total = round(float(p_rows[0].get("amount") or 0), 2)
+                            comp_rows = (
+                                supabase.table("payment_refunds")
+                                .select("amount")
+                                .eq("payment_id", pay_id)
+                                .eq("status", "completed")
+                                .execute()
+                            ).data or []
+                            completed_sum = round(sum(float(r.get("amount") or 0) for r in comp_rows), 2)
+                            if captured_total > 0 and completed_sum + 0.01 >= captured_total:
+                                supabase.table("payments").update({
+                                    "status": "refunded",
+                                    "updated_at": now,
+                                }).eq("id", pay_id).execute()
+                    except Exception as sum_err:
+                        logger.error(f"Could not reconcile refunded total for payment {ref_row.get('payment_id')}: {sum_err}")
+                return {
+                    "handled": True,
+                    "refund_id": ref_row["id"],
+                    "status": target_status,
+                }
+            except Exception as e:
+                logger.error(f"Razorpay refund webhook update failed for {gw_refund_id}: {e}")
+                return {"handled": False, "error": str(e)}
+
+        return {"handled": False, "ignored_event": event}
+
+    # ─── Unified Refund Pipeline (Idempotent & Fail-Honest) ──────────────
+
+    @staticmethod
+    def _find_captured_payment_for_booking(booking: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Locate captured payment for a booking directly or via its series primary booking."""
+        if not supabase:
+            return None
+        b_id = booking.get("id")
+        if b_id:
+            rows = (
+                supabase.table("payments")
+                .select("*")
+                .eq("booking_id", b_id)
+                .in_("status", ["captured", "settled"])
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            ).data or []
+            if rows:
+                return rows[0]
+
+        series_id = booking.get("series_id")
+        if series_id:
+            sibs = (
+                supabase.table("bookings")
+                .select("id")
+                .eq("series_id", series_id)
+                .execute()
+            ).data or []
+            sib_ids = [s["id"] for s in sibs if s.get("id")]
+            if sib_ids:
+                rows = (
+                    supabase.table("payments")
+                    .select("*")
+                    .in_("booking_id", sib_ids)
+                    .in_("status", ["captured", "settled"])
+                    .order("created_at", desc=True)
+                    .limit(1)
+                    .execute()
+                ).data or []
+                if rows:
+                    return rows[0]
+        return None
+
+    @staticmethod
+    def initiate_refund(
+        booking_id: str,
+        reason: str = "",
+        actor_id: Optional[str] = None,
+        actor_role: str = "system",
+        cancel_fee_override: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Compute refundable amount server-side and initiate an idempotent refund.
+
+        Uses `payment_refunds` rows so double-cancelling or retrying NEVER refunds twice.
+        Fails honestly (status='failed' + OpsAlertService alert) if a gateway is
+        unconfigured or rejects the refund.
+        """
+        if not supabase:
+            return {"success": False, "status": "failed", "error": "Database unavailable"}
+
+        b_rows = (
+            supabase.table("bookings")
+            .select("*")
+            .eq("id", booking_id)
+            .limit(1)
+            .execute()
+        ).data or []
+        if not b_rows:
+            return {"success": False, "status": "not_found", "error": "Booking not found"}
+        booking = b_rows[0]
+
+        payment = PaymentService._find_captured_payment_for_booking(booking)
+        if not payment:
+            return {
+                "success": True,
+                "skipped": True,
+                "reason": "no_captured_payment",
+                "amount": 0.0,
+            }
+
+        payment_id = payment["id"]
+        gateway = str(payment.get("gateway") or payment.get("payment_method") or "").strip().lower()
+        if not gateway:
+            rz_oid = str(payment.get("razorpay_order_id") or "")
+            if rz_oid.startswith("test_bypass_"):
+                gateway = "test_bypass"
+            elif payment.get("razorpay_payment_id") or rz_oid:
+                gateway = "razorpay"
+
+        if gateway in ("test_bypass", "waived", "cash"):
+            return {
+                "success": True,
+                "skipped": True,
+                "gateway": gateway,
+                "reason": "no_real_funds_captured",
+                "amount": 0.0,
+            }
+
+        # Idempotency guard: if a non-failed refund already exists for (payment_id, booking_id), return it!
+        try:
+            existing_refs = (
+                supabase.table("payment_refunds")
+                .select("*")
+                .eq("payment_id", payment_id)
+                .eq("booking_id", booking_id)
+                .in_("status", ["initiated", "processing", "completed"])
+                .limit(1)
+                .execute()
+            ).data or []
+            if existing_refs:
+                ex = existing_refs[0]
+                return {
+                    "success": True,
+                    "duplicate": True,
+                    "refund_id": ex["id"],
+                    "gateway": ex.get("gateway"),
+                    "gateway_refund_id": ex.get("gateway_refund_id"),
+                    "amount": float(ex.get("amount") or 0),
+                    "status": ex.get("status"),
+                }
+        except Exception as ex_err:
+            logger.warning(f"payment_refunds idempotency read failed for booking {booking_id}: {ex_err}")
+            return {"success": False, "status": "failed", "error": "Could not verify prior refund state"}
+
+        # Compute server-side refundable amount strictly from captured payment & booking fee policy
+        captured_total = round(float(payment.get("amount") or 0), 2)
+        booking_price = round(float(
+            booking.get("final_amount")
+            if booking.get("final_amount") is not None
+            else (booking.get("total_price") or captured_total)
+        ), 2)
+        base_for_booking = min(captured_total, booking_price) if booking_price > 0 else captured_total
+
+        try:
+            prior_all = (
+                supabase.table("payment_refunds")
+                .select("amount, status")
+                .eq("payment_id", payment_id)
+                .in_("status", ["initiated", "processing", "completed"])
+                .execute()
+            ).data or []
+            already_refunded = round(sum(float(r.get("amount") or 0) for r in prior_all), 2)
+        except Exception as prior_err:
+            # Fail closed: never default already_refunded to 0.0 on a DB read error.
+            logger.error(f"Could not compute prior refunds for payment {payment_id}: {prior_err}")
+            return {
+                "success": False,
+                "status": "failed",
+                "error": "Could not verify prior refund total. Refund aborted safely.",
+            }
+
+        remaining_captured = round(max(0.0, captured_total - already_refunded), 2)
+
+        if cancel_fee_override is not None:
+            fee_amount = round(max(0.0, float(cancel_fee_override)), 2)
+        elif (booking.get("service_type") or "").lower() == "physiotherapy":
+            from app.services.physio_dispatch import PhysioDispatchService
+            policy = PhysioDispatchService._compute_cancel_policy(
+                booking, actor_role=actor_role
+            )
+            fee_amount = round(float(policy.get("fee_amount") or 0), 2)
+        else:
+            fee_amount = 0.0
+
+        refund_amount = round(min(remaining_captured, max(0.0, base_for_booking - fee_amount)), 2)
+        if refund_amount <= 0:
+            return {
+                "success": True,
+                "skipped": True,
+                "reason": "zero_refundable_amount",
+                "fee_amount": fee_amount,
+                "amount": 0.0,
+            }
+
+        now = datetime.now(timezone.utc).isoformat()
+        refund_id = str(uuid.uuid4())
+        clean_reason = (reason or "Booking cancellation refund").strip()[:500]
+        refund_row = {
+            "id": refund_id,
+            "payment_id": payment_id,
+            "booking_id": booking_id,
+            "patient_id": booking.get("patient_id") or payment.get("patient_id"),
+            "gateway": gateway if gateway in ("razorpay", "cashfree", "phonepe") else "razorpay",
+            "gateway_refund_id": None,
+            "amount": refund_amount,
+            "reason": clean_reason,
+            "status": "initiated",
+            "created_at": now,
+            "updated_at": now,
+        }
+        try:
+            supabase.table("payment_refunds").insert(refund_row).execute()
+        except Exception as ins_err:
+            if "23505" in str(ins_err) or "duplicate key" in str(ins_err).lower():
+                return {"success": True, "duplicate": True, "status": "initiated", "amount": refund_amount}
+            logger.error(f"Could not insert payment_refunds row for booking {booking_id}: {ins_err}")
+            return {"success": False, "status": "failed", "error": "Could not record refund request"}
+
+        # Execute upstream gateway refund honestly
+        gw_refund_id: Optional[str] = None
+        final_status = "failed"
+        error_msg = ""
+        try:
+            if gateway == "razorpay":
+                client = _get_razorpay_client()
+                rz_pay_id = payment.get("razorpay_payment_id") or payment.get("gateway_payment_id")
+                if not client:
+                    raise RuntimeError("Razorpay refund gateway is not configured on the server.")
+                if not rz_pay_id:
+                    raise RuntimeError("Missing Razorpay payment ID for refund.")
+                rz_res = client.payment.refund(rz_pay_id, {
+                    "amount": int(round(refund_amount * 100)),
+                    "notes": {
+                        "booking_id": booking_id,
+                        "refund_id": refund_id,
+                        "reason": clean_reason[:200],
+                    },
+                })
+                gw_refund_id = str(rz_res.get("id") or "") or None
+                rz_st = str(rz_res.get("status") or "processed").lower()
+                final_status = "completed" if rz_st == "processed" else ("failed" if rz_st == "failed" else "processing")
+            elif gateway in ("cashfree", "phonepe"):
+                from app.services import payment_gateways
+                order_id = str(payment.get("receipt_number") or "")
+                gw_res = payment_gateways.initiate_refund(
+                    gateway=gateway,
+                    order_id=order_id,
+                    refund_id=f"ref_{refund_id[:20]}",
+                    amount=refund_amount,
+                    reason=clean_reason,
+                )
+                gw_refund_id = gw_res.get("gateway_refund_id")
+                final_status = gw_res.get("status") or "processing"
+            else:
+                raise RuntimeError(f"Unsupported payment gateway '{gateway}' for automated refund.")
+        except Exception as gw_err:
+            final_status = "failed"
+            error_msg = str(gw_err)
+            logger.error(f"Refund failed for booking {booking_id} via {gateway}: {gw_err}")
+
+        # Persist final refund status
+        try:
+            supabase.table("payment_refunds").update({
+                "gateway_refund_id": gw_refund_id,
+                "status": final_status,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("id", refund_id).execute()
+        except Exception as upd_err:
+            logger.error(f"Could not update payment_refunds {refund_id}: {upd_err}")
+
+        if final_status == "failed":
+            try:
+                from app.services.ops_alerts import OpsAlertService
+                OpsAlertService.create_alert(
+                    alert_type="refund_failed",
+                    entity_type="payment_refund",
+                    entity_id=refund_id,
+                    severity="critical",
+                    details={
+                        "booking_id": booking_id,
+                        "payment_id": payment_id,
+                        "gateway": gateway,
+                        "amount": refund_amount,
+                        "error": error_msg,
+                    },
+                )
+            except Exception:
+                pass
+            return {
+                "success": False,
+                "refund_id": refund_id,
+                "payment_id": payment_id,
+                "booking_id": booking_id,
+                "gateway": gateway,
+                "amount": refund_amount,
+                "fee_amount": fee_amount,
+                "status": "failed",
+                "error": error_msg or "Refund gateway failed",
+            }
+
+        # If provider payout was already credited to wallet or settled, claw back idempotently / alert Ops.
+        clawback_result: Optional[Dict[str, Any]] = None
+        provider_uid = payment.get("provider_id")
+        is_settled_payment = str(payment.get("status") or "").lower() == "settled"
+        has_service_payout_tx = False
+        payout_tx_amount = 0.0
+        if provider_uid:
+            try:
+                wt_rows = (
+                    supabase.table("wallet_transactions")
+                    .select("id, amount")
+                    .eq("booking_id", booking_id)
+                    .eq("direction", "credit")
+                    .eq("reason", "service_payout")
+                    .limit(1)
+                    .execute()
+                ).data or []
+                if wt_rows:
+                    has_service_payout_tx = True
+                    payout_tx_amount = round(float(wt_rows[0].get("amount") or 0), 2)
+            except Exception as wt_err:
+                logger.warning(f"Could not inspect service_payout ledger before clawback for {booking_id}: {wt_err}")
+
+        if is_settled_payment or has_service_payout_tx:
+            fee_rate = _platform_fee_rate()
+            default_clawback = round(refund_amount * (1.0 - fee_rate), 2)
+            clawback_amount = min(payout_tx_amount, default_clawback) if (has_service_payout_tx and payout_tx_amount > 0) else default_clawback
+            if provider_uid and clawback_amount > 0:
+                from app.services.wallet import WalletService
+                clawback_result = WalletService.debit(
+                    provider_user_id=provider_uid,
+                    amount=clawback_amount,
+                    reason="refund_clawback",
+                    booking_id=booking_id,
+                    notes=f"Automatic refund clawback for refund {refund_id} (payment {payment_id})",
+                    created_by=actor_id,
+                )
+            try:
+                from app.services.ops_alerts import OpsAlertService
+                OpsAlertService.create_alert(
+                    alert_type="refund_clawback_required" if (is_settled_payment or not (clawback_result or {}).get("success")) else "refund_clawback_recorded",
+                    entity_type="payment_refund",
+                    entity_id=refund_id,
+                    severity="critical",
+                    details={
+                        "booking_id": booking_id,
+                        "payment_id": payment_id,
+                        "provider_id": provider_uid,
+                        "payment_was_settled": is_settled_payment,
+                        "had_service_payout_credit": has_service_payout_tx,
+                        "refund_amount": refund_amount,
+                        "clawback_amount": clawback_amount,
+                        "clawback_result": clawback_result,
+                    },
+                )
+            except Exception as al_err:
+                logger.error(f"Could not raise refund clawback alert for {booking_id}: {al_err}")
+
+        # Mark payment refunded only if cumulative non-failed refunds cover full captured amount
+        if already_refunded + refund_amount + 0.01 >= captured_total:
+            try:
+                supabase.table("payments").update({
+                    "status": "refunded",
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }).eq("id", payment_id).execute()
+            except Exception:
+                pass
+
+        return {
+            "success": True,
+            "refund_id": refund_id,
+            "payment_id": payment_id,
+            "booking_id": booking_id,
+            "gateway": gateway,
+            "gateway_refund_id": gw_refund_id,
+            "amount": refund_amount,
+            "fee_amount": fee_amount,
+            "status": final_status,
+            "clawback": clawback_result,
+        }

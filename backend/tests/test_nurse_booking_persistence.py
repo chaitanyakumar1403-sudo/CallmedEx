@@ -88,15 +88,36 @@ async def test_accept_task_syncs_booking_status():
     def table_router(table_name):
         query = MagicMock()
         if table_name == "dispatch_requests":
-            # Simulate returning updated dispatch row
+            # Support both ownership/role lookup (select->eq->limit->execute) and update flow
+            query.select.return_value = query
             query.update.return_value = query
             query.eq.return_value = query
             query.in_.return_value = query
+            query.limit.return_value = query
             query.execute.return_value = MagicMock(data=[{
                 "id": dispatch_id,
                 "booking_id": booking_id,
+                "provider_type": "nurse",
                 "status": "provider_accepted",
                 "assigned_provider_id": fake_provider["sub"],
+            }])
+        elif table_name == "users":
+            query.select.return_value = query
+            query.eq.return_value = query
+            query.limit.return_value = query
+            query.execute.return_value = MagicMock(data=[{
+                "id": fake_provider["sub"],
+                "email": "nurse.real@example.com",
+                "role": "nurse",
+                "is_active": True,
+            }])
+        elif table_name == "nurses":
+            query.select.return_value = query
+            query.eq.return_value = query
+            query.limit.return_value = query
+            query.execute.return_value = MagicMock(data=[{
+                "user_id": fake_provider["sub"],
+                "verification_status": "verified",
             }])
         elif table_name == "bookings":
             def capture_booking_update(payload):

@@ -193,6 +193,13 @@ class ProviderProfileUpdate(BaseModel):
     service_radius_km: Optional[float] = Field(None, gt=0, le=50)
     nurse_type: Optional[str] = None
     phleb_type: Optional[str] = None
+    specializations: Optional[List[str]] = None
+    consultation_fee: Optional[float] = Field(None, ge=0, le=100000)
+    walkin_fee: Optional[float] = Field(None, ge=0, le=100000)
+    home_visit_fee: Optional[float] = Field(None, ge=0, le=100000)
+    available_for_online: Optional[bool] = None
+    available_for_home_visit: Optional[bool] = None
+    consultation_mode: Optional[str] = None
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -238,6 +245,20 @@ async def get_my_linked_branches(current_user: dict = Depends(get_current_user))
             .execute()
         )
         org_ids = [l["organization_id"] for l in links if l.get("organization_id") and l.get("is_active") is not False]
+        # Also include multi-disciplinary organizations (e.g. physiotherapy_center)
+        # linked through organization_members.
+        try:
+            member_links = _rows(
+                supabase.table("organization_members")
+                .select("organization_id, is_active")
+                .eq("member_user_id", current_user["sub"])
+                .execute()
+            )
+            for ml in member_links:
+                if ml.get("organization_id") and ml.get("is_active") is not False and ml["organization_id"] not in org_ids:
+                    org_ids.append(ml["organization_id"])
+        except Exception:
+            pass
         if not org_ids:
             return {"success": True, "branches": []}
         orgs = _rows(
@@ -532,16 +553,25 @@ async def create_shift_availability(
         if body.replace_existing and r.get("consultation_mode") == body.consultation_mode
         and r.get("day_of_week") in selected_days and _same_place(r)
     ]
-    if walkin:
-        others = [r for r in existing if r["id"] not in replaced and r.get("is_active", True)
-                  and r.get("consultation_mode") == "in_person" and r.get("day_of_week") in selected_days]
+    is_multimodal_role = current_user.get("role") in ("physiotherapist", "dietitian")
+    if walkin or is_multimodal_role:
+        others = [
+            r for r in existing
+            if r["id"] not in replaced
+            and r.get("is_active", True)
+            and r.get("day_of_week") in selected_days
+            and (is_multimodal_role or r.get("consultation_mode") == "in_person")
+        ]
         for s in shifts_to_create:
             for r in others:
                 if str(r.get("start_time"))[:5] < s["end"] and s["start"] < str(r.get("end_time"))[:5]:
+                    other_label = (
+                        r.get("location_name") or r.get("consultation_mode") or "another shift"
+                    )
                     raise HTTPException(
                         409,
-                        f"{DAY_NAMES[r['day_of_week']]} {s['start']}–{s['end']} overlaps your hours at "
-                        f"{r.get('location_name') or 'another clinic'} ({str(r['start_time'])[:5]}–{str(r['end_time'])[:5]}).",
+                        f"{DAY_NAMES[r['day_of_week']]} {s['start']}–{s['end']} overlaps your existing "
+                        f"{other_label} hours ({str(r['start_time'])[:5]}–{str(r['end_time'])[:5]}).",
                     )
 
     # Build shift records
@@ -765,7 +795,7 @@ async def get_my_blocked_dates(current_user: dict = Depends(get_current_user)):
             supabase.table("doctor_blocked_dates")
             .select("*")
             .eq("doctor_id", current_user["sub"])
-            .gte("blocked_date", date.today().isoformat())
+            .gte("blocked_date", (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat())
             .order("blocked_date")
             .execute()
         )
@@ -1136,13 +1166,54 @@ async def update_provider_profile(
             role_updates["hospital_clinic_name"] = body.hospital_clinic_name
         if body.years_of_experience is not None:
             role_updates["years_of_experience"] = body.years_of_experience
-    elif role in ("dietitian", "physiotherapist"):
+    elif role == "physiotherapist":
+        import math
         lic_val = (body.medical_license_number or "").strip()
         if lic_val:
-            if role == "dietitian":
-                role_updates["dietitian_license_number"] = lic_val
-            else:
-                role_updates["physio_license_number"] = lic_val
+            role_updates["physio_license_number"] = lic_val
+        if body.qualification is not None:
+            role_updates["qualification"] = body.qualification
+        if body.specializations is not None:
+            role_updates["specializations"] = [
+                s.strip() for s in body.specializations if isinstance(s, str) and s.strip()
+            ]
+        elif body.specialization is not None:
+            role_updates["specializations"] = [
+                s.strip() for s in body.specialization.split(",") if s.strip()
+            ]
+        if body.hospital_clinic_name is not None:
+            role_updates["clinic_center_name"] = body.hospital_clinic_name
+        if body.years_of_experience is not None:
+            role_updates["years_of_experience"] = body.years_of_experience
+        if body.consultation_fee is not None:
+            if not math.isfinite(float(body.consultation_fee)):
+                raise HTTPException(400, "consultation_fee must be a finite number")
+            role_updates["consultation_fee"] = round(float(body.consultation_fee), 2)
+        if body.walkin_fee is not None:
+            if not math.isfinite(float(body.walkin_fee)):
+                raise HTTPException(400, "walkin_fee must be a finite number")
+            role_updates["walkin_fee"] = round(float(body.walkin_fee), 2)
+        if body.home_visit_fee is not None:
+            if not math.isfinite(float(body.home_visit_fee)):
+                raise HTTPException(400, "home_visit_fee must be a finite number")
+            role_updates["home_visit_fee"] = round(float(body.home_visit_fee), 2)
+        if body.service_radius_km is not None:
+            if not math.isfinite(float(body.service_radius_km)) or body.service_radius_km < 1 or body.service_radius_km > 50:
+                raise HTTPException(400, "service_radius_km must be between 1 and 50 km")
+            role_updates["service_radius_km"] = round(float(body.service_radius_km), 2)
+        if body.available_for_online is not None:
+            role_updates["available_for_online"] = bool(body.available_for_online)
+        if body.available_for_home_visit is not None:
+            role_updates["available_for_home_visit"] = bool(body.available_for_home_visit)
+        if body.consultation_mode is not None:
+            cm = body.consultation_mode.strip().lower()
+            if cm not in ("online", "clinic", "both", "home_visit"):
+                raise HTTPException(400, "consultation_mode must be one of: online, clinic, both, home_visit")
+            role_updates["consultation_mode"] = cm
+    elif role == "dietitian":
+        lic_val = (body.medical_license_number or "").strip()
+        if lic_val:
+            role_updates["dietitian_license_number"] = lic_val
             role_updates["license_number"] = lic_val
         if body.qualification is not None:
             role_updates["qualification"] = body.qualification
@@ -1167,6 +1238,21 @@ async def update_provider_profile(
         if body.languages_spoken is not None:
             role_updates["languages_spoken"] = body.languages_spoken
 
+    existing_verification_status = "pending"
+    if role_table and supabase:
+        try:
+            st_rows = _rows(
+                supabase.table(role_table)
+                .select("verification_status")
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+            if st_rows and st_rows[0].get("verification_status"):
+                existing_verification_status = str(st_rows[0]["verification_status"]).lower()
+        except Exception:
+            pass
+
     if role_table and role_updates and supabase:
         from app.routers.auth import _unknown_column
         payload = dict(role_updates)
@@ -1189,14 +1275,17 @@ async def update_provider_profile(
                     break
 
     # ─── Automatic Structural Verification Check on Profile Save ──────────────
-    verification_status = "pending"
+    valid_verif_statuses = {"verified", "flagged", "rejected", "pending"}
+    verification_status = existing_verification_status or "pending"
     try:
         from app.services.verification import VerificationService
         verif_res = await VerificationService.run_verification(user_id=user_id, role=role)
-        if verif_res.get("status") == "verified":
-            verification_status = "verified"
-        else:
-            verification_status = verif_res.get("status") or "pending"
+        cand_status = (verif_res.get("status") or "").lower()
+        if cand_status in valid_verif_statuses:
+            if existing_verification_status == "verified" and cand_status == "pending":
+                verification_status = "verified"
+            else:
+                verification_status = cand_status
     except Exception as ve:
         logger.warning(f"Auto-verification check on profile save failed: {ve}")
 
@@ -1477,26 +1566,80 @@ async def get_available_slots(
     if target < ist_today:
         return {"success": True, "slots": [], "message": "Cannot book past dates"}
 
-    # Check if date is blocked
-    # Resolve provider doctor IDs (supports both doctors.id and users.id)
+    # Resolve provider IDs across doctors and physiotherapists (supports both profile.id and users.id)
     doc_ids = [provider_id]
-    try:
-        doc_match = (
-            supabase.table("doctors")
-            .select("id, user_id")
-            .or_(f"id.eq.{provider_id},user_id.eq.{provider_id}")
-            .limit(1)
-            .execute()
-        )
-        if doc_match.data:
-            d_row = doc_match.data[0]
-            if d_row.get("id"):
-                doc_ids.append(d_row["id"])
-            if d_row.get("user_id"):
-                doc_ids.append(d_row["user_id"])
-        doc_ids = list(set(doc_ids))
-    except Exception:
-        pass
+    resolved_user_id = provider_id
+    provider_profile_row: Optional[dict] = None
+    provider_role_hint: Optional[str] = None
+    for tbl, r_name in (("doctors", "doctor"), ("physiotherapists", "physiotherapist"), ("dietitians", "dietitian"), ("nurses", "nurse")):
+        try:
+            q_match = (
+                supabase.table(tbl)
+                .select("*")
+                .or_(f"id.eq.{provider_id},user_id.eq.{provider_id}")
+                .limit(1)
+                .execute()
+            )
+            if q_match.data:
+                p_row = q_match.data[0]
+                provider_profile_row = p_row
+                provider_role_hint = r_name
+                if p_row.get("id"):
+                    doc_ids.append(p_row["id"])
+                if p_row.get("user_id"):
+                    doc_ids.append(p_row["user_id"])
+                    resolved_user_id = p_row["user_id"]
+                break
+        except Exception:
+            pass
+    doc_ids = list(dict.fromkeys(doc_ids))
+
+    # Gate slots for public/patient callers: hide test personas and unverified providers.
+    caller_dict = current_user if isinstance(current_user, dict) else {}
+    caller_uid = caller_dict.get("sub")
+    caller_role = (caller_dict.get("role") or "").lower()
+    is_self_or_admin = bool(caller_role == "admin" or (caller_uid and caller_uid in doc_ids))
+    if not is_self_or_admin:
+        from app.utils.personas import is_test_persona
+        try:
+            u_match = (
+                supabase.table("users")
+                .select("id, email, owner_email, registrant_role, role, is_active, registration_status")
+                .eq("id", resolved_user_id)
+                .limit(1)
+                .execute()
+            )
+            u_row = (u_match.data or [None])[0]
+        except Exception as ue:
+            logger.error(f"Failed to verify provider user status for slots ({provider_id}): {ue}")
+            raise HTTPException(503, "Could not verify provider availability")
+
+        if u_row is None and provider_profile_row is None:
+            raise HTTPException(404, "Provider not found")
+        if u_row is not None:
+            if u_row.get("is_active") is False or (u_row.get("registration_status") or "").lower() == "suspended":
+                return {"success": True, "slots": [], "message": "Provider is currently unavailable"}
+            if is_test_persona(u_row):
+                raise HTTPException(404, "Provider not found")
+        if provider_profile_row is not None:
+            v_stat = provider_profile_row.get("verification_status")
+            if v_stat is not None and str(v_stat).lower() != "verified":
+                return {"success": True, "slots": [], "message": "Provider is not verified for bookings"}
+            # Also honor provider_settings.is_listed=False for real patients
+            try:
+                ps_rows = _rows(
+                    supabase.table("provider_settings")
+                    .select("provider_user_id, is_listed")
+                    .eq("provider_user_id", resolved_user_id)
+                    .limit(1)
+                    .execute()
+                )
+                if ps_rows and ps_rows[0].get("is_listed") is False:
+                    raise HTTPException(404, "Provider not found")
+            except HTTPException:
+                raise
+            except Exception as pse:
+                logger.warning(f"provider_settings check failed on slots for {resolved_user_id}: {pse}")
 
     # Check if date is blocked
     try:
@@ -1579,34 +1722,67 @@ async def get_available_slots(
     if not avail_result.data:
         return {"success": True, "slots": [], "message": "No availability on this day"}
 
-    # Get existing bookings for this date. create_booking writes slot_id
-    # ("provider|YYYY-MM-DD|HH:MM") and slot_start — never booking_date or
-    # slot_time, which is what this used to read, so every slot came back free.
-    booked_slots = set()
+    # Get existing bookings for this date and build [start_min, end_min) intervals
+    # so overlapping durations (e.g. 60-min home visit vs 30-min slot grid) block
+    # accurately across all modes while still honoring max_patients_per_slot.
+    booked_intervals: List[tuple] = []
     try:
         bookings_result = (
             supabase.table("bookings")
-            .select("slot_id, slot_start")
+            .select("slot_id, slot_start, slot_end, status")
             .in_("provider_id", doc_ids)
-            .not_.in_("status", ["cancelled", "slot_rejected"])
+            .not_.in_("status", ["cancelled", "slot_rejected", "expired", "no_show"])
             .gte("slot_start", f"{target_date}T00:00:00+05:30")
             .lte("slot_start", f"{target_date}T23:59:59+05:30")
             .execute()
         )
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
         for b in (bookings_result.data or []):
-            if slot_date_ist(b) == target_date and slot_hhmm_ist(b):
-                booked_slots.add(slot_hhmm_ist(b))
+            if (b.get("status") or "").lower() in ("cancelled", "slot_rejected", "expired", "no_show"):
+                continue
+            if slot_date_ist(b) != target_date:
+                continue
+            hhmm = slot_hhmm_ist(b)
+            if not hhmm:
+                continue
+            parts = hhmm.split(":")
+            b_start_min = int(parts[0]) * 60 + int(parts[1])
+            b_dur = 30
+            if b.get("slot_start") and b.get("slot_end"):
+                try:
+                    sd = datetime.fromisoformat(str(b["slot_start"]).replace("Z", "+00:00"))
+                    ed = datetime.fromisoformat(str(b["slot_end"]).replace("Z", "+00:00"))
+                    if sd.tzinfo is None:
+                        sd = sd.replace(tzinfo=ist_tz)
+                    if ed.tzinfo is None:
+                        ed = ed.replace(tzinfo=ist_tz)
+                    if ed > sd:
+                        b_dur = max(10, int((ed - sd).total_seconds() // 60))
+                except Exception:
+                    pass
+            booked_intervals.append((b_start_min, b_start_min + b_dur))
     except Exception as e:
         logger.warning(f"Could not read booked slots for {provider_id} on {target_date}: {e}")
 
+    # Configurable same-day lead time for home visits (default 60 min in IST).
+    home_visit_lead_minutes = 60
+    if provider_profile_row and provider_profile_row.get("home_visit_lead_minutes") is not None:
+        try:
+            cand_lead = int(provider_profile_row["home_visit_lead_minutes"])
+            if cand_lead >= 0:
+                home_visit_lead_minutes = cand_lead
+        except (TypeError, ValueError):
+            pass
+
     # Generate slots
     all_slots = []
+    seen_slot_keys = set()
     for avail in avail_result.data:
         start_str = avail["start_time"]
         end_str = avail["end_time"]
         duration = avail.get("slot_duration_minutes", 30)
-        mode = avail.get("consultation_mode", "in_person")
-        max_patients = avail.get("max_patients_per_slot", 1)
+        slot_mode = avail.get("consultation_mode", "in_person")
+        max_patients = max(1, int(avail.get("max_patients_per_slot") or 1))
         location = avail.get("location_name", "") or ""
 
         # Parse times (handle both HH:MM and HH:MM:SS formats)
@@ -1623,24 +1799,36 @@ async def get_available_slots(
             slot_time_str = current.strftime("%H:%M")
             slot_end_str = (current + timedelta(minutes=duration)).strftime("%H:%M")
 
-            is_booked = slot_time_str in booked_slots
+            cand_start_min = current.hour * 60 + current.minute
+            cand_end_min = cand_start_min + int(duration)
+            overlap_count = sum(
+                1 for bs, be in booked_intervals
+                if cand_start_min < be and bs < cand_end_min
+            )
+            is_booked = overlap_count >= max_patients
 
-            # For today, skip slots that have already passed.
-            #
-            # Slot times are IST wall-clock. datetime.now() is the SERVER's
-            # local time, which is UTC in production — so this compared 18:00
-            # IST against 12:30 UTC and happily offered appointments five hours
-            # in the past. Compare in IST on both sides.
-            if target == ist_today and current.time() <= ist_now.time():
+            # For today, skip slots that have already passed (or are inside the
+            # same-day home-visit travel lead window), comparing in IST on both sides.
+            if target == ist_today:
+                cutoff_dt = ist_now.replace(tzinfo=None)
+                if slot_mode == "home_visit" or mode == "home_visit":
+                    cutoff_dt = cutoff_dt + timedelta(minutes=home_visit_lead_minutes)
+                if current <= cutoff_dt:
+                    current += timedelta(minutes=duration)
+                    continue
+
+            dedup_key = (slot_time_str, slot_mode, location.strip().lower())
+            if dedup_key in seen_slot_keys:
                 current += timedelta(minutes=duration)
                 continue
+            seen_slot_keys.add(dedup_key)
 
             all_slots.append({
                 "time": slot_time_str,
                 "end_time": slot_end_str,
                 # %-I is a glibc extension that raises ValueError on Windows.
                 "display": f"{(current.hour % 12) or 12}:{current.minute:02d} {'AM' if current.hour < 12 else 'PM'}",
-                "consultation_mode": mode,
+                "consultation_mode": slot_mode,
                 "max_patients": max_patients,
                 "is_available": not is_booked,
                 "location": location,
@@ -1923,6 +2111,254 @@ async def org_remove_doctor(
     except Exception as e:
         logger.error(f"Error removing doctor: {e}")
         raise HTTPException(500, "Failed to remove doctor")
+
+
+# ─── Multi-Disciplinary Organization Members (Physio / Dietitian / Dentist / Doctor) ─
+
+ORG_MEMBER_ROLE_TABLES = {
+    "doctor": "doctors",
+    "physiotherapist": "physiotherapists",
+    "dietitian": "dietitians",
+    "dentist": "dentists",
+}
+
+
+class OrgMemberAdd(BaseModel):
+    organization_id: Optional[str] = None
+    member_email: Optional[str] = None
+    member_user_id: Optional[str] = None
+    member_role: str = Field(..., description="doctor | physiotherapist | dietitian | dentist")
+    specialization: Optional[str] = ""
+    consultation_fee: Optional[float] = None
+    walkin_fee: Optional[float] = None
+    home_visit_fee: Optional[float] = None
+
+
+@router.post("/org/add-member")
+async def org_add_member(
+    body: OrgMemberAdd,
+    current_user: dict = Depends(get_current_user),
+):
+    """Link a verified doctor, physiotherapist, dietitian, or dentist via organization_members."""
+    if current_user.get("role") not in ("organization", "admin", "processing_center"):
+        raise HTTPException(403, "Only organizations can add team members.")
+    if not supabase:
+        raise HTTPException(503, "Database not configured")
+
+    m_role = (body.member_role or "").strip().lower()
+    role_tbl = ORG_MEMBER_ROLE_TABLES.get(m_role)
+    if not role_tbl:
+        raise HTTPException(422, f"member_role must be one of: {', '.join(sorted(ORG_MEMBER_ROLE_TABLES))}")
+    if not (body.member_user_id or (body.member_email and body.member_email.strip())):
+        raise HTTPException(422, "Provide member_user_id or member_email.")
+
+    # Resolve caller's organization (admins may explicitly specify organization_id)
+    org_q = supabase.table("organizations").select("id, organization_name, organization_type")
+    if current_user.get("role") == "admin" and body.organization_id:
+        org_q = org_q.eq("id", body.organization_id.strip())
+    else:
+        org_q = org_q.eq("user_id", current_user["sub"])
+    org_result = org_q.execute()
+    if not org_result.data:
+        raise HTTPException(404, "Organization profile not found. Complete registration first.")
+    org_row = org_result.data[0]
+    org_id = org_row["id"]
+    org_name = org_row.get("organization_name", "")
+
+    # Lookup target user
+    u_query = supabase.table("users").select(
+        "id, full_name, email, owner_email, registrant_role, role, is_active, registration_status"
+    )
+    if body.member_user_id:
+        u_query = u_query.eq("id", body.member_user_id.strip())
+    else:
+        u_query = u_query.eq("email", body.member_email.strip())
+    u_rows = _rows(u_query.limit(1).execute())
+    if not u_rows:
+        raise HTTPException(404, "Registered member account not found.")
+    target_user = u_rows[0]
+
+    if (target_user.get("role") or "").lower() != m_role:
+        raise HTTPException(422, f"Target account role '{target_user.get('role')}' does not match '{m_role}'.")
+    if target_user.get("is_active") is False or (target_user.get("registration_status") or "").lower() == "suspended":
+        raise HTTPException(422, "Cannot link an inactive or suspended account.")
+    if is_test_persona(target_user):
+        raise HTTPException(422, "Test persona accounts cannot be linked to a live organization.")
+
+    # Verify target has a verified role profile (and is not a test persona)
+    p_rows = _rows(
+        supabase.table(role_tbl)
+        .select("*")
+        .eq("user_id", target_user["id"])
+        .limit(1)
+        .execute()
+    )
+    if not p_rows:
+        raise HTTPException(404, f"No {m_role} profile found for this user.")
+    prof = p_rows[0]
+    if is_test_persona(prof):
+        raise HTTPException(422, "Test persona profiles cannot be linked to a live organization.")
+    if (prof.get("verification_status") or "").lower() != "verified":
+        raise HTTPException(422, f"Only verified {m_role} accounts can be added to an organization.")
+
+    spec = (body.specialization or "").strip()
+    if not spec:
+        spec = prof.get("specialization") or ", ".join(prof.get("specializations") or []) or ""
+    c_fee = float(body.consultation_fee) if body.consultation_fee is not None else float(prof.get("consultation_fee") or 0)
+    w_fee = float(body.walkin_fee) if body.walkin_fee is not None else (float(prof["walkin_fee"]) if prof.get("walkin_fee") is not None else None)
+    h_fee = float(body.home_visit_fee) if body.home_visit_fee is not None else (float(prof["home_visit_fee"]) if prof.get("home_visit_fee") is not None else None)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    existing = _rows(
+        supabase.table("organization_members")
+        .select("id")
+        .eq("organization_id", org_id)
+        .eq("member_user_id", target_user["id"])
+        .limit(1)
+        .execute()
+    )
+    payload = {
+        "member_role": m_role,
+        "specialization": spec,
+        "consultation_fee": c_fee,
+        "walkin_fee": w_fee,
+        "home_visit_fee": h_fee,
+        "is_active": True,
+        "updated_at": now_iso,
+    }
+    if existing:
+        supabase.table("organization_members").update(payload).eq("id", existing[0]["id"]).execute()
+    else:
+        supabase.table("organization_members").insert({
+            "id": str(uuid.uuid4()),
+            "organization_id": org_id,
+            "member_user_id": target_user["id"],
+            "joined_at": now_iso,
+            **payload,
+        }).execute()
+
+    if org_name:
+        try:
+            supabase.table("doctor_availability").update({
+                "organization_id": org_id,
+            }).eq("doctor_id", target_user["id"]).ilike("location_name", f"%{org_name}%").execute()
+        except Exception as av_err:
+            logger.debug(f"Org member availability link note: {av_err}")
+
+    return {
+        "success": True,
+        "message": f"{target_user.get('full_name') or m_role.title()} added to your organization.",
+        "member": {
+            "user_id": target_user["id"],
+            "name": target_user.get("full_name") or "",
+            "email": target_user.get("email") or "",
+            "member_role": m_role,
+            "specialization": spec,
+            "consultation_fee": c_fee,
+            "walkin_fee": w_fee,
+            "home_visit_fee": h_fee,
+            "is_active": True,
+        },
+    }
+
+
+@router.get("/org/members")
+async def org_list_members(
+    role: Optional[str] = Query(None, description="Optional filter: doctor|physiotherapist|dietitian|dentist"),
+    organization_id: Optional[str] = Query(None, description="Admin-only explicit organization UUID"),
+    current_user: dict = Depends(get_current_user),
+):
+    """List active multi-disciplinary members linked to caller's organization."""
+    if current_user.get("role") not in ("organization", "admin", "processing_center"):
+        raise HTTPException(403, "Only organizations can list team members.")
+    if not supabase:
+        return {"success": True, "members": []}
+
+    org_q = supabase.table("organizations").select("id, organization_name, organization_type")
+    if current_user.get("role") == "admin" and organization_id:
+        org_q = org_q.eq("id", organization_id.strip())
+    else:
+        org_q = org_q.eq("user_id", current_user["sub"])
+    org_result = org_q.execute()
+    if not org_result.data:
+        return {"success": True, "members": []}
+    org_id = org_result.data[0]["id"]
+
+    q = (
+        supabase.table("organization_members")
+        .select("*")
+        .eq("organization_id", org_id)
+        .eq("is_active", True)
+    )
+    if role:
+        q = q.eq("member_role", role.strip().lower())
+    members = _rows(q.execute())
+    if not members:
+        return {"success": True, "members": [], "count": 0}
+
+    m_uids = list({m["member_user_id"] for m in members if m.get("member_user_id")})
+    u_map = {}
+    if m_uids:
+        for u in _rows(
+            supabase.table("users")
+            .select("id, full_name, email, mobile, city, district")
+            .in_("id", m_uids)
+            .execute()
+        ):
+            u_map[u["id"]] = u
+
+    enriched = []
+    for m in members:
+        uid = m.get("member_user_id")
+        u = u_map.get(uid) or {}
+        enriched.append({
+            **m,
+            "name": u.get("full_name") or "",
+            "email": u.get("email") or "",
+            "city": u.get("city") or "",
+            "district": u.get("district") or "",
+        })
+    return {"success": True, "members": enriched, "count": len(enriched)}
+
+
+@router.delete("/org/members/{user_id}")
+async def org_remove_member(
+    user_id: str,
+    organization_id: Optional[str] = Query(None, description="Admin-only explicit organization UUID"),
+    current_user: dict = Depends(get_current_user),
+):
+    """Soft-remove a linked member scoped strictly to caller's organization."""
+    if current_user.get("role") not in ("organization", "admin", "processing_center"):
+        raise HTTPException(403, "Only organizations can remove team members.")
+    if not supabase:
+        raise HTTPException(503, "Database not configured")
+
+    org_q = supabase.table("organizations").select("id")
+    if current_user.get("role") == "admin" and organization_id:
+        org_q = org_q.eq("id", organization_id.strip())
+    else:
+        org_q = org_q.eq("user_id", current_user["sub"])
+    org_result = org_q.execute()
+    if not org_result.data:
+        raise HTTPException(404, "Organization not found")
+    org_id = org_result.data[0]["id"]
+
+    existing = _rows(
+        supabase.table("organization_members")
+        .select("id")
+        .eq("organization_id", org_id)
+        .eq("member_user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    if not existing:
+        raise HTTPException(404, "Member not found in your organization.")
+
+    supabase.table("organization_members").update({
+        "is_active": False,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("organization_id", org_id).eq("member_user_id", user_id).execute()
+    return {"success": True, "message": "Member removed from organization.", "member_user_id": user_id}
 
 # ─── Organization Doctor Schedule Configuration ────────────────────────────
 # Note: The canonical route handler update_org_doctor_schedule is registered at /org/doctor/{doctor_user_id}/schedule.
@@ -3119,6 +3555,8 @@ async def search_organizations(org_type: Optional[str] = None, city: Optional[st
     user_map = {}
     org_map = {}
     docs_by_org = {}
+    physios_by_org = {}
+    member_counts_by_org = {}
 
     if supabase and user_ids:
         try:
@@ -3203,6 +3641,68 @@ async def search_organizations(org_type: Optional[str] = None, city: Optional[st
                         "branch_shifts": [],
                         "slot_duration_minutes": d_avails[0].get("slot_duration_minutes", 10) if d_avails else 10,
                     })
+
+                # Also load multi-disciplinary members (e.g. physiotherapy_center linked_physios)
+                try:
+                    om_rows = (
+                        supabase.table("organization_members")
+                        .select("id, organization_id, member_user_id, member_role, specialization, consultation_fee, walkin_fee, home_visit_fee, is_active")
+                        .in_("organization_id", org_internal_ids)
+                        .eq("is_active", True)
+                        .execute()
+                    ).data or []
+                    if om_rows:
+                        om_uids = list({om["member_user_id"] for om in om_rows if om.get("member_user_id")})
+                        om_users = {
+                            u["id"]: u
+                            for u in (
+                                supabase.table("users")
+                                .select("id, full_name, email, owner_email, registrant_role, role, is_active")
+                                .in_("id", om_uids)
+                                .execute()
+                            ).data or []
+                        } if om_uids else {}
+                        om_pt_uids = list({om["member_user_id"] for om in om_rows if om.get("member_role") == "physiotherapist" and om.get("member_user_id")})
+                        om_pt_profs = {}
+                        if om_pt_uids:
+                            try:
+                                om_pt_profs = {
+                                    pr["user_id"]: pr
+                                    for pr in (
+                                        supabase.table("physiotherapists")
+                                        .select("user_id, qualification, years_of_experience, verification_status, specializations, consultation_fee, walkin_fee, home_visit_fee")
+                                        .in_("user_id", om_pt_uids)
+                                        .execute()
+                                    ).data or []
+                                }
+                            except Exception:
+                                pass
+                        for om in om_rows:
+                            oid = om.get("organization_id")
+                            muid = om.get("member_user_id")
+                            mrole = (om.get("member_role") or "").lower()
+                            mu = om_users.get(muid) or {}
+                            if mu.get("is_active") is False or is_test_persona(mu):
+                                continue
+                            member_counts_by_org[oid] = member_counts_by_org.get(oid, 0) + 1
+                            if mrole == "physiotherapist":
+                                pp = om_pt_profs.get(muid) or {}
+                                if pp.get("verification_status") and str(pp["verification_status"]).lower() != "verified":
+                                    continue
+                                physios_by_org.setdefault(oid, []).append({
+                                    "id": muid,
+                                    "user_id": muid,
+                                    "name": mu.get("full_name") or "Physiotherapist",
+                                    "specialization": om.get("specialization") or ", ".join(pp.get("specializations") or []) or "Physiotherapy",
+                                    "qualification": pp.get("qualification") or "BPT / MPT",
+                                    "experience_years": pp.get("years_of_experience") or 0,
+                                    "consultation_fee": om.get("consultation_fee") if om.get("consultation_fee") is not None else pp.get("consultation_fee"),
+                                    "walkin_fee": om.get("walkin_fee") if om.get("walkin_fee") is not None else pp.get("walkin_fee"),
+                                    "home_visit_fee": om.get("home_visit_fee") if om.get("home_visit_fee") is not None else pp.get("home_visit_fee"),
+                                    "verification_status": pp.get("verification_status") or "verified",
+                                })
+                except Exception as ome:
+                    logger.debug(f"organization_members enrichment skipped in search_organizations: {ome}")
         except Exception as e:
             logger.warning(f"Failed to fetch org details and linked doctors for org search: {e}")
 
@@ -3299,6 +3799,9 @@ async def search_organizations(org_type: Optional[str] = None, city: Optional[st
             "branch_count": len(all_b),
             "linked_doctors": linked_docs,
             "doctors_count": len(linked_docs),
+            "linked_physios": physios_by_org.get(internal_org_id, []),
+            "physios_count": len(physios_by_org.get(internal_org_id, [])),
+            "members_count": member_counts_by_org.get(internal_org_id, 0) + len(linked_docs),
         })
 
     return {"success": True, "organizations": orgs}

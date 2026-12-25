@@ -390,3 +390,88 @@ def phonepe_webhook_valid(authorization: Optional[str]) -> bool:
     expected = hashlib.sha256(f"{user}:{pwd}".encode()).hexdigest()
     received = authorization.split(" ", 1)[-1].strip().lower()
     return hmac.compare_digest(expected, received)
+
+
+# ─── Refunds ────────────────────────────────────────────────────────────────
+
+def initiate_refund(
+    gateway: str,
+    order_id: str,
+    refund_id: str,
+    amount: float,
+    reason: str = "",
+) -> Dict[str, Any]:
+    """Initiate a refund through Cashfree or PhonePe.
+
+    Fails honestly (raises GatewayError) when gateway credentials are missing
+    or the upstream gateway rejects the refund — never fakes success.
+    """
+    if gateway not in GATEWAYS:
+        raise GatewayError(f"Unsupported refund gateway: {gateway}.")
+    if not is_configured(gateway):
+        raise GatewayError(f"{gateway.title()} is not configured on the server for refunds.")
+    if not order_id:
+        raise GatewayError(f"Missing original {gateway.title()} order ID for refund.")
+    refund_amount = round(float(amount or 0), 2)
+    if refund_amount <= 0:
+        raise GatewayError("Refund amount must be greater than ₹0.")
+
+    if gateway == "cashfree":
+        try:
+            r = httpx.post(
+                f"{_cashfree_base()}/orders/{order_id}/refunds",
+                headers=_cashfree_headers(),
+                json={
+                    "refund_amount": refund_amount,
+                    "refund_id": refund_id,
+                    "refund_note": (reason or "CallMedex booking cancellation")[:100],
+                },
+                timeout=_TIMEOUT,
+            )
+            if r.status_code >= 400:
+                logger.error(f"Cashfree refund {r.status_code} for {order_id}: {r.text[:300]}")
+                raise GatewayError(f"Cashfree rejected refund ({r.status_code}).")
+            d = r.json()
+            cf_status = str(d.get("refund_status") or "PENDING").upper()
+            mapped = "completed" if cf_status == "SUCCESS" else ("failed" if cf_status in ("CANCELLED", "FAILED") else "processing")
+            return {
+                "gateway": "cashfree",
+                "gateway_refund_id": str(d.get("cf_refund_id") or d.get("refund_id") or refund_id),
+                "status": mapped,
+                "raw_status": cf_status,
+            }
+        except GatewayError:
+            raise
+        except httpx.HTTPError as e:
+            logger.error(f"Cashfree refund failed for {order_id}: {e}")
+            raise GatewayError("Cashfree refund request failed due to a network error.")
+
+    # PhonePe v2 refund
+    try:
+        r = httpx.post(
+            f"{_phonepe_urls()['pg']}/payments/v2/refund",
+            headers={**_phonepe_auth_header(), "Content-Type": "application/json"},
+            json={
+                "merchantRefundId": refund_id,
+                "originalMerchantOrderId": order_id,
+                "amount": int(round(refund_amount * 100)),
+            },
+            timeout=_TIMEOUT,
+        )
+        if r.status_code >= 400:
+            logger.error(f"PhonePe refund {r.status_code} for {order_id}: {r.text[:300]}")
+            raise GatewayError(f"PhonePe rejected refund ({r.status_code}).")
+        d = r.json()
+        pp_state = str(d.get("state") or "PENDING").upper()
+        mapped = "completed" if pp_state == "COMPLETED" else ("failed" if pp_state == "FAILED" else "processing")
+        return {
+            "gateway": "phonepe",
+            "gateway_refund_id": str(d.get("orderId") or d.get("merchantRefundId") or refund_id),
+            "status": mapped,
+            "raw_status": pp_state,
+        }
+    except GatewayError:
+        raise
+    except httpx.HTTPError as e:
+        logger.error(f"PhonePe refund failed for {order_id}: {e}")
+        raise GatewayError("PhonePe refund request failed due to a network error.")

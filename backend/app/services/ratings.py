@@ -216,3 +216,189 @@ def submit_rating(
 
     summary = get_summary(provider_id, db=db)
     return {"success": True, "provider_user_id": provider_id, "summary": summary, "status": 200}
+
+
+def _resolve_rating_provider_user_id(provider_id: str, provider_type: Optional[str], db: Any) -> Optional[str]:
+    """Normalize bookings.provider_id (user_id or role profile id) -> users.id."""
+    if not provider_id:
+        return None
+    try:
+        u_rows = _rows(db.table("users").select("id").eq("id", provider_id).limit(1).execute())
+        if u_rows and u_rows[0].get("id"):
+            return u_rows[0]["id"]
+    except Exception:
+        pass
+    pt = (provider_type or "").lower()
+    tables = (
+        {"physiotherapist": ("physiotherapists",), "doctor": ("doctors",), "dietitian": ("dietitians",)}.get(pt)
+        or ("physiotherapists", "doctors", "dietitians")
+    )
+    for tbl in tables:
+        try:
+            r = _rows(db.table(tbl).select("user_id").eq("id", provider_id).limit(1).execute())
+            if r and r[0].get("user_id"):
+                return r[0]["user_id"]
+        except Exception:
+            pass
+    return provider_id
+
+
+def _sync_provider_rating_column(provider_user_id: str, provider_type: Optional[str], summary: Dict[str, Any], db: Any) -> None:
+    """Best-effort sync of real aggregated rating/total_reviews onto physiotherapists (or role table).
+
+    Never writes fabricated defaults — leaves rating NULL when rating_count is 0.
+    """
+    if (provider_type or "").lower() != "physiotherapist":
+        return
+    avg = summary.get("average_stars")
+    cnt = int(summary.get("rating_count") or 0)
+    payload = {"rating": avg, "total_reviews": cnt}
+    for _ in range(2):
+        try:
+            db.table("physiotherapists").update(payload).eq("user_id", provider_user_id).execute()
+            return
+        except Exception as e:
+            msg = str(e)
+            if "total_reviews" in msg and "total_reviews" in payload:
+                payload.pop("total_reviews", None)
+                continue
+            logger.debug(f"Could not sync physiotherapists.rating for {provider_user_id}: {e}")
+            return
+
+
+def submit_booking_rating(
+    *,
+    booking_id: str,
+    patient_user_id: str,
+    stars: int,
+    comment: str = "",
+    db: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Record a patient's rating for ANY completed booking (online video, walk-in, or home visit).
+
+    Upserts on (booking_id, patient_user_id) so duplicate submissions update cleanly
+    instead of stacking, and syncs live average & review count onto physiotherapists.
+    """
+    if db is None:
+        db = supabase
+    if not db:
+        return {"success": False, "error": "Database unavailable", "status": 503}
+
+    if not isinstance(stars, int) or isinstance(stars, bool) or not 1 <= stars <= 5:
+        return {"success": False, "error": "Rating must be between 1 and 5 stars", "status": 400}
+
+    rows = _rows(
+        db.table("bookings")
+        .select("id, patient_id, provider_id, provider_type, service_type, status")
+        .eq("id", booking_id)
+        .limit(1)
+        .execute()
+    )
+    if not rows:
+        return {"success": False, "error": "Booking not found", "status": 404}
+    booking = rows[0]
+
+    if booking.get("patient_id") != patient_user_id:
+        return {"success": False, "error": "This booking is not yours to rate", "status": 403}
+
+    if (booking.get("status") or "").lower() != "completed":
+        return {
+            "success": False,
+            "error": "This session has not been completed yet, so it cannot be rated",
+            "status": 409,
+        }
+
+    provider_type = (booking.get("provider_type") or "").lower() or (
+        "physiotherapist" if (booking.get("service_type") or "").lower() == "physiotherapy" else ""
+    )
+    provider_user_id = _resolve_rating_provider_user_id(booking.get("provider_id") or "", provider_type, db)
+
+    # Check dispatch_requests & consultations for optional links and fallback provider_user_id
+    dispatch_request_id = None
+    consultation_id = None
+    try:
+        drs = _rows(
+            db.table("dispatch_requests")
+            .select("id, assigned_provider_id")
+            .eq("booking_id", booking_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if drs:
+            dispatch_request_id = drs[0].get("id")
+            if not provider_user_id and drs[0].get("assigned_provider_id"):
+                provider_user_id = drs[0]["assigned_provider_id"]
+    except Exception:
+        pass
+    try:
+        cs = _rows(
+            db.table("consultations")
+            .select("id, doctor_id")
+            .eq("booking_id", booking_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if cs:
+            consultation_id = cs[0].get("id")
+            if not provider_user_id and cs[0].get("doctor_id"):
+                provider_user_id = cs[0]["doctor_id"]
+    except Exception:
+        pass
+
+    if not provider_user_id:
+        return {"success": False, "error": "No provider attended this booking", "status": 409}
+
+    now = datetime.now(timezone.utc).isoformat()
+    record: Dict[str, Any] = {
+        "provider_user_id": provider_user_id,
+        "patient_user_id": patient_user_id,
+        "booking_id": booking_id,
+        "dispatch_request_id": dispatch_request_id,
+        "consultation_id": consultation_id,
+        "stars": stars,
+        "comment": (comment or "")[:1000],
+        "created_at": now,
+    }
+
+    try:
+        existing = _rows(
+            db.table("provider_ratings")
+            .select("id")
+            .eq("booking_id", booking_id)
+            .eq("patient_user_id", patient_user_id)
+            .limit(1)
+            .execute()
+        )
+        if existing:
+            db.table("provider_ratings").update({
+                "stars": stars,
+                "comment": record["comment"],
+                "created_at": now,
+            }).eq("id", existing[0]["id"]).execute()
+        else:
+            record["id"] = str(uuid.uuid4())
+            payload = dict(record)
+            for _ in range(2):
+                try:
+                    db.table("provider_ratings").insert(payload).execute()
+                    break
+                except Exception as ins_err:
+                    if "consultation_id" in str(ins_err) and "consultation_id" in payload:
+                        payload.pop("consultation_id", None)
+                        continue
+                    raise
+    except Exception as e:
+        logger.error(f"Could not save rating for booking {booking_id}: {e}")
+        return {"success": False, "error": "Could not save your rating. Please retry.", "status": 503}
+
+    summary = get_summary(provider_user_id, db=db)
+    _sync_provider_rating_column(provider_user_id, provider_type, summary, db)
+    return {
+        "success": True,
+        "booking_id": booking_id,
+        "provider_user_id": provider_user_id,
+        "summary": summary,
+        "status": 200,
+    }

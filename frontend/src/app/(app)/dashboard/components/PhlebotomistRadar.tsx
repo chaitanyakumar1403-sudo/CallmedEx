@@ -37,7 +37,7 @@ interface Props {
   /** Pre-assigned for a booked slot and not travelling yet: shows who is
    *  coming and when, never a live distance or ETA. */
   scheduled?: { date?: string | null; time?: string | null };
-  /** 'phlebotomist' | 'nurse' */
+  /** 'phlebotomist' | 'nurse' | 'physiotherapist' */
   providerType?: string;
 }
 
@@ -73,9 +73,10 @@ export const PhlebotomistRadar: React.FC<Props> = ({
   const searching = SEARCHING.has(status);
   const visitLabel = scheduled ? formatVisit(scheduled.date, scheduled.time) : '';
   const isNurse = providerType === 'nurse';
-  const roleSingular = isNurse ? 'nurse' : 'collector';
-  const rolePlural = isNurse ? 'nurses' : 'collectors';
-  const roleCap = isNurse ? 'Nurse' : 'Collector';
+  const isPhysio = providerType === 'physiotherapist';
+  const roleSingular = isPhysio ? 'physiotherapist' : isNurse ? 'nurse' : 'collector';
+  const rolePlural = isPhysio ? 'physiotherapists' : isNurse ? 'nurses' : 'collectors';
+  const roleCap = isPhysio ? 'Physiotherapist' : isNurse ? 'Nurse' : 'Collector';
 
   return (
     <div
@@ -98,6 +99,8 @@ export const PhlebotomistRadar: React.FC<Props> = ({
               ? `Finding a ${roleSingular} near you`
               : scheduled
               ? `${roleCap} assigned`
+              : isPhysio
+              ? 'Live physiotherapy tracking'
               : isNurse
               ? 'Live nurse tracking'
               : 'Live collection tracking'}

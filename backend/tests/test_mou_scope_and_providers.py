@@ -153,6 +153,7 @@ def test_search_returns_real_verified_providers(monkeypatch):
     row = {
         "id": "pt-row-1",
         "user_id": "usr-pt-1",
+        "verification_status": "verified",
         "specializations": ["Orthopedic Rehab"],
         "qualification": "MPT",
         "years_of_experience": 5,
@@ -165,30 +166,44 @@ def test_search_returns_real_verified_providers(monkeypatch):
         "clinic_center_name": "Test Physio Centre",
         "scope_of_services": [{"service": "Gait training"}],
         "users": {
+            "id": "usr-pt-1",
             "full_name": "Test Physio",
+            "email": "real.physio@example.com",
+            "role": "physiotherapist",
+            "is_active": True,
             "city": "Visakhapatnam",
             "state": "Andhra Pradesh",
             "district": "Visakhapatnam",
-            "mobile": "9000000000",
         },
     }
 
     class _Res:
-        data = [row]
+        def __init__(self, data):
+            self.data = data
 
     class _Q:
+        def __init__(self, tbl):
+            self._tbl = tbl
+
         def select(self, *a, **k):
             return self
 
         def eq(self, *a, **k):
             return self
 
+        def in_(self, *a, **k):
+            return self
+
         def execute(self):
-            return _Res()
+            if self._tbl == "provider_settings":
+                return _Res([{"provider_user_id": "usr-pt-1", "is_listed": True}])
+            if self._tbl == "doctor_availability":
+                return _Res([])
+            return _Res([row])
 
     class _DB:
-        def table(self, _name):
-            return _Q()
+        def table(self, name):
+            return _Q(name)
 
     monkeypatch.setattr(ps, "supabase", _DB())
 

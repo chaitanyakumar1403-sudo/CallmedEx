@@ -183,13 +183,26 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
   }, [role]);
 
   // Edit form state
+  const profileSpecsText = (src: any) =>
+    Array.isArray(src?.specializations)
+      ? src.specializations.filter(Boolean).join(", ")
+      : src?.specialization || "";
+
   const [formData, setFormData] = useState({
     full_name: profile?.full_name || profile?.organization_name || "",
     mobile: profile?.mobile || profile?.mobile_number || profile?.phone || "",
-    specialization: profile?.specialization || "",
+    specialization: profileSpecsText(profile),
     qualification: profile?.qualification || "",
-    hospital_clinic_name: profile?.hospital_clinic_name || profile?.clinic_name || "",
-    medical_license_number: profile?.medical_license_number || profile?.license_number || profile?.registration_number || "",
+    hospital_clinic_name: profile?.clinic_center_name || profile?.hospital_clinic_name || profile?.clinic_name || "",
+    medical_license_number:
+      profile?.physio_license_number ||
+      profile?.nursing_license_number ||
+      profile?.dental_license_number ||
+      profile?.certification_number ||
+      profile?.medical_license_number ||
+      profile?.license_number ||
+      profile?.registration_number ||
+      "",
     years_of_experience: profile?.years_of_experience || 0,
     bio: profile?.bio || "",
     fee_justification: profile?.fee_justification || "",
@@ -346,6 +359,13 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
           full_name: formData.full_name,
           mobile: formData.mobile,
           specialization: formData.specialization,
+          specializations:
+            role === "physiotherapist"
+              ? formData.specialization
+                  .split(",")
+                  .map((s: string) => s.trim())
+                  .filter(Boolean)
+              : undefined,
           qualification: formData.qualification,
           hospital_clinic_name: formData.hospital_clinic_name,
           medical_license_number: formData.medical_license_number,
@@ -361,7 +381,7 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
 
       const data = await res.json();
       if (res.ok && data.success) {
-        const newStatus = data.data?.verification_status || (formData.medical_license_number ? "verified" : currentProfile?.verification_status);
+        const newStatus = data.data?.verification_status || currentProfile?.verification_status;
         setSaveMsg({
           text: newStatus === "verified"
             ? "Professional credentials updated and verified successfully."
@@ -372,6 +392,16 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
         const updated = {
           ...currentProfile,
           ...formData,
+          ...(role === "physiotherapist"
+            ? {
+                physio_license_number: formData.medical_license_number || currentProfile?.physio_license_number,
+                clinic_center_name: formData.hospital_clinic_name,
+                specializations: formData.specialization
+                  .split(",")
+                  .map((s: string) => s.trim())
+                  .filter(Boolean),
+              }
+            : {}),
           certification_number: formData.medical_license_number || currentProfile?.certification_number,
           verification_status: newStatus,
         };
@@ -761,10 +791,18 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
                 setFormData({
                   full_name: p.full_name || p.organization_name || "",
                   mobile: p.mobile || p.mobile_number || p.phone || "",
-                  specialization: p.specialization || "",
+                  specialization: profileSpecsText(p),
                   qualification: p.qualification || "",
-                  hospital_clinic_name: p.hospital_clinic_name || p.clinic_name || "",
-                  medical_license_number: p.certification_number || p.medical_license_number || p.license_number || p.registration_number || "",
+                  hospital_clinic_name: p.clinic_center_name || p.hospital_clinic_name || p.clinic_name || "",
+                  medical_license_number:
+                    p.physio_license_number ||
+                    p.nursing_license_number ||
+                    p.dental_license_number ||
+                    p.certification_number ||
+                    p.medical_license_number ||
+                    p.license_number ||
+                    p.registration_number ||
+                    "",
                   years_of_experience: p.years_of_experience || 0,
                   bio: p.bio || "",
                   fee_justification: p.fee_justification || "",
@@ -870,13 +908,13 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
 
               <div className="cm-profile__form-group">
                 <label className="cm-profile__form-label">
-                  Clinical Specialization
+                  {role === "physiotherapist" ? "Specializations (comma-separated)" : "Clinical Specialization"}
                 </label>
                 <input
                   type="text"
                   value={formData.specialization}
                   onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
-                  placeholder="e.g. General Medicine, Cardiology, Orthopaedics"
+                  placeholder={role === "physiotherapist" ? "e.g. Orthopedic Rehab, Neuro Rehab, Sports Injury" : "e.g. General Medicine, Cardiology, Orthopaedics"}
                   className="cm-input"
                 />
               </div>
@@ -889,33 +927,47 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
                   type="text"
                   value={formData.qualification}
                   onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
-                  placeholder="e.g. MBBS, MD (General Medicine)"
+                  placeholder={role === "physiotherapist" ? "e.g. BPT, MPT (Orthopedics)" : "e.g. MBBS, MD (General Medicine)"}
                   className="cm-input"
                 />
               </div>
 
               <div className="cm-profile__form-group">
                 <label className="cm-profile__form-label">
-                  Hospital / Solo Clinic Name
+                  {role === "physiotherapist" ? "Clinic / Rehab Center Name" : "Hospital / Solo Clinic Name"}
                 </label>
                 <input
                   type="text"
                   value={formData.hospital_clinic_name}
                   onChange={(e) => setFormData({ ...formData, hospital_clinic_name: e.target.value })}
-                  placeholder="e.g. Naidu Healthcare Clinic"
+                  placeholder={role === "physiotherapist" ? "e.g. Spine & Joint Rehab Center" : "e.g. Naidu Healthcare Clinic"}
                   className="cm-input"
                 />
               </div>
 
               <div className="cm-profile__form-group">
                 <label className="cm-profile__form-label">
-                  {role === "phlebotomist" ? "Phlebotomy Certification / Council Reg Number" : role === "nurse" ? "Nursing Council Registration Number" : "Medical Council License / Reg Number"}
+                  {role === "phlebotomist"
+                    ? "Phlebotomy Certification / Council Reg Number"
+                    : role === "nurse"
+                    ? "Nursing Council Registration Number"
+                    : role === "physiotherapist"
+                    ? "Physiotherapy Council / IAP License Number"
+                    : "Medical Council License / Reg Number"}
                 </label>
                 <input
                   type="text"
                   value={formData.medical_license_number}
                   onChange={(e) => setFormData({ ...formData, medical_license_number: e.target.value })}
-                  placeholder={role === "phlebotomist" ? "e.g. 6483 or DMLT-AP-1029" : role === "nurse" ? "e.g. APNC-84912" : "e.g. APMC-64821-NMC"}
+                  placeholder={
+                    role === "phlebotomist"
+                      ? "e.g. 6483 or DMLT-AP-1029"
+                      : role === "nurse"
+                      ? "e.g. APNC-84912"
+                      : role === "physiotherapist"
+                      ? "e.g. State Council / IAP Reg Number"
+                      : "e.g. APMC-64821-NMC"
+                  }
                   className="cm-input"
                 />
               </div>
@@ -1055,9 +1107,21 @@ export default function DashboardProfile({ profile, role, onProfileUpdated }: Da
             {/* Physiotherapist specific details */}
             {role === "physiotherapist" && (
               <>
-                {field(Stethoscope, "Therapy Specialization", p.specialization || "Orthopaedic & Neuro Rehabilitation")}
-                {field(FileText, "Physiotherapy Reg No", p.license_number || p.registration_number)}
-                {field(GraduationCap, "Clinical Qualification", p.qualification || "BPT / MPT Physical Therapy")}
+                {field(
+                  Stethoscope,
+                  "Therapy Specializations",
+                  Array.isArray(p.specializations) && p.specializations.length > 0
+                    ? p.specializations.join(", ")
+                    : p.specialization
+                )}
+                {field(
+                  FileText,
+                  "Physiotherapy License No",
+                  p.physio_license_number || p.license_number || p.registration_number
+                )}
+                {field(Building2, "Clinic / Rehab Center", p.clinic_center_name || p.hospital_clinic_name)}
+                {field(GraduationCap, "Clinical Qualification", p.qualification)}
+                {field(Clock, "Years of Experience", p.years_of_experience ? `${p.years_of_experience} Years` : null)}
               </>
             )}
 

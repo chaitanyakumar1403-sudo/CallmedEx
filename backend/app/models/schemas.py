@@ -3,7 +3,7 @@ Pydantic schemas for all CallMedex roles and entities.
 Next-Gen: Universal provider support, legal document workflow, nurse role.
 """
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
-from typing import Optional, List
+from typing import Any, Optional, List
 from datetime import datetime, date, time
 from enum import Enum
 
@@ -356,11 +356,16 @@ class ScopeOfServiceItem(BaseModel):
 
 
 class ProviderScopeUpdateRequest(BaseModel):
-    scope_of_services: List[dict]
-    consultation_fee: Optional[float] = None
-    home_visit_fee: Optional[float] = None
+    scope_of_services: List[Any]
+    consultation_fee: Optional[float] = Field(None, ge=0, le=100000)
+    walkin_fee: Optional[float] = Field(None, ge=0, le=100000)
+    home_visit_fee: Optional[float] = Field(None, ge=0, le=100000)
     available_for_online: Optional[bool] = None
     available_for_home_visit: Optional[bool] = None
+    consultation_mode: Optional[str] = None
+    clinic_center_name: Optional[str] = None
+    specializations: Optional[List[str]] = None
+    service_radius_km: Optional[float] = None
 
 
 

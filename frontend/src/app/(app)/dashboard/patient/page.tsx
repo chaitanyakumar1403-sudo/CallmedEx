@@ -13,8 +13,17 @@ import DrugShieldModal from "@/app/components/DrugShieldModal";
 import DeleteAccountModal from "@/app/components/DeleteAccountModal";
 import FamilyMembersPanel from "../components/FamilyMembersPanel";
 import PatientAppointmentAlertWidget from "../components/PatientAppointmentAlertWidget";
-import { bookingsAPI, dispatchAPI, patientSamplesAPI, telemedAPI } from "@/lib/api";
+import {
+  bookingsAPI,
+  dispatchAPI,
+  patientSamplesAPI,
+  physioAPI,
+  telemedAPI,
+  type PhysioAssessmentRecord,
+  type PhysioExercisePlanRecord,
+} from "@/lib/api";
 import PrescriptionView, { PrescriptionData } from "@/app/(app)/consultation/components/PrescriptionView";
+import RehabProtocolView from "@/app/(app)/consultation/components/RehabProtocolView";
 import { FEATURE_FLAGS } from "@/config/featureFlags";
 import { DoctorBriefingModal } from "../components/DoctorBriefingModal";
 import { PhlebotomistRadar } from "../components/PhlebotomistRadar";
@@ -110,7 +119,10 @@ const isLiveBooking = (b: any, today: string) => {
     if (!Number.isNaN(createdMs)) {
       const ageMs = Date.now() - createdMs;
       const svc = String(b.service_type || "").toLowerCase();
-      const isField = ["home_collection", "home_visit", "phlebotomy", "nurse_care", "nursing"].includes(svc);
+      const mode = String(b.consultation_mode || "").toLowerCase();
+      const isField =
+        ["home_collection", "home_visit", "phlebotomy", "nurse_care", "nursing"].includes(svc) ||
+        (svc === "physiotherapy" && mode === "home_visit");
       if (isField && ageMs > 12 * 3600 * 1000) return false;
       if (ageMs > 24 * 3600 * 1000) return false;
     }
@@ -217,6 +229,90 @@ export default function PatientDashboard() {
   // Digital e-Prescriptions State
   const [prescriptions, setPrescriptions] = useState<PrescriptionData[]>([]);
   const [activeRxModal, setActiveRxModal] = useState<PrescriptionData | null>(null);
+
+  // Physiotherapy Rehab Plan, Rating & Guardian Link State
+  type PhysioBookingRef = { id: string; provider_name?: string | null };
+  const [rehabModal, setRehabModal] = useState<{
+    open: boolean;
+    loading: boolean;
+    booking: PhysioBookingRef | null;
+    assessment: PhysioAssessmentRecord | null;
+    exercisePlan: PhysioExercisePlanRecord | null;
+    error: string;
+  }>({ open: false, loading: false, booking: null, assessment: null, exercisePlan: null, error: "" });
+  const [ratingModal, setRatingModal] = useState<{
+    open: boolean;
+    booking: PhysioBookingRef | null;
+    stars: number;
+    comment: string;
+    submitting: boolean;
+    error: string;
+  }>({ open: false, booking: null, stars: 5, comment: "", submitting: false, error: "" });
+  const [guardianShareUrl, setGuardianShareUrl] = useState<string>("");
+  const [guardianShareLoading, setGuardianShareLoading] = useState(false);
+
+  const openRehabPlan = async (booking: PhysioBookingRef) => {
+    setRehabModal({ open: true, loading: true, booking, assessment: null, exercisePlan: null, error: "" });
+    try {
+      const [aRes, pRes] = await Promise.all([
+        physioAPI.listAssessments({ booking_id: booking.id }),
+        physioAPI.listExercisePlans({ booking_id: booking.id }),
+      ]);
+      setRehabModal({
+        open: true,
+        loading: false,
+        booking,
+        assessment: aRes.assessments?.[0] || null,
+        exercisePlan: pRes.exercise_plans?.[0] || null,
+        error: "",
+      });
+    } catch (err) {
+      setRehabModal({
+        open: true,
+        loading: false,
+        booking,
+        assessment: null,
+        exercisePlan: null,
+        error: err instanceof Error ? err.message : "Could not load your physiotherapy rehab plan.",
+      });
+    }
+  };
+
+  const handleSubmitPhysioRating = async () => {
+    if (!ratingModal.booking?.id) return;
+    setRatingModal((prev) => ({ ...prev, submitting: true, error: "" }));
+    try {
+      await physioAPI.rateBooking(ratingModal.booking.id, {
+        stars: ratingModal.stars,
+        comment: ratingModal.comment.trim(),
+      });
+      toast.success("Thank you! Your session rating has been saved.");
+      setRatingModal({ open: false, booking: null, stars: 5, comment: "", submitting: false, error: "" });
+    } catch (err) {
+      setRatingModal((prev) => ({
+        ...prev,
+        submitting: false,
+        error: err instanceof Error ? err.message : "Could not save your rating.",
+      }));
+    }
+  };
+
+  const handleShareGuardian = async (bookingId: string) => {
+    setGuardianShareLoading(true);
+    try {
+      const res = await dispatchAPI.shareGuardianLink(bookingId);
+      const url = `${window.location.origin}${res.share_url}`;
+      setGuardianShareUrl(url);
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url).catch(() => {});
+      }
+      toast.success("Guardian tracking link created and copied.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate guardian link.");
+    } finally {
+      setGuardianShareLoading(false);
+    }
+  };
 
   const openNurseLogs = async (booking: any) => {
     setNurseLogsModal({ open: true, booking, logs: [], loading: true, error: "" });
@@ -561,6 +657,10 @@ export default function PatientDashboard() {
   }, [activeDispatchId]);
 
   const openDispatchModal = (providerType: string, serviceType: string, label: string) => {
+    if (providerType === "physiotherapist") {
+      router.push("/booking/therapy?role=physiotherapist&mode=home_visit");
+      return;
+    }
     setDispatchProviderType(providerType);
     setDispatchServiceType(serviceType);
     setDispatchLabel(label);
@@ -1333,9 +1433,9 @@ export default function PatientDashboard() {
             lang={lang}
           />
 
-          {/* Phlebotomist / Nurse Live Radar */}
+          {/* Phlebotomist / Nurse / Physiotherapist Live Radar */}
           {FEATURE_FLAGS.ENABLE_PHLEBO_RADAR && trackingLive
-            && ["phlebotomist", "nurse"].includes(trackingData.provider_type || "phlebotomist") && (
+            && ["phlebotomist", "nurse", "physiotherapist"].includes(trackingData.provider_type || "phlebotomist") && (
             <PhlebotomistRadar
               providerType={trackingData.provider_type || "phlebotomist"}
               status={trackingData.status}
@@ -1393,7 +1493,7 @@ export default function PatientDashboard() {
             nabl_verified: true,
           };
 
-          const otp = isReal ? patientOtp : "482915";
+          const otp = isReal ? patientOtp : null;
 
           // Every string in this card used to say "phlebotomist". The card now
           // also carries physiotherapy, dietetics, nursing and home-visit
@@ -1493,6 +1593,16 @@ export default function PatientDashboard() {
                   )}
 
                   {/* Close / Cancel Button */}
+                  {isReal && trackingData?.provider_type === "physiotherapist" && trackingData?.booking_id && (
+                    <button
+                      type="button"
+                      disabled={guardianShareLoading}
+                      onClick={() => handleShareGuardian(trackingData.booking_id)}
+                      className="cm-btn cm-btn--secondary cm-btn--sm"
+                    >
+                      {guardianShareLoading ? "Creating Link..." : "Share Guardian Link"}
+                    </button>
+                  )}
                   {isReal ? (
                     <button
                       type="button"
@@ -1674,10 +1784,10 @@ export default function PatientDashboard() {
 
                       <div style={{ textAlign: "center" }}>
                         <div className="cm-rapido-otp-code">
-                          {otp}
+                          {otp || "OTP will appear once provider arrives"}
                         </div>
                         <div style={{ fontSize: "0.68rem", color: "#38bdf8", marginTop: 3, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <CheckCircle2 size={11} style={{ color: "#38bdf8" }} /> {t.rapido.sterileSeal}
+                          <CheckCircle2 size={11} style={{ color: "#38bdf8" }} /> {otp ? t.rapido.sterileSeal : "Waiting for arrival confirmation"}
                         </div>
                       </div>
                     </div>
@@ -1784,18 +1894,23 @@ export default function PatientDashboard() {
                 ? new Date(booking.slot_start).getTime() + 5400000
                 : null;
               const isPastSlot = Boolean(slotCutoffMs && Number.isFinite(slotCutoffMs) && Date.now() > slotCutoffMs);
-              const shown = parseBookingNotes(booking.notes, booking.service_type);
+              const shown = parseBookingNotes(booking.notes, booking.service_type, booking.provider_type);
               const isAutoExpired = booking.status === "cancelled" && (shown.autoExpired || booking.notes?.includes("Automatically cancelled"));
+              const isPhysioSvc =
+                booking.service_type === "physiotherapy" ||
+                String(booking.service_type || "").startsWith("physio") ||
+                booking.provider_type === "physiotherapist";
               const isVideoConsult =
                 booking.service_type === "video_consult" ||
                 booking.service_type === "video_consultation" ||
                 booking.consultation_mode === "online" ||
                 booking.consultation_mode === "video";
               const isDoctorSvc =
-                isVideoConsult ||
-                booking.service_type === "doctor_appointment" ||
-                booking.service_type === "consultation" ||
-                booking.provider_type === "doctor";
+                !isPhysioSvc &&
+                (isVideoConsult ||
+                  booking.service_type === "doctor_appointment" ||
+                  booking.service_type === "consultation" ||
+                  booking.provider_type === "doctor");
               const statusTone = isAutoExpired ? "halted"
                 : booking.status === "cancelled" || booking.status === "slot_rejected" ? "urgent"
                 : booking.status === "pending_review" ? "active"
@@ -1840,17 +1955,71 @@ export default function PatientDashboard() {
                             : <><CheckCircle2 size={13} /> {booking.status.replace(/_/g, ' ')}</>}
                   </span>
                   <div className="cm-pbk-card__actions">
-                    {isVideoConsult && booking.status === "confirmed" && !isPastSlot && (
+                    {isVideoConsult && (booking.status === "confirmed" || booking.status === "in_progress") && !isPastSlot && (
                       <button
                         type="button"
                         onClick={() => {
-                          const docName = booking.notes?.match(/Doctor:\s*([^·\n]+)/i)?.[1]?.trim() || "Doctor";
-                          router.push(`/consultation/${booking.provider_id || "doc"}?booking_id=${booking.id}&name=${encodeURIComponent(docName)}`);
+                          const fallbackLabel = isPhysioSvc ? "Physiotherapist" : "Doctor";
+                          const providerName = shown.providerName || booking.notes?.match(/(?:Doctor|Physiotherapist):\s*([^·\n]+)/i)?.[1]?.trim() || fallbackLabel;
+                          router.push(`/consultation/${booking.provider_id || (isPhysioSvc ? "physio" : "doc")}?booking_id=${booking.id}&name=${encodeURIComponent(providerName)}`);
                         }}
                         className="cm-pbk-btn cm-pbk-btn--primary"
                       >
-                        <Video size={14} /> Join / Upload Reports
+                        <Video size={14} /> {booking.status === "in_progress" ? "Rejoin Video Call" : "Join / Upload Reports"}
                       </button>
+                    )}
+                    {isPhysioSvc && (
+                      <button
+                        type="button"
+                        onClick={() => openRehabPlan(booking)}
+                        className="cm-pbk-btn"
+                      >
+                        <FileText size={14} /> View Rehab Plan / Exercises
+                      </button>
+                    )}
+                    {isPhysioSvc && booking.status === "completed" && (
+                      <button
+                        type="button"
+                        onClick={() => setRatingModal({ open: true, booking, stars: 5, comment: "", submitting: false, error: "" })}
+                        className="cm-pbk-btn"
+                      >
+                        <Star size={14} /> Rate Session
+                      </button>
+                    )}
+                    {isPhysioSvc && booking.consultation_mode === "home_visit" && !isClosed && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setTrackNotice(null);
+                            try {
+                              const res = await fetch(
+                                `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/dispatch/for-booking/${booking.id}`,
+                                { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } },
+                              );
+                              const data = await res.json();
+                              if (data?.success && data.dispatch_id) {
+                                localStorage.setItem("activeDispatchId", data.dispatch_id);
+                                setActiveDispatchId(data.dispatch_id);
+                                window.scrollTo({ top: 320, behavior: "smooth" });
+                                return;
+                              }
+                            } catch {}
+                            setTrackNotice(booking.id);
+                          }}
+                          className="cm-pbk-btn"
+                        >
+                          <Bike size={14} /> Track Visit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={guardianShareLoading}
+                          onClick={() => handleShareGuardian(booking.id)}
+                          className="cm-pbk-btn"
+                        >
+                          <ExternalLink size={14} /> Share Guardian Link
+                        </button>
+                      </>
                     )}
                     {isDoctorSvc && (() => {
                       const matchedRx = prescriptions.find((rx: any) => rx.booking_id === booking.id);
@@ -2167,6 +2336,10 @@ export default function PatientDashboard() {
         isOpen={showVoiceModal}
         onClose={() => setShowVoiceModal(false)}
         onSelectProvider={(prov, summary) => {
+          if (prov === "physiotherapist") {
+            router.push("/booking/therapy?role=physiotherapist&mode=home_visit");
+            return;
+          }
           setDispatchProviderType(prov);
           setDispatchServiceType("Urgent " + prov.toUpperCase() + " Visit");
           setDispatchLabel("AI Voice Triage Recommended Visit");
@@ -2179,6 +2352,100 @@ export default function PatientDashboard() {
         isOpen={showDrugShieldModal}
         onClose={() => setShowDrugShieldModal(false)}
       />
+
+      {guardianShareUrl && (
+        <div className="cm-pt-modal-backdrop" onClick={() => setGuardianShareUrl("")}>
+          <div className="cm-pt-modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="cm-rehab-body">
+              <div className="cm-pt-field-label">Guardian Live Tracking Link (valid 12 hours)</div>
+              <div className="cm-pt-link-code">{guardianShareUrl}</div>
+              <div className="cm-pt-actions-row">
+                <button
+                  type="button"
+                  className="cm-btn cm-btn--primary cm-btn--sm"
+                  onClick={() => navigator.clipboard?.writeText(guardianShareUrl).then(() => toast.success("Copied guardian link."))}
+                >
+                  Copy Link
+                </button>
+                <button type="button" className="cm-btn cm-btn--secondary cm-btn--sm" onClick={() => setGuardianShareUrl("")}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rehabModal.open && (
+        <div className="cm-pt-modal-backdrop" onClick={() => setRehabModal((p) => ({ ...p, open: false }))}>
+          <div className="cm-pt-modal-panel" onClick={(e) => e.stopPropagation()}>
+            {rehabModal.loading ? (
+              <div className="cm-rehab-body">Loading rehabilitation protocol…</div>
+            ) : rehabModal.error ? (
+              <div className="cm-rehab-body">
+                <div className="cm-pt-banner cm-pt-banner--error">{rehabModal.error}</div>
+                <button type="button" className="cm-btn cm-btn--secondary cm-btn--sm" onClick={() => setRehabModal((p) => ({ ...p, open: false }))}>
+                  Close
+                </button>
+              </div>
+            ) : (
+              <RehabProtocolView
+                assessment={rehabModal.assessment}
+                exercisePlan={rehabModal.exercisePlan}
+                providerName={rehabModal.booking?.provider_name || "Physiotherapist"}
+                onClose={() => setRehabModal((p) => ({ ...p, open: false }))}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {ratingModal.open && (
+        <div className="cm-pt-modal-backdrop" onClick={() => setRatingModal((p) => ({ ...p, open: false }))}>
+          <div className="cm-pt-modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="cm-rehab-body">
+              <h3 className="cm-nb-card__title">Rate Your Physiotherapy Session</h3>
+              <div className="cm-pt-stars">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-label={`${s} star${s > 1 ? "s" : ""}`}
+                    className={ratingModal.stars >= s ? "cm-pt-star-btn cm-pt-star-btn--active" : "cm-pt-star-btn"}
+                    onClick={() => setRatingModal((p) => ({ ...p, stars: s }))}
+                  >
+                    <Star size={20} fill={ratingModal.stars >= s ? "currentColor" : "none"} />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className="cm-pt-textarea"
+                placeholder="Share feedback about your therapist and session (optional)"
+                value={ratingModal.comment}
+                onChange={(e) => setRatingModal((p) => ({ ...p, comment: e.target.value }))}
+              />
+              {ratingModal.error && <div className="cm-pt-banner cm-pt-banner--error">{ratingModal.error}</div>}
+              <div className="cm-pt-actions-row">
+                <button
+                  type="button"
+                  className="cm-btn cm-btn--secondary cm-btn--sm"
+                  onClick={() => setRatingModal((p) => ({ ...p, open: false }))}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="cm-btn cm-btn--primary cm-btn--sm"
+                  disabled={ratingModal.submitting}
+                  onClick={handleSubmitPhysioRating}
+                >
+                  {ratingModal.submitting ? "Submitting…" : "Submit Rating"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeRxModal && (
         <div

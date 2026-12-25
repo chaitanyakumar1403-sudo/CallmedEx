@@ -78,7 +78,7 @@ async def get_users(role: Optional[str] = None, q: Optional[str] = None, current
     if not supabase:
         return {"success": True, "users": []}
 
-    query = supabase.table("users").select("id, full_name, email, role, city, is_active, created_at, managed_city").order("created_at", desc=True)
+    query = supabase.table("users").select("id, full_name, email, owner_email, registrant_role, role, city, is_active, created_at, managed_city").order("created_at", desc=True)
 
     if city:
         query = query.eq("city", city)
@@ -92,16 +92,21 @@ async def get_users(role: Optional[str] = None, q: Optional[str] = None, current
     result = query.execute()
     users_data = result.data or []
 
-    # Enrich provider users with verification_status from their role tables
+    # Enrich provider users with verification_status, license numbers,
+    # Aadhaar/selfie statuses, and internal test persona flags.
     try:
         from app.routers.auth import ROLE_TABLE_MAP
+        from app.utils.personas import is_test_persona
+
         role_to_ids = {}
+        all_user_ids = [u.get("id") for u in users_data if u.get("id")]
         for u in users_data:
             r = u.get("role")
             if r:
                 role_to_ids.setdefault(r, []).append(u.get("id"))
 
         user_verifications = {}
+        user_licenses = {}
         for r, ids in role_to_ids.items():
             t_name = None
             for r_enum, table in ROLE_TABLE_MAP.items():
@@ -109,20 +114,75 @@ async def get_users(role: Optional[str] = None, q: Optional[str] = None, current
                     t_name = table
                     break
             if t_name and t_name != "patients":
+                sel_cols = "user_id, verification_status"
+                if r == "physiotherapist":
+                    sel_cols += ", physio_license_number"
+                elif r == "doctor":
+                    sel_cols += ", medical_license_number"
+                elif r == "nurse":
+                    sel_cols += ", nursing_license_number"
+                elif r == "phlebotomist":
+                    sel_cols += ", certification_number"
+                elif r == "dentist":
+                    sel_cols += ", dental_license_number"
                 try:
-                    role_res = supabase.table(t_name).select("user_id, verification_status").in_("user_id", ids).execute()
+                    role_res = supabase.table(t_name).select(sel_cols).in_("user_id", ids).execute()
                     for row in (role_res.data or []):
-                        if row.get("user_id"):
-                            user_verifications[row["user_id"]] = row.get("verification_status") or "pending"
+                        uid = row.get("user_id")
+                        if not uid:
+                            continue
+                        user_verifications[uid] = row.get("verification_status") or "pending"
+                        if r == "physiotherapist":
+                            user_licenses[uid] = row.get("physio_license_number") or ""
+                        elif r == "doctor":
+                            user_licenses[uid] = row.get("medical_license_number") or ""
+                        elif r == "nurse":
+                            user_licenses[uid] = row.get("nursing_license_number") or ""
+                        elif r == "phlebotomist":
+                            user_licenses[uid] = row.get("certification_number") or ""
+                        elif r == "dentist":
+                            user_licenses[uid] = row.get("dental_license_number") or ""
                 except Exception as re_err:
-                    logger.debug(f"Could not load verification_status from {t_name}: {re_err}")
+                    logger.debug(f"Could not load verification metadata from {t_name}: {re_err}")
+
+        aadhaar_status_map = {}
+        selfie_status_map = {}
+        if all_user_ids:
+            try:
+                docs_res = (
+                    supabase.table("documents")
+                    .select("user_id, document_type, verification_status, uploaded_at")
+                    .in_("user_id", all_user_ids)
+                    .in_("document_type", ["aadhaar_card", "live_selfie"])
+                    .order("uploaded_at", desc=True)
+                    .execute()
+                )
+                for doc in (docs_res.data or []):
+                    uid = doc.get("user_id")
+                    dtype = doc.get("document_type")
+                    dstatus = (doc.get("verification_status") or "pending").lower()
+                    if not uid:
+                        continue
+                    if dtype == "aadhaar_card" and uid not in aadhaar_status_map:
+                        aadhaar_status_map[uid] = dstatus
+                    elif dtype == "live_selfie" and uid not in selfie_status_map:
+                        selfie_status_map[uid] = dstatus
+            except Exception as doc_err:
+                logger.debug(f"Could not load Aadhaar/selfie statuses: {doc_err}")
 
         for u in users_data:
+            uid = u.get("id")
             r = u.get("role")
             if r in ("patient", "admin", "supervisor", "staff"):
                 u["verification_status"] = "verified"
             else:
-                u["verification_status"] = user_verifications.get(u.get("id"), "pending")
+                u["verification_status"] = user_verifications.get(uid, "pending")
+                u["license_number"] = user_licenses.get(uid, "")
+                if r == "physiotherapist":
+                    u["physio_license_number"] = user_licenses.get(uid, "")
+                u["aadhaar_status"] = aadhaar_status_map.get(uid, "not_uploaded")
+                u["selfie_status"] = selfie_status_map.get(uid, "not_uploaded")
+            u["is_test_persona"] = is_test_persona(u)
     except Exception as enrich_err:
         logger.debug(f"Error enriching user verification_status: {enrich_err}")
 
@@ -244,10 +304,6 @@ async def update_user(user_id: str, data: UserUpdate, current_user: dict = Depen
                     if v_status == "verified":
                         payload["verified_at"] = now_iso
                     supabase.table(t_name).update(payload).eq("user_id", user_id).execute()
-                try:
-                    supabase.table("provider_directory").update({"verification_status": v_status}).eq("user_id", user_id).execute()
-                except Exception:
-                    pass
         except Exception as ve:
             logger.warning(f"Failed to cascade verification_status to role table: {ve}")
 
@@ -260,13 +316,39 @@ logger = logging.getLogger(__name__)
 
 @router.delete("/users/{user_id}")
 async def delete_user(user_id: str, current_user: dict = Depends(get_current_user)):
-    """Super Admin only: Delete user with cascade cleanup of dependent records."""
+    """Super Admin only: DPDP-safe user deletion or retention anonymization."""
     admin_data = check_admin_access(current_user)
     if admin_data.get("managed_city") is not None:
         raise HTTPException(status_code=403, detail="Only Super Admins can delete users")
 
     if not supabase:
-        return {"success": True, "message": "Simulated user deletion"}
+        return {"success": True, "mode": "deleted", "message": "Simulated user deletion"}
+
+    from app.utils.account_deletion import (
+        anonymize_user_for_retention,
+        check_protected_retention_records,
+    )
+
+    # Step 0: Pre-flight retention check BEFORE deleting a single row or Auth login
+    try:
+        retained_tables = check_protected_retention_records(supabase, user_id)
+    except RuntimeError as exc:
+        logger.error(f"Admin deletion retention check failed for {user_id}: {exc}")
+        raise HTTPException(status_code=503, detail=str(exc))
+
+    if retained_tables:
+        try:
+            return anonymize_user_for_retention(
+                supabase,
+                user_id,
+                retained_tables,
+                actor_id=current_user.get("sub"),
+                reason="admin_delete_user",
+                action="admin.user_anonymized_dpdp_retention",
+            )
+        except Exception as exc:
+            logger.error(f"Failed to anonymize user {user_id} for retention: {exc}")
+            raise HTTPException(status_code=500, detail=f"Failed to anonymize user: {exc}")
 
     try:
         # Step 1: Clean up child records referencing user_id using verified schema columns
@@ -306,8 +388,11 @@ async def delete_user(user_id: str, current_user: dict = Depends(get_current_use
         except Exception as e:
             logger.warning(f"Cleanup bookings provider_id error: {e}")
 
-        # 1d. Provider profiles
-        for table in ["doctors", "nurses", "pharmacies", "organizations"]:
+        # 1d. Provider profiles & scheduling metadata
+        for table in [
+            "doctors", "nurses", "pharmacies", "organizations",
+            "physiotherapists", "dietitians", "dentists",
+        ]:
             try:
                 supabase.table(table).delete().eq("user_id", user_id).execute()
             except Exception:
@@ -331,6 +416,14 @@ async def delete_user(user_id: str, current_user: dict = Depends(get_current_use
             supabase.table("provider_locations").delete().eq("user_id", user_id).execute()
         except Exception:
             pass
+        try:
+            supabase.table("provider_settings").delete().eq("provider_user_id", user_id).execute()
+        except Exception:
+            pass
+        try:
+            supabase.table("physio_roster").delete().eq("physio_user_id", user_id).execute()
+        except Exception:
+            pass
 
         # 1e. Auxiliary records (verified columns)
         try:
@@ -346,16 +439,16 @@ async def delete_user(user_id: str, current_user: dict = Depends(get_current_use
         except Exception:
             pass
 
-        # Step 2: Delete from Supabase Auth admin
+        # Step 2: Delete from public.users FIRST (must succeed before revoking Auth login!)
+        supabase.table("users").delete().eq("id", user_id).execute()
+
+        # Step 3: Delete from Supabase Auth admin (only after public.users deletion succeeded)
         try:
             supabase.auth.admin.delete_user(user_id)
         except Exception as e:
             logger.info(f"Auth delete user {user_id}: {e}")
 
-        # Step 3: Delete from public.users table
-        supabase.table("users").delete().eq("id", user_id).execute()
-
-        return {"success": True, "message": "User deleted successfully"}
+        return {"success": True, "mode": "deleted", "message": "User deleted successfully"}
     except Exception as e:
         logger.error(f"Failed to delete user {user_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to delete user: {str(e)}")
@@ -655,6 +748,8 @@ async def update_admin_payment_settings(
         payload["require_upfront_payment"] = body.require_upfront_payment.model_dump(exclude_none=True)
     try:
         updated = PaymentControlsService.update_controls(payload, admin_id=current_user.get("sub"))
+    except PermissionError as pe:
+        raise HTTPException(status_code=403, detail=str(pe))
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
 

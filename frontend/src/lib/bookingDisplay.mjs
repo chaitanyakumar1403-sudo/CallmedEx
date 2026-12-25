@@ -31,6 +31,11 @@ const KIND_LABELS = {
   radiology: "Imaging",
   nursing: "Home Nursing",
   home_nursing: "Home Nursing",
+  physiotherapy: "Physiotherapy Session",
+  physio_home_visit: "Physiotherapy Home Visit",
+  physio_visit: "Physiotherapy Session",
+  physio_tele_rehab: "Physiotherapy Tele-Rehab",
+  physio_clinic: "Physiotherapy Clinic Visit",
   pharmacy: "Pharmacy Order",
 };
 
@@ -49,20 +54,30 @@ const cleanList = (s) =>
 
 const titleCase = (s) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
+const isPhysioKind = (serviceType, providerRole) => {
+  const s = String(serviceType || "").toLowerCase();
+  const r = String(providerRole || "").toLowerCase();
+  return r === "physiotherapist" || s.startsWith("physio");
+};
+
+const cleanProviderName = (raw) =>
+  String(raw || "").replace(/\s*·.*$/, "").trim();
+
 /**
- * @returns {{ title: string, address: string, total: number|null,
+ * @returns {{ title: string, address: string, providerName: string, total: number|null,
  *   statusNote: string, fee: number|null, autoExpired: boolean,
  *   cancelledByPatient: boolean }}
  */
-export function parseBookingNotes(notes, serviceType) {
+export function parseBookingNotes(notes, serviceType, providerRole) {
   const out = {
-    title: "", address: "", total: null, statusNote: "", fee: null,
+    title: "", address: "", providerName: "", total: null, statusNote: "", fee: null,
     autoExpired: false, cancelledByPatient: false,
   };
   const raw = String(notes || "");
+  const isPhysio = isPhysioKind(serviceType, providerRole);
   // Older rows put everything on one line; split before each known marker.
   const lines = raw
-    .replace(/\s*(Collection address:|\[[^\]]+\]|Doctor:|Package:|Tests:)/g, "\n$1")
+    .replace(/\s*(Home Visit Address:|Collection address:|\[[^\]]+\]|Physiotherapist:|Dietitian:|Doctor:|Package:|Tests:)/g, "\n$1")
     .split("\n").map((l) => l.trim()).filter(Boolean);
 
   const other = [];
@@ -73,10 +88,25 @@ export function parseBookingNotes(notes, serviceType) {
       if (m[2]) out.total = Number(m[2].replace(/,/g, ""));
     } else if ((m = line.match(/^Package:\s*(.+)$/))) {
       out.title = m[1].trim();
+    } else if ((m = line.match(/^Physiotherapist:\s*(.+)$/i))) {
+      const name = cleanProviderName(m[1]);
+      out.providerName = name;
+      if (!out.title) out.title = name;
+    } else if ((m = line.match(/^Dietitian:\s*(.+)$/i))) {
+      const name = cleanProviderName(m[1]);
+      out.providerName = name;
+      if (!out.title) out.title = name;
     } else if ((m = line.match(/^Doctor:\s*(.+)$/))) {
-      const name = m[1].replace(/\s*·.*$/, "").replace(/^Dr\.?\s*/i, "").trim();
-      out.title = `Dr. ${titleCase(name)}`;
-    } else if ((m = line.match(/^Collection address:\s*(.+)$/))) {
+      const cleaned = cleanProviderName(m[1]);
+      if (isPhysio) {
+        out.providerName = cleaned;
+        if (!out.title) out.title = cleaned;
+      } else {
+        const name = cleaned.replace(/^Dr\.?\s*/i, "").trim();
+        out.providerName = `Dr. ${titleCase(name)}`;
+        out.title = out.providerName;
+      }
+    } else if ((m = line.match(/^(?:Home Visit Address|Collection address):\s*(.+)$/i))) {
       out.address = m[1].trim();
     } else if (line.startsWith("[Auto-Refuted]")) {
       out.autoExpired = true;

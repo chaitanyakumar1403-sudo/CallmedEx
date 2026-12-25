@@ -397,20 +397,143 @@ class TelemedicineService:
             return None
 
     @staticmethod
-    def _normalize_doctor_user_id(doctor_id: str) -> str:
-        """Normalize doctors.id -> users.id so doctor & patient always share the same doctor_id."""
-        if not supabase or not doctor_id:
-            return doctor_id
+    def _consultation_kind_for_role(provider_role: Optional[str]) -> str:
+        role = (provider_role or "doctor").strip().lower()
+        if role == "physiotherapist":
+            return "physiotherapy"
+        if role == "dietitian":
+            return "dietetics"
+        return "medical"
+
+    @staticmethod
+    def _resolve_provider_identity_and_role(
+        provider_id: str,
+        expected_role: Optional[str] = None,
+    ) -> tuple[str, str]:
+        """Resolve any provider user_id or role-profile id -> (users.id, provider_role).
+
+        Checks `users`, `doctors`, `physiotherapists`, and `dietitians`.
+        NEVER falls back to querying `doctors` when expected_role is explicitly
+        a non-doctor role (e.g. 'physiotherapist' or 'dietitian').
+        """
+        exp = (expected_role or "").strip().lower()
+        default_role = exp if exp in ("doctor", "physiotherapist", "dietitian", "nurse", "admin") else "doctor"
+        if not supabase or not provider_id:
+            return provider_id, default_role
         try:
-            u_res = supabase.table("users").select("id").eq("id", doctor_id).limit(1).execute()
-            if u_res.data:
-                return doctor_id
-            d_res = supabase.table("doctors").select("user_id").eq("id", doctor_id).limit(1).execute()
-            if d_res.data and d_res.data[0].get("user_id"):
-                return d_res.data[0]["user_id"]
+            u_res = supabase.table("users").select("id, role").eq("id", provider_id).limit(1).execute()
+            if getattr(u_res, "data", None) and isinstance(u_res.data, list) and u_res.data[0].get("id"):
+                u_role = (u_res.data[0].get("role") or default_role).strip().lower()
+                if u_role not in ("doctor", "physiotherapist", "dietitian", "nurse", "admin"):
+                    u_role = default_role
+                return u_res.data[0]["id"], u_role
         except Exception:
             pass
-        return doctor_id
+
+        lookup_order = (
+            [(exp, {"physiotherapist": "physiotherapists", "dietitian": "dietitians", "doctor": "doctors"}[exp])]
+            if exp in ("doctor", "physiotherapist", "dietitian")
+            else [("doctors", "doctor"), ("physiotherapists", "physiotherapist"), ("dietitians", "dietitian")]
+        )
+        # Normalize tuple order to (table_name, role_name)
+        normalized_order = [
+            (item[1], item[0]) if item[0] in ("doctor", "physiotherapist", "dietitian") else item
+            for item in lookup_order
+        ]
+        for table_name, role_name in normalized_order:
+            try:
+                p_res = supabase.table(table_name).select("user_id").eq("id", provider_id).limit(1).execute()
+                if getattr(p_res, "data", None) and isinstance(p_res.data, list) and p_res.data[0].get("user_id"):
+                    return p_res.data[0]["user_id"], role_name
+            except Exception:
+                pass
+        return provider_id, default_role
+
+    @staticmethod
+    def _normalize_provider_user_id(provider_id: str, expected_role: Optional[str] = None) -> str:
+        """Role-aware normalizer: resolves users.id, doctors.id, physiotherapists.id, dietitians.id -> users.id."""
+        uid, _ = TelemedicineService._resolve_provider_identity_and_role(provider_id, expected_role=expected_role)
+        return uid
+
+    @staticmethod
+    def _normalize_doctor_user_id(doctor_id: str) -> str:
+        """Backward-compatible alias for _normalize_provider_user_id."""
+        return TelemedicineService._normalize_provider_user_id(doctor_id)
+
+    @staticmethod
+    def _provider_profile_ids(user_id: str, role: Optional[str] = None) -> List[str]:
+        """Return [user_id, ...profile_ids] so consultations stored under legacy profile IDs still match."""
+        ids: List[str] = [user_id] if user_id else []
+        if not supabase or not user_id:
+            return ids
+        norm_role = (role or "").strip().lower()
+        if not norm_role:
+            _, norm_role = TelemedicineService._resolve_provider_identity_and_role(user_id)
+        table_map = {
+            "doctor": ("doctors",),
+            "physiotherapist": ("physiotherapists",),
+            "dietitian": ("dietitians",),
+        }
+        tables = table_map.get(norm_role, ("doctors", "physiotherapists", "dietitians"))
+        for table_name in tables:
+            try:
+                p_res = supabase.table(table_name).select("id").eq("user_id", user_id).limit(1).execute()
+                if getattr(p_res, "data", None) and isinstance(p_res.data, list):
+                    pid = p_res.data[0].get("id")
+                    if pid and pid not in ids:
+                        ids.append(pid)
+            except Exception:
+                pass
+        return ids
+
+    @staticmethod
+    def _fetch_physio_consultation_records(
+        consultation_id: Optional[str] = None,
+        booking_id: Optional[str] = None,
+    ) -> tuple[Optional[dict], Optional[dict], List[dict], List[dict]]:
+        """Return (latest_assessment, latest_exercise_plan, all_assessments, all_plans) for a physio session."""
+        if not supabase or (not consultation_id and not booking_id):
+            return None, None, [], []
+        assessments: List[dict] = []
+        plans: List[dict] = []
+        for table_name, bucket in (
+            ("physio_assessments", assessments),
+            ("physio_exercise_plans", plans),
+        ):
+            try:
+                seen: set = set()
+                if consultation_id:
+                    r1 = (
+                        supabase.table(table_name)
+                        .select("*")
+                        .eq("consultation_id", consultation_id)
+                        .order("created_at", desc=True)
+                        .execute()
+                    )
+                    for row in (getattr(r1, "data", None) or []):
+                        if isinstance(row, dict) and row.get("id") not in seen:
+                            seen.add(row.get("id"))
+                            bucket.append(row)
+                if booking_id:
+                    r2 = (
+                        supabase.table(table_name)
+                        .select("*")
+                        .eq("booking_id", booking_id)
+                        .order("created_at", desc=True)
+                        .execute()
+                    )
+                    for row in (getattr(r2, "data", None) or []):
+                        if isinstance(row, dict) and row.get("id") not in seen:
+                            seen.add(row.get("id"))
+                            bucket.append(row)
+            except Exception as e:
+                logger.debug(f"Could not fetch {table_name} for consult={consultation_id}/booking={booking_id}: {e}")
+        return (
+            assessments[0] if assessments else None,
+            plans[0] if plans else None,
+            assessments,
+            plans,
+        )
 
     @staticmethod
     async def create_consultation(
@@ -418,29 +541,41 @@ class TelemedicineService:
         doctor_id: str,
         booking_id: Optional[str] = None,
         notify_waiting: bool = True,
+        provider_role: Optional[str] = None,
     ) -> dict:
         """
         Create or reuse a consultation session with video room.
-        Guarantees one shared room per booking_id so doctor and patient meet together.
-        Records NMC 2026 digital consent timestamp.
+        Guarantees one shared room per booking_id so provider and patient meet together.
+        Records NMC 2026 digital consent timestamp and role-accurate provider_role / consultation_kind.
         """
-        normalized_doctor_id = TelemedicineService._normalize_doctor_user_id(doctor_id)
+        normalized_doctor_id, detected_role = TelemedicineService._resolve_provider_identity_and_role(
+            doctor_id,
+            expected_role=provider_role,
+        )
+        resolved_role = (provider_role or detected_role or "doctor").strip().lower()
+        if resolved_role not in ("doctor", "physiotherapist", "dietitian", "nurse", "admin"):
+            resolved_role = detected_role if detected_role in ("doctor", "physiotherapist", "dietitian", "nurse", "admin") else "doctor"
+        consultation_kind = TelemedicineService._consultation_kind_for_role(resolved_role)
 
-        # Reuse active room for the same booking_id so patient and doctor join the exact same Daily room
+        # Reuse active room for the same booking_id so patient and provider join the exact same Daily room
         if booking_id and supabase:
             existing = await TelemedicineService.get_consultation_by_booking(booking_id)
             if existing:
                 room_info = await TelemedicineService.ensure_room_active(existing)
+                ex_role = (existing.get("provider_role") or resolved_role or "doctor").strip().lower()
+                ex_kind = existing.get("consultation_kind") or TelemedicineService._consultation_kind_for_role(ex_role)
                 if notify_waiting:
                     import asyncio
                     asyncio.create_task(
                         TelemedicineService._notify_provider_waiting(
-                            doctor_id=TelemedicineService._normalize_doctor_user_id(
-                                existing.get("doctor_id") or normalized_doctor_id
+                            doctor_id=TelemedicineService._normalize_provider_user_id(
+                                existing.get("doctor_id") or normalized_doctor_id,
+                                expected_role=ex_role,
                             ),
                             patient_id=existing.get("patient_id") or patient_id,
                             consultation_id=existing["id"],
                             booking_id=booking_id,
+                            provider_role=ex_role,
                         )
                     )
                 return {
@@ -448,6 +583,8 @@ class TelemedicineService:
                     "video_url": room_info["room_url"],
                     "room_name": room_info["room_name"],
                     "provider": room_info["provider"],
+                    "provider_role": ex_role,
+                    "consultation_kind": ex_kind,
                     "status": existing.get("status", "waiting"),
                     "reused": True,
                 }
@@ -464,6 +601,8 @@ class TelemedicineService:
             "id": consultation_id,
             "patient_id": patient_id,
             "doctor_id": normalized_doctor_id,
+            "provider_role": resolved_role,
+            "consultation_kind": consultation_kind,
             "booking_id": booking_id,
             "video_room_url": room_info["room_url"],
             "video_room_name": room_info["room_name"],
@@ -479,7 +618,7 @@ class TelemedicineService:
         if supabase:
             insert_payload = dict(consultation_data)
             last_err = None
-            for _ in range(4):
+            for _ in range(6):
                 try:
                     supabase.table("consultations").insert(insert_payload).execute()
                     last_err = None
@@ -489,16 +628,18 @@ class TelemedicineService:
                     msg = str(e)
                     low = msg.lower()
                     adapted = False
-                    # 1. Legacy schema without video_room_name column (PGRST204)
-                    if "video_room_name" in msg and "video_room_name" in insert_payload:
-                        insert_payload.pop("video_room_name", None)
-                        adapted = True
+                    # 1. Legacy schema without newer columns (PGRST204)
+                    for opt_col in ("video_room_name", "provider_role", "consultation_kind"):
+                        if opt_col in msg and opt_col in insert_payload:
+                            insert_payload.pop(opt_col, None)
+                            adapted = True
                     # 2. Check constraint before 'waiting' status was migrated (23514)
                     if ("status" in low or "23514" in low or "check constraint" in low) and insert_payload.get("status") == "waiting":
                         insert_payload["status"] = "scheduled"
                         adapted = True
-                    # 3. FK pointing to doctors(id) instead of users(id) (23503)
-                    if ("doctor_id" in low or "23503" in low or "foreign key" in low):
+                    # 3. FK pointing to doctors(id) instead of users(id) (23503) — DOCTORS ONLY!
+                    # NEVER fall back to querying `doctors` for a physiotherapist or dietitian.
+                    if resolved_role == "doctor" and ("doctor_id" in low or "23503" in low or "foreign key" in low):
                         try:
                             d_res = supabase.table("doctors").select("id").eq("user_id", normalized_doctor_id).limit(1).execute()
                             if d_res.data and d_res.data[0].get("id") and d_res.data[0]["id"] != insert_payload.get("doctor_id"):
@@ -537,6 +678,7 @@ class TelemedicineService:
                     patient_id=patient_id,
                     consultation_id=consultation_id,
                     booking_id=booking_id,
+                    provider_role=resolved_role,
                 )
             )
 
@@ -545,6 +687,8 @@ class TelemedicineService:
             "video_url": room_info["room_url"],
             "room_name": room_info["room_name"],
             "provider": room_info.get("provider", "daily" if "daily.co" in (room_info.get("room_url") or "") else "jitsi"),
+            "provider_role": resolved_role,
+            "consultation_kind": consultation_kind,
             "status": "waiting",
             "reused": False,
         }
@@ -555,15 +699,20 @@ class TelemedicineService:
         patient_id: str,
         consultation_id: str,
         booking_id: Optional[str] = None,
+        provider_role: Optional[str] = None,
     ) -> None:
         """Tell the provider a patient is waiting in their consultation room.
 
-        Best-effort: a notification failure must never sink a room that has
-        already been created and handed to the patient.
+        Role-aware: sends physiotherapists to `/dashboard/physiotherapist/consult/{id}`
+        with tele-rehab copy (never `/dashboard/doctor/consult/...`).
         """
         if not supabase or not doctor_id:
             return
         try:
+            resolved_role = (provider_role or "").strip().lower()
+            if not resolved_role:
+                _, resolved_role = TelemedicineService._resolve_provider_identity_and_role(doctor_id)
+
             patient_name = "A patient"
             rows = (
                 supabase.table("users").select("full_name")
@@ -572,20 +721,35 @@ class TelemedicineService:
             if rows.data and rows.data[0].get("full_name"):
                 patient_name = rows.data[0]["full_name"]
 
+            ref_id = booking_id or consultation_id
+            if resolved_role == "physiotherapist":
+                title = "Patient waiting in tele-rehab video room"
+                body = f"{patient_name} has joined your CallMedex tele-rehab room and is waiting for you."
+                action_url = f"/dashboard/physiotherapist/consult/{ref_id}"
+            elif resolved_role == "dietitian":
+                title = "Patient waiting in nutrition video room"
+                body = f"{patient_name} has joined your CallMedex nutrition video room and is waiting for you."
+                action_url = f"/dashboard/dietitian/consult/{ref_id}"
+            else:
+                title = "Patient waiting in video consultation room"
+                body = f"{patient_name} has joined your CallMedex video room and is waiting for you."
+                action_url = f"/dashboard/doctor/consult/{ref_id}"
+
             from app.services.notification_engine import NotificationEngine
             from app.services.push import CHANNEL_APPOINTMENTS
 
             await NotificationEngine.send_multi(
                 user_id=doctor_id,
                 channels=["in_app", "push", "email"],
-                title="Patient waiting in video consultation room",
-                body=f"{patient_name} has joined your CallMedex video room and is waiting for you.",
+                title=title,
+                body=body,
                 data={
                     "consultation_id": consultation_id,
                     "booking_id": booking_id or "",
                     "patient_id": patient_id,
+                    "provider_role": resolved_role,
                     "type": "telemed_patient_waiting",
-                    "action_url": f"/dashboard/doctor/consult/{booking_id or consultation_id}",
+                    "action_url": action_url,
                     "channel_id": CHANNEL_APPOINTMENTS,
                 },
             )
@@ -699,41 +863,66 @@ class TelemedicineService:
         role: str = "patient",
         limit: int = 20,
     ) -> List[dict]:
-        """Get consultation history for a patient or doctor."""
+        """Get consultation history for a patient or provider (doctor/physiotherapist/dietitian)."""
         if not supabase:
             return []
 
         try:
-            field = "patient_id" if role == "patient" else "doctor_id"
-            result = (
-                supabase.table("consultations")
-                .select("*")
-                .eq(field, user_id)
-                .order("created_at", desc=True)
-                .limit(limit)
-                .execute()
-            )
-            return result.data or []
+            if role == "patient":
+                result = (
+                    supabase.table("consultations")
+                    .select("*")
+                    .eq("patient_id", user_id)
+                    .order("created_at", desc=True)
+                    .limit(limit)
+                    .execute()
+                )
+            else:
+                provider_ids = TelemedicineService._provider_profile_ids(user_id, role)
+                q = supabase.table("consultations").select("*")
+                if len(provider_ids) > 1:
+                    q = q.in_("doctor_id", provider_ids)
+                else:
+                    q = q.eq("doctor_id", user_id)
+                result = (
+                    q.order("created_at", desc=True)
+                    .limit(limit)
+                    .execute()
+                )
+            rows = result.data or []
+            if not rows:
+                return []
+
+            # Exclude consultations linked to cancelled/expired bookings
+            booking_ids = list({c["booking_id"] for c in rows if c.get("booking_id")})
+            if booking_ids:
+                try:
+                    bk_res = (
+                        supabase.table("bookings")
+                        .select("id, status")
+                        .in_("id", booking_ids)
+                        .execute()
+                    )
+                    bk_status = {b["id"]: (b.get("status") or "").lower() for b in (bk_res.data or [])}
+                    rows = [
+                        c for c in rows
+                        if bk_status.get(c.get("booking_id")) not in ("cancelled", "expired", "no_show")
+                    ]
+                except Exception as be:
+                    logger.debug(f"History booking filter skipped: {be}")
+            return rows
         except Exception as e:
             logger.error(f"Failed to get consultation history: {e}")
             return []
 
     @staticmethod
     async def get_active_consultations(doctor_id: str) -> List[dict]:
-        """Get active/waiting consultations for a consulting provider enriched with patient info."""
+        """Get active/waiting consultations for a consulting provider (doctor/physio/dietitian) enriched with patient info."""
         if not supabase:
             return []
 
         try:
-            doc_ids = [doctor_id]
-            try:
-                d_res = supabase.table("doctors").select("id").eq("user_id", doctor_id).limit(1).execute()
-                if getattr(d_res, "data", None) and isinstance(d_res.data, list) and d_res.data[0].get("id"):
-                    doc_id_alt = d_res.data[0]["id"]
-                    if doc_id_alt != doctor_id:
-                        doc_ids.append(doc_id_alt)
-            except Exception:
-                pass
+            doc_ids = TelemedicineService._provider_profile_ids(doctor_id)
 
             q = supabase.table("consultations").select("*")
             if len(doc_ids) > 1:
@@ -810,8 +999,17 @@ class TelemedicineService:
 
                 # Booking & Notes
                 b = booking_map.get(c.get("booking_id")) or {}
-                c["service_type"] = b.get("service_type") or "Video Consultation"
-                c["notes"] = c.get("chief_complaint") or c.get("notes") or b.get("notes") or "Clinical Teleconsultation"
+                c_role = (c.get("provider_role") or "").lower()
+                c_kind = c.get("consultation_kind") or TelemedicineService._consultation_kind_for_role(c_role)
+                c["provider_role"] = c_role or "doctor"
+                c["consultation_kind"] = c_kind
+                default_svc_label = (
+                    "Tele-Rehab Video Consultation"
+                    if c_kind == "physiotherapy"
+                    else "Video Consultation"
+                )
+                c["service_type"] = b.get("service_type") or default_svc_label
+                c["notes"] = c.get("chief_complaint") or c.get("notes") or b.get("notes") or default_svc_label
                 c["triage_level"] = c.get("priority") or "Standard"
 
                 # Wait time calculation
@@ -1151,23 +1349,31 @@ class TelemedicineService:
         clinical_notes = str(pjson.get("clinical_notes") or row.get("clinical_notes") or "").strip()
         if not (diagnosis or meds or labs or summary or clinical_notes or row.get("status") == "completed"):
             return None
+        p_role = (row.get("provider_role") or pjson.get("provider_role") or "").strip().lower()
+        c_kind = (row.get("consultation_kind") or pjson.get("consultation_kind") or "").strip().lower()
+        is_rehab = (p_role == "physiotherapist" or c_kind == "physiotherapy")
+        if is_rehab and not (diagnosis or meds or labs or summary or clinical_notes):
+            return None
         return {
             "id": row.get("id") or "",
             "consultation_id": row.get("id") or "",
             "booking_id": row.get("booking_id") or pjson.get("booking_id") or "",
             "patient_id": row.get("patient_id") or pjson.get("patient_id") or "",
             "doctor_id": row.get("doctor_id") or pjson.get("doctor_id") or "",
+            "provider_role": p_role or "doctor",
+            "consultation_kind": c_kind or TelemedicineService._consultation_kind_for_role(p_role or "doctor"),
+            "is_rehab_plan": is_rehab,
             "doctor_name": pjson.get("doctor_name") or "",
             "doctor_qualification": pjson.get("doctor_qualification") or "",
             "doctor_reg_number": pjson.get("doctor_reg_number") or "",
             "patient_name": pjson.get("patient_name") or "",
             "patient_email": pjson.get("patient_email") or row.get("rx_sent_to_email") or "",
             "diagnosis": diagnosis,
-            "summary": summary or clinical_notes or "Clinical teleconsultation completed.",
+            "summary": summary or clinical_notes or ("Tele-rehabilitation session completed." if is_rehab else "Clinical teleconsultation completed."),
             "clinical_notes": clinical_notes or summary,
-            "medicines": meds,
-            "lab_tests": [str(t) for t in labs if str(t).strip()],
-            "investigations": [str(t) for t in labs if str(t).strip()],
+            "medicines": [] if is_rehab else meds,
+            "lab_tests": [] if is_rehab else [str(t) for t in labs if str(t).strip()],
+            "investigations": [] if is_rehab else [str(t) for t in labs if str(t).strip()],
             "advice": [str(a) for a in advice if str(a).strip()],
             "requires_followup": bool(pjson.get("requires_followup", row.get("requires_followup", False))),
             "followup_in_days": pjson.get("followup_in_days") or row.get("followup_in_days"),
@@ -1493,6 +1699,122 @@ OUTPUT STRICTLY IN JSON FORMAT:
           if AI is unavailable, preserving existing error-handling contract).
         """
         doctor_rx = doctor_rx or {}
+        now = datetime.now(timezone.utc).isoformat()
+        consult_row = await TelemedicineService.get_consultation(consultation_id) or {}
+        patient_id = consult_row.get("patient_id") or ""
+        doctor_id = consult_row.get("doctor_id") or ""
+        booking_id = consult_row.get("booking_id") or ""
+
+        # Detect physiotherapy tele-rehab consultations: NEVER run allopathic NMC drug e-Rx pipeline!
+        c_role = (consult_row.get("provider_role") or "").strip().lower()
+        c_kind = (consult_row.get("consultation_kind") or "").strip().lower()
+        if not c_role and doctor_id:
+            _, c_role = TelemedicineService._resolve_provider_identity_and_role(doctor_id)
+        if c_role == "physiotherapist" or c_kind == "physiotherapy":
+            latest_assessment, latest_plan, all_assessments, all_plans = (
+                TelemedicineService._fetch_physio_consultation_records(
+                    consultation_id=consultation_id,
+                    booking_id=booking_id or None,
+                )
+            )
+            rehab_notes = str(doctor_rx.get("clinical_notes") or "").strip()
+            if not rehab_notes and latest_assessment:
+                rehab_notes = str(
+                    latest_assessment.get("functional_notes")
+                    or f"Tele-rehabilitation assessment for {latest_assessment.get('affected_region', 'patient')}."
+                ).strip()
+            if not rehab_notes and (transcript or "").strip():
+                rehab_notes = transcript.strip()[:2000]
+            if not rehab_notes:
+                rehab_notes = "Tele-rehabilitation consultation completed."
+
+            doc_advice = [str(a).strip() for a in (doctor_rx.get("advice") or []) if str(a).strip()]
+            if not doc_advice and latest_plan and isinstance(latest_plan.get("home_care_advice"), list):
+                doc_advice = [str(a).strip() for a in latest_plan["home_care_advice"] if str(a).strip()]
+
+            fu_days = doctor_rx.get("followup_in_days")
+            if fu_days is None and latest_plan:
+                fu_days = latest_plan.get("followup_in_days")
+            req_fu = bool(
+                doctor_rx.get("requires_followup")
+                if doctor_rx.get("requires_followup") is not None
+                else (fu_days is not None)
+            )
+            assessment_ids = [a["id"] for a in all_assessments if a.get("id")]
+            plan_ids = [p["id"] for p in all_plans if p.get("id")]
+
+            rehab_summary_payload = {
+                "kind": "physiotherapy",
+                "provider_role": "physiotherapist",
+                "consultation_kind": "physiotherapy",
+                "consultation_id": consultation_id,
+                "booking_id": booking_id,
+                "patient_id": patient_id,
+                "doctor_id": doctor_id,
+                "summary": rehab_notes,
+                "clinical_notes": rehab_notes,
+                "medicines": [],
+                "lab_tests": [],
+                "investigations": [],
+                "advice": doc_advice,
+                "requires_followup": req_fu,
+                "followup_in_days": fu_days,
+                "assessment_ids": assessment_ids,
+                "exercise_plan_ids": plan_ids,
+                "finalized_at": now,
+            }
+
+            if supabase:
+                try:
+                    update_data = {
+                        "status": "completed",
+                        "provider_role": "physiotherapist",
+                        "consultation_kind": "physiotherapy",
+                        "transcript_text": transcript or "",
+                        "ai_summary": rehab_notes,
+                        "ai_diagnosis": "",
+                        "ai_medicines": [],
+                        "ai_investigations": [],
+                        "ai_advice": doc_advice,
+                        "clinical_notes": rehab_notes,
+                        "requires_followup": req_fu,
+                        "followup_in_days": fu_days,
+                        "prescription_json": rehab_summary_payload,
+                        "ended_at": now,
+                        "updated_at": now,
+                    }
+                    TelemedicineService._safe_update_consultation(consultation_id, update_data)
+                    if booking_id:
+                        supabase.table("bookings").update({
+                            "status": "completed",
+                            "updated_at": now,
+                        }).eq("id", booking_id).execute()
+                except Exception as e:
+                    logger.error(f"Failed to finalize tele-rehab consultation {consultation_id} in DB: {e}")
+
+            return {
+                "success": True,
+                "consultation_id": consultation_id,
+                "provider_role": "physiotherapist",
+                "consultation_kind": "physiotherapy",
+                "summary": rehab_notes,
+                "assessment_ids": assessment_ids,
+                "exercise_plan_ids": plan_ids,
+                "physio_assessment": latest_assessment,
+                "physio_exercise_plan": latest_plan,
+                "ai_analysis": {
+                    "summary": rehab_notes,
+                    "diagnosis": "",
+                    "medicines": [],
+                    "investigations": [],
+                    "lab_tests": [],
+                    "advice": doc_advice,
+                    "requires_followup": req_fu,
+                    "followup_in_days": fu_days,
+                },
+                "prescription": None,
+            }
+
         doc_diag = str(doctor_rx.get("diagnosis") or "").strip()
         doc_meds_raw = doctor_rx.get("medicines") or []
         doc_meds = [m for m in (TelemedicineService._normalize_medicine_item(x) for x in doc_meds_raw) if m]
@@ -1532,12 +1854,6 @@ OUTPUT STRICTLY IN JSON FORMAT:
             # Original AI-only path
             ai_output = await TelemedicineService.process_consultation_transcript(transcript)
             ai_output["lab_tests"] = ai_output.get("investigations") or []
-
-        now = datetime.now(timezone.utc).isoformat()
-        consult_row = await TelemedicineService.get_consultation(consultation_id) or {}
-        patient_id = consult_row.get("patient_id") or ""
-        doctor_id = consult_row.get("doctor_id") or ""
-        booking_id = consult_row.get("booking_id") or ""
 
         prescription_payload = {
             "id": consultation_id,
@@ -1798,14 +2114,7 @@ OUTPUT STRICTLY IN JSON FORMAT:
                     .execute()
                 )
             else:
-                doc_ids = [user_id]
-                try:
-                    d_res = supabase.table("doctors").select("id").eq("user_id", user_id).limit(1).execute()
-                    if getattr(d_res, "data", None) and isinstance(d_res.data, list) and d_res.data[0].get("id"):
-                        if d_res.data[0]["id"] != user_id:
-                            doc_ids.append(d_res.data[0]["id"])
-                except Exception:
-                    pass
+                doc_ids = TelemedicineService._provider_profile_ids(user_id, role)
                 q = supabase.table("consultations").select("*")
                 q = q.in_("doctor_id", doc_ids) if len(doc_ids) > 1 else q.eq("doctor_id", user_id)
                 res = q.order("created_at", desc=True).limit(limit).execute()
@@ -1868,15 +2177,27 @@ OUTPUT STRICTLY IN JSON FORMAT:
 
         items = list(by_key.values())
 
-        # Enrich missing doctor/patient display names
-        doc_uids = list({TelemedicineService._normalize_doctor_user_id(i.get("doctor_id") or "") for i in items if i.get("doctor_id") and not i.get("doctor_name")})
+        # Enrich missing provider/patient display names & credentials role-aware
+        resolved_pairs: Dict[str, tuple[str, str]] = {}
+        for i in items:
+            raw_did = i.get("doctor_id") or ""
+            if raw_did:
+                resolved_pairs[raw_did] = TelemedicineService._resolve_provider_identity_and_role(
+                    raw_did,
+                    expected_role=i.get("provider_role") or None,
+                )
+        doc_uids = list({uid for uid, p_role in resolved_pairs.values() if uid and p_role == "doctor"})
+        physio_uids = list({uid for uid, p_role in resolved_pairs.values() if uid and p_role == "physiotherapist"})
+        diet_uids = list({uid for uid, p_role in resolved_pairs.values() if uid and p_role == "dietitian"})
         pat_uids = list({i.get("patient_id") for i in items if i.get("patient_id") and not i.get("patient_name")})
-        all_uids = [u for u in set(doc_uids + pat_uids) if u]
+        all_uids = [u for u in set(doc_uids + physio_uids + diet_uids + pat_uids) if u]
         user_map: Dict[str, dict] = {}
         doc_map: Dict[str, dict] = {}
+        physio_map: Dict[str, dict] = {}
+        diet_map: Dict[str, dict] = {}
         if all_uids:
             try:
-                u_res = supabase.table("users").select("id, full_name, email").in_("id", all_uids).execute()
+                u_res = supabase.table("users").select("id, full_name, email, role").in_("id", all_uids).execute()
                 user_map = {u["id"]: u for u in (getattr(u_res, "data", None) or []) if isinstance(u, dict)}
             except Exception:
                 pass
@@ -1886,16 +2207,56 @@ OUTPUT STRICTLY IN JSON FORMAT:
                 doc_map = {d["user_id"]: d for d in (getattr(dp_res, "data", None) or []) if isinstance(d, dict)}
             except Exception:
                 pass
+        if physio_uids:
+            try:
+                pt_res = supabase.table("physiotherapists").select("user_id, qualification, specializations, physio_license_number, clinic_center_name").in_("user_id", physio_uids).execute()
+                physio_map = {p["user_id"]: p for p in (getattr(pt_res, "data", None) or []) if isinstance(p, dict)}
+            except Exception:
+                pass
+        if diet_uids:
+            try:
+                dt_res = supabase.table("dietitians").select("user_id, qualification, specializations, dietitian_license_number").in_("user_id", diet_uids).execute()
+                diet_map = {d["user_id"]: d for d in (getattr(dt_res, "data", None) or []) if isinstance(d, dict)}
+            except Exception:
+                pass
 
         for item in items:
-            duid = TelemedicineService._normalize_doctor_user_id(item.get("doctor_id") or "")
-            if duid and not item.get("doctor_name") and duid in user_map:
-                nm = user_map[duid].get("full_name") or "Doctor"
-                item["doctor_name"] = nm if nm.lower().startswith(("dr ", "dr.")) else f"Dr. {nm}"
-            if duid and not item.get("doctor_qualification") and duid in doc_map:
-                item["doctor_qualification"] = doc_map[duid].get("qualification") or ""
-            if duid and not item.get("doctor_reg_number") and duid in doc_map:
-                item["doctor_reg_number"] = doc_map[duid].get("medical_license_number") or ""
+            raw_did = item.get("doctor_id") or ""
+            duid, p_role = resolved_pairs.get(raw_did, (raw_did, (item.get("provider_role") or "doctor").lower()))
+            if duid in user_map and user_map[duid].get("role"):
+                u_r = str(user_map[duid]["role"]).lower()
+                if u_r in ("doctor", "physiotherapist", "dietitian"):
+                    p_role = u_r
+            item["provider_role"] = p_role
+            item["consultation_kind"] = TelemedicineService._consultation_kind_for_role(p_role)
+            item["is_rehab_plan"] = (p_role == "physiotherapist")
+            if p_role == "physiotherapist":
+                if duid and not item.get("doctor_name") and duid in user_map:
+                    item["doctor_name"] = user_map[duid].get("full_name") or "Physiotherapist"
+                if duid and duid in physio_map:
+                    pt = physio_map[duid]
+                    if not item.get("doctor_qualification"):
+                        item["doctor_qualification"] = pt.get("qualification") or ""
+                    if not item.get("doctor_reg_number"):
+                        item["doctor_reg_number"] = pt.get("physio_license_number") or ""
+                    item["clinic_center_name"] = pt.get("clinic_center_name") or ""
+            elif p_role == "dietitian":
+                if duid and not item.get("doctor_name") and duid in user_map:
+                    item["doctor_name"] = user_map[duid].get("full_name") or "Dietitian"
+                if duid and duid in diet_map:
+                    dt = diet_map[duid]
+                    if not item.get("doctor_qualification"):
+                        item["doctor_qualification"] = dt.get("qualification") or ""
+                    if not item.get("doctor_reg_number"):
+                        item["doctor_reg_number"] = dt.get("dietitian_license_number") or ""
+            else:
+                if duid and not item.get("doctor_name") and duid in user_map:
+                    nm = user_map[duid].get("full_name") or "Doctor"
+                    item["doctor_name"] = nm if nm.lower().startswith(("dr ", "dr.")) else f"Dr. {nm}"
+                if duid and not item.get("doctor_qualification") and duid in doc_map:
+                    item["doctor_qualification"] = doc_map[duid].get("qualification") or ""
+                if duid and not item.get("doctor_reg_number") and duid in doc_map:
+                    item["doctor_reg_number"] = doc_map[duid].get("medical_license_number") or ""
             pid = item.get("patient_id")
             if pid and not item.get("patient_name") and pid in user_map:
                 item["patient_name"] = user_map[pid].get("full_name") or "Patient"
@@ -2285,6 +2646,13 @@ OUTPUT STRICTLY IN JSON FORMAT:
         Routes prescribed medicines to pharmacy partner or dispatches phlebotomist for lab tests.
         """
         consultation = await TelemedicineService.get_consultation(consultation_id) or {}
+        if (
+            (consultation.get("provider_role") or "").lower() == "physiotherapist"
+            or (consultation.get("consultation_kind") or "").lower() == "physiotherapy"
+        ):
+            raise PermissionError(
+                "Physiotherapists issue rehabilitation & exercise protocols, not medical drug prescriptions."
+            )
         extracted = TelemedicineService._extract_prescription_from_consultation(consultation) or {}
 
         if action_type == "pharmacy":

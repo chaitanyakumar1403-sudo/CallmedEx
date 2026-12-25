@@ -21,7 +21,7 @@ ALTER TABLE users ADD CONSTRAINT users_role_check
   CHECK (role IN (
     'patient','doctor','phlebotomist','organization','staff','pharmacy',
     'nurse','ambulance','admin','supervisor','processing_center',
-    'dietitian','physiotherapist'
+    'dietitian','physiotherapist','dentist'
   ));
 
 -- ─── 0b. Allow all service types accepted across CallMedex ─────────────────
@@ -31,7 +31,7 @@ ALTER TABLE bookings ADD CONSTRAINT bookings_service_type_check
     'lab_test','imaging','health_package','video_consult','home_collection',
     'doctor_appointment','nurse_visit','ambulance','pharmacy_delivery',
     'physiotherapy','consultation','home_visit','nursing_care',
-    'medicine_delivery','procedure'
+    'medicine_delivery','procedure','dental'
   ));
 
 -- ─── 1. bookings.status — restore the slot-allotment workflow values ──────

@@ -820,20 +820,61 @@ def compute_commercial_split(
     }
 
 
-def sanitize_selected_scope(role: str, submitted_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+import math
+
+MAX_SCOPE_PRICE = 100000.0
+MIN_SCOPE_PRICE = 1.0
+
+
+def _validate_scope_price(raw_price: Any, label: str = "service price") -> float:
+    try:
+        val = float(raw_price)
+    except (ValueError, TypeError):
+        raise ValueError(f"Invalid {label}: must be a valid number")
+    if not math.isfinite(val):
+        raise ValueError(f"Invalid {label}: must be a finite number")
+    if val < MIN_SCOPE_PRICE or val > MAX_SCOPE_PRICE:
+        raise ValueError(
+            f"Invalid {label}: must be between ₹{MIN_SCOPE_PRICE:.0f} and ₹{MAX_SCOPE_PRICE:.0f}"
+        )
+    return round(val, 2)
+
+
+def sanitize_selected_scope(role: str, submitted_items: List[Any]) -> List[Dict[str, Any]]:
     """
     Process and validate the scope of services selected by a provider during MOU acceptance or profile updates.
-    Supports standard master catalog procedures, role-specific codes, and custom procedures.
+    Supports standard master catalog procedures, role-specific codes, custom procedures, and legacy string entries.
     """
-    master = {item["id"]: item for item in get_master_catalog_for_role(role)}
-    # Also support alternate code mapping if any
-    for item in get_master_catalog_for_role(role):
+    catalog_list = get_master_catalog_for_role(role)
+    master = {item["id"]: item for item in catalog_list}
+    master_by_name = {}
+    for item in catalog_list:
         if item.get("code"):
             master[item["code"]] = item
+        if item.get("service_name"):
+            master_by_name[item["service_name"].strip().lower()] = item
 
     sanitized: List[Dict[str, Any]] = []
 
-    for sub in submitted_items:
+    for sub in (submitted_items or []):
+        # Gracefully coerce legacy string arrays (e.g. seeded scopes) without crashing.
+        if isinstance(sub, str):
+            text = sub.strip()
+            if not text:
+                continue
+            matched = master.get(text) or master_by_name.get(text.lower())
+            if matched:
+                sub = {"id": matched["id"], "is_active": True}
+            else:
+                slug = "".join(ch if ch.isalnum() else "_" for ch in text.lower()).strip("_")[:48]
+                sub = {
+                    "id": f"custom_{slug}" if slug else "custom_service",
+                    "service_name": text,
+                    "is_active": True,
+                }
+        elif not isinstance(sub, dict):
+            continue
+
         sid = sub.get("id") or sub.get("code")
         if not sid:
             continue
@@ -853,21 +894,28 @@ def sanitize_selected_scope(role: str, submitted_items: List[Dict[str, Any]]) ->
             modality = sub.get("modality", "home" if role == "nurse" else "clinic")
             duration = sub.get("duration", "30-45 min")
             supplies = sub.get("supplies", "Standard clinical kit")
-            benchmark_price = float(sub.get("custom_price") or sub.get("standard_fee") or sub.get("benchmark_price") or 400.0)
+            raw_bench = sub.get("benchmark_price")
+            if raw_bench is None:
+                raw_bench = sub.get("custom_price") if sub.get("custom_price") is not None else sub.get("standard_fee")
+            if raw_bench is None:
+                raw_bench = 400.0
+            benchmark_price = _validate_scope_price(raw_bench, f"benchmark price for {sname}")
         else:
             continue
 
-        raw_price = sub.get("custom_price", sub.get("agreed_price", sub.get("standard_fee", benchmark_price)))
-        try:
-            custom_price = float(raw_price)
-            if custom_price <= 0:
-                custom_price = benchmark_price
-        except (ValueError, TypeError):
-            custom_price = benchmark_price
+        # Validate explicitly submitted prices strictly (reject NaN/Inf/negative/out-of-bounds).
+        if "custom_price" in sub and sub["custom_price"] is not None:
+            custom_price = _validate_scope_price(sub["custom_price"], f"custom price for {sname}")
+        elif "agreed_price" in sub and sub["agreed_price"] is not None:
+            custom_price = _validate_scope_price(sub["agreed_price"], f"agreed price for {sname}")
+        elif "standard_fee" in sub and sub["standard_fee"] is not None:
+            custom_price = _validate_scope_price(sub["standard_fee"], f"standard fee for {sname}")
+        else:
+            custom_price = _validate_scope_price(benchmark_price, f"benchmark price for {sname}")
 
         split = compute_commercial_split(custom_price)
 
-        sanitized.append({
+        entry = {
             "id": sid,
             "category": category,
             "service_name": sname,
@@ -880,29 +928,41 @@ def sanitize_selected_scope(role: str, submitted_items: List[Dict[str, Any]]) ->
             "platform_fee_pct": split["platform_fee_pct"],
             "platform_fee_amount": split["platform_fee_amount"],
             "provider_share_amount": split["provider_share_amount"],
-            "nurse_net": split["provider_share_amount"],
-            "is_active": sub.get("is_active", True),
-        })
+            "is_active": bool(sub.get("is_active", True)),
+        }
+        if role == "nurse":
+            entry["nurse_net"] = split["provider_share_amount"]
+        sanitized.append(entry)
 
-    # If provider submitted nothing, seed with the entire master catalog with benchmark rates
-    if not sanitized and role in ROLE_CATALOG_MAP:
-        for base in ROLE_CATALOG_MAP[role]:
-            split = compute_commercial_split(base["benchmark_price"])
-            sanitized.append({
-                "id": base["id"],
-                "category": base.get("category", "General"),
-                "service_name": base.get("service_name", base["id"]),
-                "modality": base.get("modality", "home" if role == "nurse" else "clinic"),
-                "duration": base.get("duration", ""),
-                "supplies": base.get("supplies", ""),
-                "benchmark_price": base["benchmark_price"],
-                "custom_price": split["gross_price"],
-                "standard_fee": split["gross_price"],
-                "platform_fee_pct": split["platform_fee_pct"],
-                "platform_fee_amount": split["platform_fee_amount"],
-                "provider_share_amount": split["provider_share_amount"],
-                "nurse_net": split["provider_share_amount"],
-                "is_active": True,
-            })
+    # Only seed defaults on truly empty profiles (e.g. onboarding with [] / None).
+    # If the provider explicitly submitted a non-empty list that yielded zero valid
+    # active items, fail closed instead of enabling the entire master catalog!
+    if not sanitized:
+        if submitted_items and len(submitted_items) > 0:
+            raise ValueError(
+                "Submitted service scope contains no valid active items. "
+                "Please select at least one valid service instead of submitting invalid entries."
+            )
+        if role in ROLE_CATALOG_MAP:
+            for base in ROLE_CATALOG_MAP[role]:
+                split = compute_commercial_split(base["benchmark_price"])
+                entry = {
+                    "id": base["id"],
+                    "category": base.get("category", "General"),
+                    "service_name": base.get("service_name", base["id"]),
+                    "modality": base.get("modality", "home" if role == "nurse" else "clinic"),
+                    "duration": base.get("duration", ""),
+                    "supplies": base.get("supplies", ""),
+                    "benchmark_price": base["benchmark_price"],
+                    "custom_price": split["gross_price"],
+                    "standard_fee": split["gross_price"],
+                    "platform_fee_pct": split["platform_fee_pct"],
+                    "platform_fee_amount": split["platform_fee_amount"],
+                    "provider_share_amount": split["provider_share_amount"],
+                    "is_active": True,
+                }
+                if role == "nurse":
+                    entry["nurse_net"] = split["provider_share_amount"]
+                sanitized.append(entry)
 
     return sanitized

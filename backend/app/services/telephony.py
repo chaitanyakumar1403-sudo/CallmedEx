@@ -32,53 +32,51 @@ class TelephonyService:
         duration_hours: int = DEFAULT_SESSION_HOURS,
     ) -> dict:
         """
-        Provision a masked communication session.
-        - Assigns a virtual number for the duration of the booking.
-        - Patient calls virtual number → routes to provider.
-        - Provider calls virtual number → routes to patient.
+        Provision a masked communication session when a real telephony provider
+        (Twilio/Exotel) is configured.
+
+        Never fabricates a fake non-dialable phone number or claims privacy
+        protection when no real telephony provider is wired.
         """
+        is_prod = (getattr(settings, "APP_ENV", "") or "").strip().lower() == "production"
+        exotel_configured = bool(getattr(settings, "EXOTEL_API_KEY", ""))
+        twilio_configured = bool(getattr(settings, "TWILIO_ACCOUNT_SID", "") and getattr(settings, "TWILIO_AUTH_TOKEN", ""))
+
+        if not exotel_configured and not twilio_configured:
+            if is_prod:
+                logger.error("Masked calling requested in production with no telephony provider configured.")
+                raise RuntimeError("Masked calling service is unavailable. Telephony provider is not configured.")
+            logger.info(
+                f"Masked calling not configured (dev/staging): booking={booking_id} "
+                f"(Patient: {patient_id} <-> Provider: {provider_id})"
+            )
+            return {
+                "success": False,
+                "available": False,
+                "simulated": True,
+                "session_id": None,
+                "virtual_number": None,
+                "expires_at": None,
+                "message": "Masked calling is not configured in this environment. Use in-app chat or support.",
+            }
+
         session_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
         expires_at = now + timedelta(hours=duration_hours)
-
-        # In production: Call Twilio/Exotel API to provision a virtual number
-        # For now: Generate a simulated virtual number
-        virtual_number = f"+91-800-CALLMDX-{uuid.uuid4().hex[:4].upper()}"
-
-        telephony_provider = "simulated"
-        if hasattr(settings, "EXOTEL_API_KEY") and settings.EXOTEL_API_KEY:
-            telephony_provider = "exotel"
-
-        session_data = {
-            "id": session_id,
-            "booking_id": booking_id,
-            "dispatch_request_id": dispatch_request_id,
-            "patient_id": patient_id,
-            "provider_id": provider_id,
-            "virtual_number": virtual_number,
-            "telephony_provider": telephony_provider,
-            "status": "active",
-            "activated_at": now.isoformat(),
-            "expires_at": expires_at.isoformat(),
-            "created_at": now.isoformat(),
-        }
-
-        if supabase:
-            try:
-                supabase.table("communication_sessions").insert(session_data).execute()
-            except Exception as e:
-                logger.error(f"Failed to create comm session: {e}")
-
-        logger.info(
-            f"📞 Masked session created: {virtual_number} "
-            f"(Patient: {patient_id} ↔ Provider: {provider_id})"
-        )
+        telephony_provider = "exotel" if exotel_configured else "twilio"
+        # Upstream Exotel/Twilio virtual-number provisioning API is not yet integrated.
+        if is_prod:
+            raise RuntimeError(f"Masked calling integration for '{telephony_provider}' is not yet activated.")
 
         return {
+            "success": False,
+            "available": False,
+            "simulated": True,
             "session_id": session_id,
-            "virtual_number": virtual_number,
+            "virtual_number": None,
             "expires_at": expires_at.isoformat(),
-            "message": f"Use {virtual_number} to call. Your real number is protected.",
+            "telephony_provider": telephony_provider,
+            "message": f"Masked calling via {telephony_provider} is not yet activated in this environment.",
         }
 
     @staticmethod

@@ -488,7 +488,7 @@ class UniversalDispatchEngine:
             # dispatched into a patient's home.
             result_a = (
                 supabase.table("provider_locations")
-                .select("*, users!inner(id, full_name, mobile, email, role, registrant_role)")
+                .select("*, users!inner(id, full_name, mobile, email, owner_email, role, registrant_role, is_active)")
                 .eq("provider_type", provider_type)
                 .eq("is_online", True)
                 .not_.is_("current_lat", "null")
@@ -560,7 +560,12 @@ class UniversalDispatchEngine:
         # table has no such column, so the provider_locations query that tried
         # to embed it threw on every call and path A silently contributed
         # nothing at all. Resolve it once, here, for every merged candidate.
-        role_table = {"phlebotomist": "phlebotomists", "nurse": "nurses"}.get(provider_type)
+        role_table = {
+            "phlebotomist": "phlebotomists",
+            "nurse": "nurses",
+            "physiotherapist": "physiotherapists",
+            "dietitian": "dietitians",
+        }.get(provider_type)
         verified_ids: set = set()
         phleb_types: dict = {}
         nurse_types: dict = {}
@@ -576,6 +581,8 @@ class UniversalDispatchEngine:
                         "user_id, verification_status, phleb_type"
                         if provider_type == "phlebotomist"
                         else "user_id, verification_status, nurse_type"
+                        if provider_type == "nurse"
+                        else "user_id, verification_status"
                     )
                     try:
                         rows = (
@@ -664,6 +671,8 @@ class UniversalDispatchEngine:
 
             if ignore_radius or dist <= effective_radius:
                 user_data = p.get("users", {})
+                if user_data.get("is_active") is False:
+                    continue
                 if is_test_persona(user_data) or is_test_persona(p):
                     continue
                 # Only an account that IS a collector/nurse is offered work —
@@ -724,6 +733,7 @@ class UniversalDispatchEngine:
         table_map = {
             "phlebotomist": "phlebotomists",
             "nurse": "nurses",
+            "physiotherapist": "physiotherapists",
         }
         table = table_map.get(provider_type)
         if not table or not supabase:
@@ -743,16 +753,16 @@ class UniversalDispatchEngine:
                     supabase.table(table)
                     .select(
                         "*, users!phlebotomists_user_id_fkey!inner("
-                        "id, full_name, mobile, email, role, registrant_role)"
+                        "id, full_name, mobile, email, owner_email, role, registrant_role, is_active)"
                     )
                     .eq("on_duty", True)
                     .eq("verification_status", "verified")
                     .execute()
                 )
-            elif provider_type == "nurse":
+            elif provider_type in ("nurse", "physiotherapist"):
                 result = (
                     supabase.table(table)
-                    .select("*, users!inner(id, full_name, mobile, email, role, registrant_role)")
+                    .select("*, users!inner(id, full_name, mobile, email, owner_email, role, registrant_role, is_active)")
                     .eq("is_online", True)
                     .eq("verification_status", "verified")
                     .execute()
@@ -761,7 +771,11 @@ class UniversalDispatchEngine:
                 return []
 
             rows = result.data or []
-            return [r for r in rows if not is_test_persona(r.get("users", {}))]
+            return [
+                r for r in rows
+                if not is_test_persona(r.get("users", {}))
+                and (r.get("users") or {}).get("is_active") is not False
+            ]
         except Exception as e:
             logger.warning(f"Fallback find failed for {provider_type}: {e}")
             return []
@@ -783,6 +797,11 @@ class UniversalDispatchEngine:
         service_subtype: Optional[str] = None,
         notes: str = "",
         scheduled_for: Optional[str] = None,
+        slot_time: Optional[str] = None,
+        duration_minutes: int = 45,
+        assignment_mode: Optional[str] = None,
+        is_direct: bool = True,
+        allow_unverified: bool = False,
     ) -> dict:
         """Offer a home visit to the ONE provider the patient picked.
 
@@ -794,6 +813,10 @@ class UniversalDispatchEngine:
         clinical notes, ratings — works identically, but with exactly one
         candidate.
 
+        Future scheduled visits (`scheduled_for` > today IST or slot > 90 min
+        away) receive `assignment_mode="advance"` and a reasonable offer expiry
+        window (up to 6 hours, leaving >= 2 hours before slot — NEVER 10 min).
+
         Returns a dict with `dispatch_id`, or `{"success": False}` when the
         dispatch could not be created (the caller decides what to tell the
         patient; it must never claim a visit is booked when it is not).
@@ -801,10 +824,71 @@ class UniversalDispatchEngine:
         if not supabase:
             return {"success": False, "message": "Dispatch is unavailable right now."}
 
+        # Reject unverified or test-persona targets when patient books directly
+        prov_row: dict = {}
+        try:
+            u_res = await asyncio.to_thread(
+                lambda: supabase.table("users")
+                .select("full_name, email, owner_email, registrant_role, role, is_active")
+                .eq("id", provider_id).limit(1).execute()
+            )
+            prov_row = (u_res.data or [{}])[0] if u_res and u_res.data else {}
+        except Exception as e:
+            logger.warning(f"Direct dispatch user lookup failed for {provider_id}: {e}")
+
+        if not allow_unverified:
+            if prov_row and (prov_row.get("is_active") is False or is_test_persona(prov_row)):
+                return {"success": False, "message": "Selected provider is not available for home visits."}
+            r_table = {
+                "physiotherapist": "physiotherapists",
+                "nurse": "nurses",
+                "doctor": "doctors",
+                "dietitian": "dietitians",
+            }.get((provider_type or "").lower())
+            if r_table:
+                try:
+                    rp_res = await asyncio.to_thread(
+                        lambda: supabase.table(r_table)
+                        .select("verification_status, user_id")
+                        .eq("user_id", provider_id).limit(1).execute()
+                    )
+                    rp_row = (rp_res.data or [{}])[0] if rp_res and rp_res.data else {}
+                    v_status = rp_row.get("verification_status")
+                    if v_status is not None and str(v_status).lower() != "verified":
+                        return {"success": False, "message": "Selected provider is not verified yet."}
+                except Exception as rp_err:
+                    logger.debug(f"Direct dispatch verification check note for {r_table}/{provider_id}: {rp_err}")
+
         dispatch_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc)
         now_iso = now.isoformat()
-        expires_at = (now + timedelta(minutes=offer_window_minutes())).isoformat()
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        now_ist = now.astimezone(ist_tz)
+        ist_today_str = now_ist.date().isoformat()
+
+        # Determine assignment_mode & offer expiry window (future slots NEVER die in 10 min!)
+        effective_mode = assignment_mode or "realtime"
+        window_mins = offer_window_minutes()
+        if scheduled_for:
+            sched_str = str(scheduled_for)[:10]
+            if slot_time and ":" in str(slot_time):
+                try:
+                    slot_dt_ist = datetime.fromisoformat(f"{sched_str}T{str(slot_time)[:5]}:00+05:30")
+                    mins_until = (slot_dt_ist - now_ist).total_seconds() / 60.0
+                    if mins_until > 90:
+                        effective_mode = assignment_mode or "advance"
+                        window_mins = int(round(min(360.0, max(60.0, mins_until - 120.0))))
+                except Exception:
+                    if sched_str > ist_today_str:
+                        effective_mode = assignment_mode or "advance"
+                        window_mins = 360
+            elif sched_str > ist_today_str:
+                effective_mode = assignment_mode or "advance"
+                window_mins = 360
+        elif effective_mode == "advance":
+            window_mins = max(window_mins, 60)
+
+        expires_at = (now + timedelta(minutes=window_mins)).isoformat()
 
         def _valid_uuid(value):
             try:
@@ -829,16 +913,32 @@ class UniversalDispatchEngine:
             "patient_address": patient_address,
             "priority": "normal",
             "notes": notes,
+            "is_direct": bool(is_direct),
+            "assignment_mode": effective_mode,
+            "duration_minutes": int(duration_minutes or 45),
             "created_at": now_iso,
             "updated_at": now_iso,
         }
         if scheduled_for:
-            dispatch_row["scheduled_for"] = scheduled_for
+            dispatch_row["scheduled_for"] = str(scheduled_for)[:10]
+        if slot_time:
+            dispatch_row["slot_time"] = str(slot_time)[:5]
 
         try:
-            await asyncio.to_thread(
-                lambda: supabase.table("dispatch_requests").insert(dispatch_row).execute()
-            )
+            from app.routers.auth import _unknown_column
+            payload = dict(dispatch_row)
+            for _ in range(len(payload) + 1):
+                try:
+                    await asyncio.to_thread(
+                        lambda p=dict(payload): supabase.table("dispatch_requests").insert(p).execute()
+                    )
+                    break
+                except Exception as ins_e:
+                    bad = _unknown_column(str(ins_e), payload)
+                    if bad and bad in ("is_direct", "assignment_mode", "slot_time", "duration_minutes", "scheduled_for"):
+                        payload.pop(bad, None)
+                        continue
+                    raise
         except Exception as e:
             logger.error(f"Direct dispatch insert failed for booking {booking_id}: {e}")
             return {"success": False, "message": "Could not create the visit request."}
@@ -863,33 +963,25 @@ class UniversalDispatchEngine:
             logger.error(f"Direct dispatch offer insert failed for {dispatch_id}: {e}")
             return {"success": False, "message": "Could not notify the provider."}
 
-        # Tell the chosen provider, by every channel we have.
-        try:
-            prov = await asyncio.to_thread(
-                lambda: supabase.table("users").select("full_name, email")
-                .eq("id", provider_id).limit(1).execute()
-            )
-            prov_row = (prov.data or [{}])[0]
-            if prov_row.get("email"):
-                asyncio.create_task(
-                    asyncio.to_thread(
-                        EmailService.send_magic_dispatch_email_safe,
-                        to_email=prov_row["email"],
-                        provider_name=prov_row.get("full_name"),
-                        task_details={
-                            "service_subtype": service_subtype,
-                            "patient_address": patient_address,
-                            "distance_km": None,
-                            "notes": notes,
-                            "priority": "normal",
-                            "window_minutes": offer_window_minutes(),
-                        },
-                        offer_id=offer_id,
-                        provider_id=provider_id,
-                    )
+        # Tell the chosen provider, by every channel we have (email + push + in_app).
+        if prov_row.get("email"):
+            asyncio.create_task(
+                asyncio.to_thread(
+                    EmailService.send_magic_dispatch_email_safe,
+                    to_email=prov_row["email"],
+                    provider_name=prov_row.get("full_name"),
+                    task_details={
+                        "service_subtype": service_subtype,
+                        "patient_address": patient_address,
+                        "distance_km": None,
+                        "notes": notes,
+                        "priority": "normal",
+                        "window_minutes": window_mins,
+                    },
+                    offer_id=offer_id,
+                    provider_id=provider_id,
                 )
-        except Exception as e:
-            logger.warning(f"Direct dispatch email lookup failed for {provider_id}: {e}")
+            )
 
         asyncio.create_task(
             UniversalDispatchEngine._push_offer_to_candidate(
@@ -902,12 +994,25 @@ class UniversalDispatchEngine:
                 offer_id=offer_id,
             )
         )
+        asyncio.create_task(
+            UniversalDispatchEngine._notify_offer_in_app(
+                provider_id=provider_id,
+                service_subtype=service_subtype,
+                distance_km=None,
+                priority="normal",
+                dispatch_id=dispatch_id,
+                offer_id=offer_id,
+            )
+        )
 
         return {
             "success": True,
             "dispatch_id": dispatch_id,
             "offer_id": offer_id,
             "provider_id": provider_id,
+            "assignment_mode": effective_mode,
+            "is_direct": bool(is_direct),
+            "expires_at": expires_at,
             "status": "provider_notified",
             "message": "Request sent to your chosen provider.",
         }
@@ -1485,45 +1590,43 @@ class UniversalDispatchEngine:
                 # Someone else can still take it — leave it alone.
                 return
 
-            # A direct dispatch is the one provider the patient chose by name and
-            # is paying that person's rate for. create_direct_dispatch is the only
-            # path that offers with no distance, which is what identifies one here.
-            # Re-offering that booking to a stranger would silently change the
-            # deal, so tell the patient instead and let them choose again.
-            if declined_offer.get("distance_km") is None:
-                # Advance nursing offers carry distance_km or may be targeted advance assignments;
-                # only cancel direct named-provider bookings (doctor/physio/dietitian) where distance is None
-                # and assignment_mode != 'advance'.
-                dr_check = (
-                    supabase.table("dispatch_requests")
-                    .select("provider_type, assignment_mode")
-                    .eq("id", dispatch_id)
-                    .limit(1)
-                    .execute()
-                ).data or []
-                if dr_check and dr_check[0].get("provider_type") == "nurse" and dr_check[0].get("assignment_mode") == "advance":
-                    from app.services.nurse_dispatch import NurseDispatchService
-                    await NurseDispatchService.reassign_nurse_dispatch(
-                        dispatch_id=dispatch_id,
-                        declined_nurse_id=declined_offer.get("provider_id"),
-                    )
-                    return
-                await UniversalDispatchEngine._cancel_declined_direct(dispatch_id)
-                return
-
-            dr_meta = (
+            # Check explicit `is_direct` flag FIRST (falling back to distance_km is None
+            # only for legacy rows that predate the column). Never re-fan a named-provider
+            # booking to strangers.
+            dr_meta_rows = (
                 supabase.table("dispatch_requests")
-                .select("provider_type, assignment_mode")
+                .select("provider_type, assignment_mode, is_direct")
                 .eq("id", dispatch_id)
                 .limit(1)
                 .execute()
             ).data or []
-            if dr_meta and dr_meta[0].get("provider_type") == "nurse" and dr_meta[0].get("assignment_mode") == "advance":
+            dr_meta = dr_meta_rows[0] if dr_meta_rows else {}
+            explicit_direct = dr_meta.get("is_direct")
+            p_type = dr_meta.get("provider_type")
+            a_mode = dr_meta.get("assignment_mode")
+
+            if explicit_direct is True:
+                await UniversalDispatchEngine._cancel_declined_direct(dispatch_id)
+                return
+
+            if p_type == "nurse" and a_mode == "advance":
                 from app.services.nurse_dispatch import NurseDispatchService
                 await NurseDispatchService.reassign_nurse_dispatch(
                     dispatch_id=dispatch_id,
                     declined_nurse_id=declined_offer.get("provider_id"),
                 )
+                return
+
+            if p_type == "physiotherapist" and a_mode == "advance" and explicit_direct is not True:
+                from app.services.physio_dispatch import PhysioDispatchService
+                await PhysioDispatchService.reassign_physio_dispatch(
+                    dispatch_id=dispatch_id,
+                    declined_physio_id=declined_offer.get("provider_id"),
+                )
+                return
+
+            if explicit_direct is None and declined_offer.get("distance_km") is None:
+                await UniversalDispatchEngine._cancel_declined_direct(dispatch_id)
                 return
 
             from app.workers.tasks.dispatch import _try_re_fan_out
@@ -1559,6 +1662,21 @@ class UniversalDispatchEngine:
                 "status": "rejected",
                 "responded_at": datetime.now(timezone.utc).isoformat(),
             }).eq("dispatch_request_id", dispatch_id)               .eq("provider_id", released_provider_id).execute()
+
+            # Never re-fan a named-provider (`is_direct=True`) booking to strangers.
+            try:
+                dr_check = (
+                    supabase.table("dispatch_requests")
+                    .select("is_direct")
+                    .eq("id", dispatch_id)
+                    .limit(1)
+                    .execute()
+                ).data or []
+                if dr_check and dr_check[0].get("is_direct") is True:
+                    await UniversalDispatchEngine._cancel_declined_direct(dispatch_id)
+                    return
+            except Exception:
+                pass
 
             from app.workers.tasks.dispatch import _try_re_fan_out
 
@@ -1984,6 +2102,21 @@ class UniversalDispatchEngine:
         except Exception as e:
             logger.warning(f"Location update failed: {e}")
 
+        # Mirror live coordinates into the role-specific profile table
+        mirror_table = {
+            "physiotherapist": "physiotherapists",
+            "nurse": "nurses",
+            "phlebotomist": "phlebotomists",
+        }.get((provider_type or "").lower())
+        if mirror_table:
+            try:
+                supabase.table(mirror_table).update({
+                    "current_lat": lat,
+                    "current_lng": lng,
+                }).eq("user_id", user_id).execute()
+            except Exception as me:
+                logger.warning(f"Location mirror update failed for {mirror_table}/{user_id}: {me}")
+
         return {"success": True, "lat": lat, "lng": lng}
 
     # ──────────────────────────────────────────────────────────────────
@@ -2285,6 +2418,42 @@ class UniversalDispatchEngine:
             logger.warning(f"Nurse base location backfill failed for {user_id}: {e}")
 
     @staticmethod
+    def _ensure_physio_base_location(
+        user_id: str,
+        lat: Optional[float] = None,
+        lng: Optional[float] = None,
+    ) -> None:
+        """Anchor a physiotherapist's base location from registered address or live fix. Never raises."""
+        if not supabase:
+            return
+        try:
+            rows = (
+                supabase.table("physiotherapists")
+                .select("base_lat, base_lng, current_lat, current_lng")
+                .eq("user_id", user_id).limit(1).execute()
+            ).data or []
+            if not rows:
+                return
+            row = rows[0]
+            if row.get("base_lat") is not None and row.get("base_lng") is not None:
+                return
+            base_lat, base_lng = UniversalDispatchEngine._geocode_registered_address(user_id)
+            if base_lat is None or base_lng is None:
+                base_lat, base_lng = lat, lng
+            if base_lat is None or base_lng is None:
+                base_lat, base_lng = row.get("current_lat"), row.get("current_lng")
+            if base_lat is None or base_lng is None:
+                return
+            try:
+                supabase.table("physiotherapists").update({
+                    "base_lat": float(base_lat), "base_lng": float(base_lng),
+                }).eq("user_id", user_id).execute()
+            except Exception:
+                pass
+        except Exception as e:
+            logger.warning(f"Physio base location backfill failed for {user_id}: {e}")
+
+    @staticmethod
     async def toggle_online(
         user_id: str,
         provider_type: str,
@@ -2313,6 +2482,10 @@ class UniversalDispatchEngine:
         elif is_online and provider_type == "nurse":
             await asyncio.to_thread(
                 UniversalDispatchEngine._ensure_nurse_base_location, user_id, lat, lng
+            )
+        elif is_online and provider_type == "physiotherapist":
+            await asyncio.to_thread(
+                UniversalDispatchEngine._ensure_physio_base_location, user_id, lat, lng
             )
 
         location_data = {
@@ -2343,6 +2516,7 @@ class UniversalDispatchEngine:
         legacy_updates = {
             "phlebotomist": ("phlebotomists", "on_duty"),
             "nurse": ("nurses", "is_online"),
+            "physiotherapist": ("physiotherapists", "is_online"),
         }
         if provider_type in legacy_updates:
             table, field = legacy_updates[provider_type]

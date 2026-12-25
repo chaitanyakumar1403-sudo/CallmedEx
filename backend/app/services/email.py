@@ -893,6 +893,296 @@ If you didn't request this, please ignore this email.
         return sent
 
     @staticmethod
+    def send_physio_protocol_email(
+        to_email: str,
+        patient_name: str,
+        physio_name: str,
+        physio_qualification: str = "",
+        physio_reg_number: str = "",
+        clinic_center_name: str = "",
+        plan_title: str = "Home Rehabilitation & Exercise Protocol",
+        assessment: dict = None,
+        exercises: list = None,
+        home_care_advice: list = None,
+        followup_in_days: int = None,
+        next_session_goal: str = "",
+        plan_id: str = "",
+    ) -> bool:
+        """Send a dedicated Physiotherapy Rehabilitation & Exercise Protocol email.
+
+        Strictly NOT an NMC allopathic drug prescription and NEVER prefixes 'Dr.'.
+        Displays BPT/MPT qualification, IAP/State Council Reg No., ROM/VAS metrics,
+        structured exercise protocol, precautions, red flags, and IST follow-up date.
+        """
+        assessment = assessment if isinstance(assessment, dict) else {}
+        exercises = exercises if isinstance(exercises, list) else []
+        home_care_advice = home_care_advice if isinstance(home_care_advice, list) else []
+
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        ist_now = datetime.now(ist_tz)
+        today_str = ist_now.strftime("%d %B %Y")
+        ref_id = html.escape((plan_id or str(uuid.uuid4()))[:8].upper())
+
+        clean_physio_name = str(physio_name or "Physiotherapist").strip()
+        # Ensure we never display a "Dr." medical prefix for a physiotherapy protocol
+        for prefix in ("dr. ", "dr ", "doctor "):
+            if clean_physio_name.lower().startswith(prefix):
+                clean_physio_name = clean_physio_name[len(prefix):].strip()
+
+        safe_patient = html.escape(patient_name or "Patient")
+        safe_physio = html.escape(clean_physio_name or "Physiotherapist")
+        safe_qual = html.escape(physio_qualification or "BPT / MPT")
+        safe_reg = html.escape(physio_reg_number or "On file")
+        safe_clinic = html.escape(clinic_center_name or "")
+        safe_title = html.escape(plan_title or "Home Rehabilitation & Exercise Protocol")
+        safe_goal = html.escape(next_session_goal or "")
+
+        # Metrics block (ROM / VAS / MMT / Region / Modalities)
+        region = str(assessment.get("affected_region") or "").strip()
+        side = str(assessment.get("side") or "").strip()
+        rom_m = assessment.get("rom_measured_deg")
+        rom_n = assessment.get("rom_normal_deg")
+        rom_motion = str(assessment.get("rom_motion") or "").strip()
+        vas = assessment.get("vas_pain_score")
+        mmt = str(assessment.get("mmt_grade") or "").strip()
+        modalities = assessment.get("modalities_used") or []
+        precautions = str(assessment.get("precautions") or "").strip()
+        red_flags_screened = bool(assessment.get("red_flags_screened"))
+        red_flags_notes = str(assessment.get("red_flags_notes") or "").strip()
+        functional_notes = str(assessment.get("functional_notes") or "").strip()
+
+        metric_cells = []
+        if region:
+            side_txt = f" ({side})" if side and side != "unspecified" else ""
+            metric_cells.append(
+                f"<td style='padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;'>"
+                f"<div style='font-size:10px;text-transform:uppercase;color:#64748b;font-weight:bold;'>Affected Region</div>"
+                f"<div style='font-size:14px;font-weight:bold;color:#0f172a;margin-top:2px;'>{html.escape(region + side_txt)}</div></td>"
+            )
+        if rom_m is not None or rom_n is not None:
+            rom_val = f"{rom_m if rom_m is not None else '—'}°"
+            if rom_n is not None:
+                rom_val += f" / {rom_n}°"
+            if rom_motion:
+                rom_val += f" ({rom_motion})"
+            metric_cells.append(
+                f"<td style='padding:10px 12px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;'>"
+                f"<div style='font-size:10px;text-transform:uppercase;color:#0f766e;font-weight:bold;'>ROM Measurement</div>"
+                f"<div style='font-size:14px;font-weight:bold;color:#115e59;margin-top:2px;'>{html.escape(rom_val)}</div></td>"
+            )
+        if vas is not None:
+            metric_cells.append(
+                f"<td style='padding:10px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;'>"
+                f"<div style='font-size:10px;text-transform:uppercase;color:#b91c1c;font-weight:bold;'>VAS Pain Score</div>"
+                f"<div style='font-size:14px;font-weight:bold;color:#991b1b;margin-top:2px;'>{html.escape(str(vas))}/10</div></td>"
+            )
+        if mmt:
+            metric_cells.append(
+                f"<td style='padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;'>"
+                f"<div style='font-size:10px;text-transform:uppercase;color:#1d4ed8;font-weight:bold;'>MMT Strength</div>"
+                f"<div style='font-size:14px;font-weight:bold;color:#1e3a8a;margin-top:2px;'>{html.escape(mmt)}</div></td>"
+            )
+
+        metrics_section = ""
+        if metric_cells:
+            metrics_section = (
+                "<div style='margin-bottom:18px;'>"
+                "<table style='width:100%;border-collapse:separate;border-spacing:8px 0;'><tr>"
+                + "".join(metric_cells)
+                + "</tr></table></div>"
+            )
+
+        modalities_html = ""
+        if modalities:
+            mod_str = ", ".join(html.escape(str(m)) for m in modalities if str(m).strip())
+            if mod_str:
+                modalities_html = (
+                    f"<div style='margin-bottom:16px;font-size:13px;color:#334155;'>"
+                    f"<strong>Modalities Applied:</strong> {mod_str}</div>"
+                )
+
+        functional_html = ""
+        if functional_notes:
+            functional_html = (
+                f"<div style='margin-bottom:18px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;'>"
+                f"<div style='font-size:11px;text-transform:uppercase;color:#64748b;font-weight:bold;margin-bottom:4px;'>Clinical &amp; Functional Summary</div>"
+                f"<div style='font-size:13px;color:#1e293b;white-space:pre-wrap;'>{html.escape(functional_notes)}</div></div>"
+            )
+
+        # Structured exercise protocol table
+        ex_rows = ""
+        for idx, ex in enumerate(exercises, 1):
+            if not isinstance(ex, dict):
+                continue
+            ex_name = html.escape(str(ex.get("name") or "Exercise"))
+            sets = ex.get("sets")
+            reps = ex.get("reps")
+            sets_reps = f"{html.escape(str(sets))} × {html.escape(str(reps))}" if (sets is not None and reps is not None) else html.escape(str(reps or sets or "—"))
+            hold_s = ex.get("hold_seconds")
+            hold_txt = f"{html.escape(str(hold_s))}s" if hold_s is not None and str(hold_s).strip() else "—"
+            freq = ex.get("frequency_per_day")
+            freq_txt = f"{html.escape(str(freq))}×/day" if freq is not None and str(freq).strip() else "Daily"
+            dur_w = ex.get("duration_weeks")
+            dur_txt = f"{html.escape(str(dur_w))} wk" if dur_w is not None and str(dur_w).strip() else "—"
+            instr = html.escape(str(ex.get("instructions") or ""))
+            prec = html.escape(str(ex.get("precaution") or ""))
+            sub_notes = instr
+            if prec:
+                sub_notes = (f"{instr}<div style='color:#b45309;font-size:11px;margin-top:2px;'>⚠ {prec}</div>") if instr else f"<span style='color:#b45309;font-size:11px;'>⚠ {prec}</span>"
+            ex_rows += f"""
+            <tr style="border-bottom: 1px solid #e2e8f0;">
+                <td style="padding: 10px; font-weight: bold; color: #0f172a;">{idx}. {ex_name}</td>
+                <td style="padding: 10px; color: #334155; text-align: center;">{sets_reps}</td>
+                <td style="padding: 10px; color: #334155; text-align: center;">{hold_txt}</td>
+                <td style="padding: 10px; color: #334155; text-align: center;">{freq_txt}</td>
+                <td style="padding: 10px; color: #334155; text-align: center;">{dur_txt}</td>
+                <td style="padding: 10px; color: #475569; font-size: 12px;">{sub_notes or '—'}</td>
+            </tr>
+            """
+        if not ex_rows:
+            ex_rows = """
+            <tr>
+                <td colspan="6" style="padding: 14px; color: #64748b; font-style: italic; text-align: center;">
+                    Follow the home-care advice and session guidance below.
+                </td>
+            </tr>
+            """
+
+        advice_section = ""
+        clean_adv = [str(a).strip() for a in home_care_advice if str(a).strip()]
+        if clean_adv:
+            adv_items = "".join(f"<li style='margin:4px 0;color:#14532d;'>{html.escape(a)}</li>" for a in clean_adv)
+            advice_section = f"""
+            <div style="margin-top:16px;padding:14px;background:#f0fdf4;border-left:4px solid #10b981;border-radius:6px;">
+                <div style="font-size:11px;text-transform:uppercase;color:#047857;font-weight:bold;margin-bottom:6px;">Home-Care Advice &amp; Self-Management</div>
+                <ul style="margin:0;padding-left:20px;font-size:13px;">{adv_items}</ul>
+            </div>
+            """
+
+        precautions_section = ""
+        if precautions:
+            precautions_section = f"""
+            <div style="margin-top:16px;padding:14px;background:#fffbeb;border-left:4px solid #f59e0b;border-radius:6px;">
+                <div style="font-size:11px;text-transform:uppercase;color:#b45309;font-weight:bold;margin-bottom:4px;">Safety Precautions</div>
+                <div style="font-size:13px;color:#78350f;white-space:pre-wrap;">{html.escape(precautions)}</div>
+            </div>
+            """
+
+        red_flag_copy = red_flags_notes or (
+            "Stop exercises immediately and consult a doctor if you experience sudden severe pain, "
+            "numbness/weakness, swelling, fever, dizziness, or loss of bowel/bladder control."
+        )
+        red_flags_section = f"""
+        <div style="margin-top:16px;padding:14px;background:#fef2f2;border-left:4px solid #dc2626;border-radius:6px;">
+            <div style="font-size:11px;text-transform:uppercase;color:#b91c1c;font-weight:bold;margin-bottom:4px;">
+                Red Flags Warning {'(Screened)' if red_flags_screened else ''}
+            </div>
+            <div style="font-size:13px;color:#7f1d1d;">{html.escape(red_flag_copy)}</div>
+        </div>
+        """
+
+        goal_section = ""
+        if safe_goal:
+            goal_section = (
+                f"<div style='margin-top:16px;padding:12px 14px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:13px;color:#1e3a8a;'>"
+                f"<strong>Next Session Goal:</strong> {safe_goal}</div>"
+            )
+
+        followup_section = ""
+        if followup_in_days is not None and str(followup_in_days).strip().isdigit():
+            days_int = int(followup_in_days)
+            fu_date = (ist_now + timedelta(days=days_int)).strftime("%d %B %Y")
+            followup_section = (
+                f"<div style='margin-top:16px;padding:12px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;color:#0f172a;'>"
+                f"<strong>Recommended Follow-up:</strong> {fu_date} (in <strong>{days_int} day(s)</strong>, IST).</div>"
+            )
+
+        html_content = f"""
+        <html>
+        <body style="font-family: Arial, sans-serif; background-color: #f1f5f9; padding: 24px;">
+            <div style="max-width: 720px; margin: 0 auto; background: white; border-radius: 12px; overflow: hidden; border: 1px solid #cbd5e1;">
+                <div style="background: #0f766e; color: white; padding: 24px;">
+                    <h2 style="margin: 0 0 4px 0; font-size: 22px;">CallMedex Physiotherapy &amp; Rehab</h2>
+                    <div style="color: #ccfbf1; font-size: 13px;">Physiotherapy Rehabilitation &amp; Exercise Protocol</div>
+                </div>
+
+                <div style="padding: 24px;">
+                    <table style="width: 100%; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; padding-bottom: 14px;">
+                        <tr>
+                            <td style="vertical-align: top; width: 55%;">
+                                <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold;">Treating Physiotherapist</div>
+                                <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 2px;">{safe_physio}</div>
+                                <div style="font-size: 13px; color: #475569;">{safe_qual}</div>
+                                {f"<div style='font-size: 12px; color: #475569;'>{safe_clinic}</div>" if safe_clinic else ""}
+                                <div style="font-size: 12px; color: #0f766e; margin-top: 2px;">IAP / State Council Reg. No: {safe_reg}</div>
+                            </td>
+                            <td style="vertical-align: top; width: 45%; text-align: right;">
+                                <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold;">Patient Details</div>
+                                <div style="font-size: 16px; font-weight: bold; color: #0f172a; margin-top: 2px;">{safe_patient}</div>
+                                <div style="font-size: 13px; color: #475569;">Date: {today_str} (IST)</div>
+                                <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Protocol Ref: #{ref_id}</div>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <h3 style="margin: 0 0 14px; color: #0f172a; font-size: 17px;">{safe_title}</h3>
+                    {metrics_section}
+                    {modalities_html}
+                    {functional_html}
+
+                    <div style="margin-bottom: 16px;">
+                        <h4 style="margin: 0 0 8px; color: #0f766e; font-size: 15px; border-bottom: 2px solid #0f766e; padding-bottom: 6px;">
+                            Structured Home Exercise Protocol
+                        </h4>
+                        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
+                            <thead>
+                                <tr style="background: #f0fdfa; color: #115e59; font-size: 11px; text-transform: uppercase;">
+                                    <th style="padding: 8px 10px;">Exercise</th>
+                                    <th style="padding: 8px 10px; text-align: center;">Sets × Reps</th>
+                                    <th style="padding: 8px 10px; text-align: center;">Hold</th>
+                                    <th style="padding: 8px 10px; text-align: center;">Frequency</th>
+                                    <th style="padding: 8px 10px; text-align: center;">Duration</th>
+                                    <th style="padding: 8px 10px;">Instructions &amp; Cautions</th>
+                                </tr>
+                            </thead>
+                            <tbody>{ex_rows}</tbody>
+                        </table>
+                    </div>
+
+                    {precautions_section}
+                    {advice_section}
+                    {red_flags_section}
+                    {goal_section}
+                    {followup_section}
+
+                    <div style="margin-top: 28px; border-top: 1px dashed #cbd5e1; padding-top: 16px; font-size: 11px; color: #64748b; line-height: 1.5;">
+                        <strong>Scope Notice:</strong> This is a physiotherapy rehabilitation &amp; exercise protocol issued by a registered physiotherapist.
+                        It does not constitute an allopathic medical drug prescription.
+                    </div>
+                </div>
+
+                <div style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 12px 24px; text-align: center; font-size: 12px; color: #64748b;">
+                    CallMedex Health Tech · Support: support@callmedex.in
+                </div>
+            </div>
+        </body>
+        </html>
+        """
+
+        subject = f"Your Physiotherapy Rehab Protocol from {clean_physio_name} [Ref: #{ref_id}]"
+        text_content = (
+            f"Physiotherapy Rehabilitation & Exercise Protocol from {clean_physio_name} ({physio_qualification}, Reg: {physio_reg_number}).\n"
+            f"Patient: {patient_name}\nPlan: {plan_title}\nExercises: {len(exercises)} prescribed.\n"
+            f"View in CallMedex Patient Dashboard -> Health Records."
+        )
+        sent = EmailService._send_real_email(to_email, subject, html_content, text_content)
+        if not sent:
+            logger.info(
+                f"[PHYSIO PROTOCOL EMAIL SIMULATED/LOGGED] To: {to_email} | Physio: {clean_physio_name} | Plan: {plan_title}"
+            )
+        return sent
+
+    @staticmethod
     def send_account_deletion_otp_email(to_email: str, user_name: str, otp: str) -> bool:
         """
         Sends a high-security CallMedex Royal Blue account deletion verification email

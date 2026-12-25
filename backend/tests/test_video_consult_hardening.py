@@ -57,7 +57,7 @@ def test_create_booking_rejects_taken_doctor_slot():
     from app.routers import bookings as b
 
     src = inspect.getsource(b.create_booking)
-    assert 'resolved_provider_type == "doctor"' in src
+    assert 'resolved_provider_type in ("doctor", "physiotherapist", "dietitian")' in src
     assert "just booked by another patient" in src
 
 

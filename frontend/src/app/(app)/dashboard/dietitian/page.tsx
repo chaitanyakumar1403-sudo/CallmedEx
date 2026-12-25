@@ -6,6 +6,7 @@ import ProviderSchedulePanel from "../components/ProviderSchedulePanel";
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
 import DashboardProfile from "../components/DashboardProfile";
 import SelfieVerificationCard from "../components/SelfieVerificationCard";
+import { providerScopeAPI, type ProviderScopeItem } from "@/lib/api";
 import {
   Calendar,
   Clock,
@@ -105,48 +106,28 @@ export default function DietitianDashboard() {
           return;
         }
 
-        const scopeRes = await fetch(`${apiBase}/api/providers/scope/dietitian`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const scopeData = await scopeRes.json();
-        if (scopeData.success && scopeData.data?.scope) {
-          setScopeList(scopeData.data.scope);
-        } else {
-          setScopeList([
-            {
-              id: "scope-dt-1",
-              service_name: "General Tele-Dietetics & Macro Assessment",
-              category: "dietetics",
-              modality: "online",
-              benchmark_price: 400,
-              custom_price: 400,
-              platform_fee_amount: 80,
-              provider_share_amount: 320,
-              is_active: true,
-            },
-            {
-              id: "scope-dt-2",
-              service_name: "Doorstep Medical Nutrition Therapy (MNT)",
-              category: "dietetics",
-              modality: "home_visit",
-              benchmark_price: 800,
-              custom_price: 800,
-              platform_fee_amount: 160,
-              provider_share_amount: 640,
-              is_active: true,
-            },
-            {
-              id: "scope-dt-3",
-              service_name: "Geriatric & Enteral Tube Feeding Guidance",
-              category: "dietetics",
-              modality: "home_visit",
-              benchmark_price: 1000,
-              custom_price: 1000,
-              platform_fee_amount: 200,
-              provider_share_amount: 800,
-              is_active: true,
-            },
-          ]);
+        try {
+          const scopeRes = await providerScopeAPI.getMyScope();
+          const scopeData = scopeRes?.data;
+          if (scopeRes?.success && Array.isArray(scopeData?.scope_of_services) && scopeData.scope_of_services.length > 0) {
+            setScopeList(
+              scopeData.scope_of_services.map((item: ProviderScopeItem) => ({
+                id: item.id,
+                service_name: item.service_name,
+                category: item.category || "dietetics",
+                modality: item.modality || "online",
+                benchmark_price: Number(item.benchmark_price ?? 0),
+                custom_price: Number(item.custom_price ?? item.benchmark_price ?? 0),
+                platform_fee_amount: Number(item.platform_fee_amount ?? 0),
+                provider_share_amount: Number(item.provider_share_amount ?? 0),
+                is_active: item.is_active !== false,
+              }))
+            );
+            if (scopeData.consultation_fee != null) setConsultFee(Number(scopeData.consultation_fee));
+            if (scopeData.home_visit_fee != null) setHomeVisitFee(Number(scopeData.home_visit_fee));
+          }
+        } catch (scopeErr) {
+          console.error("Failed to load dietitian scope from /api/providers/me/scope", scopeErr);
         }
 
         try {
@@ -197,21 +178,22 @@ export default function DietitianDashboard() {
     setSavingScope(true);
     setScopeSuccessMsg("");
     try {
-      const token = getToken();
-      const res = await fetch(`${apiBase}/api/providers/scope/dietitian`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          general_consult_fee: consultFee,
-          home_visit_fee: homeVisitFee,
-          scope: scopeList,
-        }),
+      const res = await providerScopeAPI.updateMyScope({
+        consultation_fee: consultFee,
+        home_visit_fee: homeVisitFee,
+        scope_of_services: scopeList.map((item) => ({
+          id: item.id,
+          category: item.category,
+          service_name: item.service_name,
+          modality: item.modality,
+          benchmark_price: item.benchmark_price,
+          custom_price: item.custom_price,
+          platform_fee_amount: item.platform_fee_amount,
+          provider_share_amount: item.provider_share_amount,
+          is_active: item.is_active,
+        })),
       });
-      const data = await res.json();
-      if (data.success) {
+      if (res.success) {
         setScopeSuccessMsg("Tariffs & Scope updated successfully.");
         setTimeout(() => setScopeSuccessMsg(""), 4000);
       }

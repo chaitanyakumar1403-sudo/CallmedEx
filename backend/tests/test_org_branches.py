@@ -168,7 +168,8 @@ async def test_doctor_multishift_branch_allocation_and_slot_filtering(fake_db):
     fake_db.db["doctors"] = [{
         "id": DOCTOR_PROFILE_ID,
         "user_id": DOCTOR_USER_ID,
-        "is_available": True
+        "is_available": True,
+        "verification_status": "verified",
     }]
     fake_db.db["bookings"] = []
 

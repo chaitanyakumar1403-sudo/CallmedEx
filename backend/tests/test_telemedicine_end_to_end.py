@@ -138,7 +138,7 @@ async def test_shared_room_reuse_and_access_control(monkeypatch):
             {"id": "doc-1", "full_name": "Rao", "email": "rao@test.com", "role": "doctor"},
             {"id": "stranger-1", "full_name": "Stranger", "role": "patient"},
         ],
-        doctors=[{"id": "doc-profile-1", "user_id": "doc-1", "specialization": "Cardiology", "qualification": "MD"}],
+        doctors=[{"id": "doc-profile-1", "user_id": "doc-1", "specialization": "Cardiology", "qualification": "MD", "verification_status": "verified"}],
         bookings=[{
             "id": "bk-vid-1",
             "patient_id": "pat-1",
@@ -371,7 +371,7 @@ async def test_online_slots_returned_for_published_doctor_and_normalised_mode(mo
     class SlotSB:
         def __init__(self):
             self.tables = {
-                "doctors": [{"id": "doc-row-1", "user_id": "doc-usr-1", "consultation_fee": 700}],
+                "doctors": [{"id": "doc-row-1", "user_id": "doc-usr-1", "consultation_fee": 700, "verification_status": "verified"}],
                 "doctor_blocked_dates": [],
                 "doctor_availability": [
                     {
@@ -471,7 +471,7 @@ async def test_walkin_home_visit_completion_and_eta_updates(monkeypatch):
     class FullSB:
         def __init__(self):
             self.tables = {
-                "doctors": [{"id": "doc-row-1", "user_id": "doc-usr-1", "consultation_fee": 700, "home_visit_fee": 1200}],
+                "doctors": [{"id": "doc-row-1", "user_id": "doc-usr-1", "consultation_fee": 700, "home_visit_fee": 1200, "verification_status": "verified"}],
                 "doctor_blocked_dates": [],
                 "doctor_availability": [
                     {

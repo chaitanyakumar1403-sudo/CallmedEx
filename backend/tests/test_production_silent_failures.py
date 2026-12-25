@@ -118,14 +118,17 @@ def test_pending_offers_surfaces_outage_rather_than_empty_list():
 # ─── Doctor dashboard's missing endpoint ──────────────────────────────────
 
 def test_provider_today_endpoint_exists_and_returns_own_bookings():
+    from datetime import datetime, timedelta, timezone
+
     _as(DOCTOR)
+    ist_today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
     sb = MagicMock()
     chain = sb.table.return_value
     for m in ("select", "eq", "gte", "lte", "order"):
         getattr(chain, m).return_value = chain
     chain.execute.return_value = MagicMock(
         data=[{"id": "booking-1", "provider_id": "doctor-1",
-               "slot_start": "2026-09-03T10:30:00+05:30"}]
+               "slot_start": f"{ist_today}T10:30:00+05:30"}]
     )
     with patch("app.routers.bookings.supabase", sb):
         res = client.get("/api/bookings/provider/today")

@@ -302,6 +302,7 @@ app.include_router(provider_management.router)
 from app.routers import admin_verification
 app.include_router(admin_verification.router)
 app.include_router(payments.router)
+app.include_router(payments.wallet_router)
 from app.routers import samples
 app.include_router(samples.router)
 from app.routers import lab_team
@@ -342,6 +343,8 @@ app.include_router(care_circle.router)
 from app.routers import nurse_visits
 app.include_router(nurse_visits.router)
 app.include_router(nurse_visits.nurse_router)
+from app.routers import physio
+app.include_router(physio.router)
 from app.routers import provider_scope
 app.include_router(provider_scope.router)
 

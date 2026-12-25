@@ -1530,7 +1530,7 @@ export default function SignupPage() {
               <div className="form-group" style={{ marginTop: 12 }}>
                 <label className="form-label">Upload Degree / State Council Certificate (Optional)</label>
                 {!physioCertFile ? (
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input 
                       type="file" 
                       accept=".pdf,.jpg,.jpeg,.png" 
@@ -1550,26 +1550,27 @@ export default function SignupPage() {
                         } 
                       }} 
                     />
-                    <button 
-                      type="button" 
-                      className="btn btn-secondary btn-sm" 
-                      onClick={() => alert("Please select a physiotherapy certificate file first before verifying.")}
-                    >
-                      Verify via AI
-                    </button>
                   </div>
                 ) : (
-                  <DocumentFileCard
-                    file={physioCertFile}
-                    status={verificationStatus['doc_physio']}
-                    statusKey="doc_physio"
-                    onRemove={() => {
-                      setPhysioCertFile(null);
-                      setVerificationStatus(prev => ({ ...prev, doc_physio: 'idle' }));
-                    }}
-                    onVerify={() => handleSimulateAIVerification('doc_physio', true)}
-                  />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#f8fafc' }}>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#0f172a', wordBreak: 'break-word' }}>
+                      {physioCertFile.name}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setPhysioCertFile(null);
+                        setVerificationStatus(prev => ({ ...prev, doc_physio: 'idle' }));
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 )}
+                <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: '#475569' }}>
+                  Document will be verified after email MOU acceptance via your dashboard.
+                </p>
               </div>
 
               <div className="form-group">

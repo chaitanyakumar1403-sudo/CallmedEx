@@ -125,6 +125,56 @@ def _attach_slot_times(tasks):
             t["slot_id"] = b.get("slot_id")
 
 
+def _attach_booking_payment_meta(tasks):
+    """Merge payment_method, payment_status, and payable_amount in place from
+    `bookings` in one batched query so field providers see cash_on_visit
+    collection prompts without failing my-tasks on schema drift."""
+    booking_ids = list({t["booking_id"] for t in tasks if t.get("booking_id")})
+    if not booking_ids or not supabase:
+        return
+    rows = None
+    try:
+        b_res = (
+            supabase.table("bookings")
+            .select("id, payment_method, payment_status, final_amount, total_price")
+            .in_("id", booking_ids)
+            .execute()
+        )
+        rows = b_res.data or []
+    except Exception:
+        try:
+            b_res = (
+                supabase.table("bookings")
+                .select("id, payment_method, payment_status, total_price")
+                .in_("id", booking_ids)
+                .execute()
+            )
+            rows = b_res.data or []
+        except Exception as e:
+            logger.debug(f"Could not attach booking payment meta for my-tasks: {e}")
+            return
+
+    pay_by_booking = {b["id"]: b for b in rows if b.get("id")}
+    for t in tasks:
+        b = pay_by_booking.get(t.get("booking_id"))
+        if not b:
+            continue
+        t["payment_method"] = b.get("payment_method")
+        t["payment_status"] = b.get("payment_status")
+        raw_payable = (
+            b.get("final_amount")
+            if b.get("final_amount") is not None
+            else b.get("total_price")
+        )
+        if raw_payable is None:
+            t["payable_amount"] = None
+        else:
+            try:
+                t["payable_amount"] = round(float(raw_payable), 2)
+            except (TypeError, ValueError):
+                t["payable_amount"] = None
+
+
 # ─── Request Models ──────────────────────────────────────────────────────
 
 class UniversalDispatchRequest(BaseModel):
@@ -183,6 +233,12 @@ class ClinicalNotesRequest(BaseModel):
     spo2_percent: Optional[str] = None
     procedure_notes: str
     attachment_url: Optional[str] = None
+    # Physiotherapy-specific optional documentation fields
+    affected_region: Optional[str] = None
+    rom_measured_deg: Optional[float] = None
+    vas_pain_score: Optional[int] = None
+    modalities_used: Optional[list[str]] = None
+    exercise_notes: Optional[str] = None
 
 
 
@@ -213,7 +269,7 @@ async def request_dispatch(
             "nurse": "nurse_visit",
             "phlebotomist": "lab_collection",
             "doctor": "home_visit",
-            "physiotherapist": "therapy_visit",
+            "physiotherapist": "physiotherapy",
             "dietitian": "diet_consult",
             "ambulance": "ambulance_dispatch",
             "pharmacy_delivery": "pharmacy_delivery",
@@ -230,6 +286,9 @@ async def request_dispatch(
             "created_at": now,
             "updated_at": now,
         }
+        if req.provider_type == "physiotherapist":
+            booking_data["consultation_mode"] = "home_visit"
+            booking_data["booking_kind"] = "physio_visit"
         if req.patient_lat is not None:
             booking_data["collection_lat"] = req.patient_lat
         if req.patient_lng is not None:
@@ -240,17 +299,29 @@ async def request_dispatch(
 
         if supabase:
             try:
-                supabase.table("bookings").insert(booking_data).execute()
+                ins_res = supabase.table("bookings").insert(booking_data).execute()
             except Exception as e:
-                # If provider_id NOT NULL constraint is enforced by legacy table schema, fallback with patient sub
-                if "provider_id" in str(e).lower():
+                err_s = str(e).lower()
+                if "booking_kind_check" in err_s and booking_data.get("booking_kind") == "physio_visit":
+                    booking_data["booking_kind"] = "legacy"
+                    try:
+                        ins_res = supabase.table("bookings").insert(booking_data).execute()
+                    except Exception as inner_e:
+                        logger.error(f"Could not auto-create booking record after booking_kind fallback: {inner_e}")
+                        raise HTTPException(status_code=500, detail="Could not create booking record for dispatch.")
+                elif "provider_id" in err_s:
                     try:
                         booking_data["provider_id"] = current_user["sub"]
-                        supabase.table("bookings").insert(booking_data).execute()
+                        ins_res = supabase.table("bookings").insert(booking_data).execute()
                     except Exception as inner_e:
-                        logger.warning(f"Could not auto-create booking record fallback: {inner_e}")
+                        logger.error(f"Could not auto-create booking record fallback: {inner_e}")
+                        raise HTTPException(status_code=500, detail="Could not create booking record for dispatch.")
                 else:
-                    logger.warning(f"Could not auto-create booking record: {e}")
+                    logger.error(f"Could not auto-create booking record for {req.provider_type}: {e}")
+                    raise HTTPException(status_code=500, detail="Could not create booking record for dispatch.")
+            if ins_res is not None and isinstance(getattr(ins_res, "data", None), list) and len(ins_res.data) == 0:
+                logger.error(f"Booking insert returned no row for dispatch request ({req.provider_type})")
+                raise HTTPException(status_code=500, detail="Could not persist booking record for dispatch.")
 
     result = await UniversalDispatchEngine.create_dispatch(
         patient_id=current_user["sub"],
@@ -460,9 +531,8 @@ def get_pending_offers(
     if current_user.get("role") not in FIELD_PROVIDER_ROLES:
         raise HTTPException(status_code=403, detail="Not a field provider")
 
-    from app.database import supabase
     if not supabase:
-        return {"offers": []}
+        raise HTTPException(503, "Could not load your offers. Database unavailable.")
 
     try:
         result = (
@@ -514,9 +584,8 @@ def get_my_tasks(
     if current_user.get("role") not in FIELD_PROVIDER_ROLES:
         raise HTTPException(status_code=403, detail="Not a field provider")
 
-    from app.database import supabase
     if not supabase:
-        return {"tasks": []}
+        raise HTTPException(503, "Could not load your tasks. Database unavailable.")
 
     active_statuses = ["provider_accepted", "en_route", "arrived", "in_progress"]
 
@@ -540,6 +609,7 @@ def get_my_tasks(
 
             tasks = _strip_otp_fields(valid_tasks)
             _attach_slot_times(tasks)
+            _attach_booking_payment_meta(tasks)
             return {"tasks": tasks}
     except Exception as e:
         primary_error = e
@@ -707,7 +777,6 @@ async def update_location_simple(
     and never receives offers. This was the root cause of the recurring
     "phlebotomist doesn't get notified" bug.
     """
-    from app.database import supabase
     from app.services.dispatch_engine import VALID_PROVIDER_TYPES
     from datetime import datetime, timezone
     import uuid as _uuid
@@ -743,20 +812,32 @@ async def update_location_simple(
         except Exception as e:
             logger.warning(f"Failed to update provider_locations for {current_user['sub']}: {e}")
 
-        # 2. Update legacy role-specific table (backward compat)
-        try:
-            supabase.table("phlebotomists").update({
-                "current_lat": body.lat,
-                "current_lng": body.lng,
-            }).eq("user_id", current_user["sub"]).execute()
-        except Exception:
+        # 2. Update role-specific table (backward compat & live proximity matching)
+        role_table_map = {
+            "phlebotomist": "phlebotomists",
+            "nurse": "nurses",
+            "physiotherapist": "physiotherapists",
+        }
+        target_table = role_table_map.get(role)
+        if target_table:
             try:
-                supabase.table("nurses").update({
+                supabase.table(target_table).update({
                     "current_lat": body.lat,
                     "current_lng": body.lng,
                 }).eq("user_id", current_user["sub"]).execute()
-            except Exception:
-                pass
+            except Exception as re_err:
+                logger.warning(f"Failed to mirror GPS into {target_table} for {current_user['sub']}: {re_err}")
+        else:
+            for fallback_tbl in ("phlebotomists", "nurses", "physiotherapists"):
+                try:
+                    r_upd = supabase.table(fallback_tbl).update({
+                        "current_lat": body.lat,
+                        "current_lng": body.lng,
+                    }).eq("user_id", current_user["sub"]).execute()
+                    if getattr(r_upd, "data", None):
+                        break
+                except Exception:
+                    pass
     return {"success": True}
 
 
@@ -809,13 +890,85 @@ async def accept_task(
     current_user: dict = Depends(get_current_user),
 ):
     """Provider accepts an incoming dispatch request."""
-    if current_user.get("role") not in FIELD_PROVIDER_ROLES:
+    caller_role = (current_user.get("role") or "").lower()
+    if caller_role not in FIELD_PROVIDER_ROLES:
         raise HTTPException(403, "Not authorized")
 
     from app.database import supabase
+    from app.utils.personas import is_test_persona
     from datetime import datetime, timezone
     if not supabase:
-        raise HTTPException(500, "Database not configured")
+        raise HTTPException(503, "Database not configured")
+
+    if is_test_persona(current_user):
+        raise HTTPException(403, "Internal test personas cannot accept live dispatch tasks")
+
+    # Fetch dispatch to verify provider_type match before accepting
+    try:
+        dispatch_rows = _rows(
+            supabase.table("dispatch_requests")
+            .select("id, status, provider_type")
+            .eq("id", dispatch_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Failed to verify dispatch {dispatch_id} on accept: {e}")
+        raise HTTPException(503, "Unable to verify dispatch details")
+
+    if not dispatch_rows:
+        raise HTTPException(404, "Dispatch not found")
+
+    expected_type = (dispatch_rows[0].get("provider_type") or "").lower()
+    if caller_role != "admin":
+        if expected_type and caller_role != expected_type:
+            raise HTTPException(
+                403,
+                f"Role mismatch: this {expected_type} dispatch cannot be accepted by a {caller_role}",
+            )
+
+        # Verify caller is active, not a test persona, and verified in their role table
+        try:
+            u_rows = _rows(
+                supabase.table("users")
+                .select("id, email, owner_email, registrant_role, role, is_active")
+                .eq("id", current_user["sub"])
+                .limit(1)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Failed to load user record on accept_task for {current_user['sub']}: {e}")
+            raise HTTPException(503, "Unable to verify provider account")
+        if not u_rows:
+            raise HTTPException(403, "Provider account not found")
+        u_row = u_rows[0]
+        if u_row.get("is_active") is False:
+            raise HTTPException(403, "Provider account is inactive")
+        if is_test_persona(u_row):
+            raise HTTPException(403, "Internal test personas cannot accept live dispatch tasks")
+
+        role_table = {
+            "phlebotomist": "phlebotomists",
+            "nurse": "nurses",
+            "physiotherapist": "physiotherapists",
+            "dietitian": "dietitians",
+            "doctor": "doctors",
+        }.get(caller_role)
+        if not role_table:
+            raise HTTPException(403, "Unsupported provider role for dispatch acceptance")
+        try:
+            prof_rows = _rows(
+                supabase.table(role_table)
+                .select("user_id, verification_status")
+                .eq("user_id", current_user["sub"])
+                .limit(1)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Failed to verify {role_table} status for {current_user['sub']}: {e}")
+            raise HTTPException(503, "Unable to verify provider credentials")
+        if not prof_rows or (prof_rows[0].get("verification_status") or "").lower() != "verified":
+            raise HTTPException(403, "Your provider account must be verified before accepting dispatches")
 
     now = datetime.now(timezone.utc).isoformat()
     try:
@@ -997,10 +1150,13 @@ async def generate_dispatch_otp(
 ):
     """
     Generate OTP for a dispatch. Called automatically when provider status changes to 'arrived'.
-    Can also be called manually by the provider to regenerate.
+    Can also be called manually by the assigned provider (or admin) to regenerate.
     """
     if current_user.get("role") not in FIELD_PROVIDER_ROLES:
         raise HTTPException(403, "Only field providers can generate OTP")
+    if not supabase:
+        raise HTTPException(503, "Database unavailable")
+    _require_own_dispatch(dispatch_id, current_user)
 
     otp = OTPService.generate_otp(dispatch_id)
     return {
@@ -1053,24 +1209,28 @@ async def get_patient_otp(
 
     Only the owning patient (or an admin) may read this — the whole point of
     the OTP is that the assigned provider must NOT be able to look up their
-    own arrival-verification answer.
+    own arrival-verification answer. Fails closed on any DB error or missing row.
     """
-    if supabase:
-        try:
-            owner = (
-                supabase.table("dispatch_requests")
-                .select("patient_id")
-                .eq("id", dispatch_id)
-                .execute()
-            )
-            if owner.data:
-                patient_id = owner.data[0].get("patient_id")
-                if patient_id != current_user["sub"] and current_user.get("role") != "admin":
-                    raise HTTPException(403, "Access denied")
-        except HTTPException:
-            raise
-        except Exception:
-            pass
+    if not supabase:
+        raise HTTPException(503, "Database unavailable")
+    try:
+        owner = (
+            supabase.table("dispatch_requests")
+            .select("patient_id")
+            .eq("id", dispatch_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:
+        logger.error(f"Failed to verify dispatch ownership for patient-otp {dispatch_id}: {e}")
+        raise HTTPException(503, "Unable to verify dispatch ownership")
+
+    if not owner.data:
+        raise HTTPException(404, "Dispatch not found")
+
+    patient_id = owner.data[0].get("patient_id")
+    if patient_id != current_user["sub"] and current_user.get("role") != "admin":
+        raise HTTPException(403, "Access denied")
 
     result = OTPService.get_patient_otp(dispatch_id)
     return result
@@ -1401,13 +1561,41 @@ async def record_clinical_notes(
     req: ClinicalNotesRequest,
     current_user: dict = Depends(get_current_user),
 ):
-    """Nurse records patient vitals chart and clinical notes upon finishing home visit."""
-    if current_user.get("role") not in ["nurse", "admin"]:
-        raise HTTPException(status_code=403, detail="Only nurses can submit clinical notes")
+    """Nurse or physiotherapist records clinical notes upon finishing a home visit."""
+    role = (current_user.get("role") or "").lower()
+    if role not in ("nurse", "physiotherapist", "admin"):
+        raise HTTPException(status_code=403, detail="Only nurses or physiotherapists can submit clinical notes")
+
+    if req.vas_pain_score is not None and not (0 <= req.vas_pain_score <= 10):
+        raise HTTPException(status_code=422, detail="vas_pain_score must be between 0 and 10")
 
     timestamp = datetime.now(timezone.utc).isoformat()
     vitals_summary = f"BP: {req.blood_pressure or 'N/A'}, Pulse: {req.pulse_rate or 'N/A'} bpm, Temp: {req.temperature_f or 'N/A'}°F, SpO2: {req.spo2_percent or 'N/A'}%"
-    notes_log = f"\n🩺 CLINICAL NOTES [{timestamp}]: Vitals: ({vitals_summary}) | Procedure: {req.procedure_notes}{f' | Attachment: {req.attachment_url}' if req.attachment_url else ''}"
+    physio_parts = []
+    if req.affected_region:
+        physio_parts.append(f"Region: {req.affected_region}")
+    if req.rom_measured_deg is not None:
+        physio_parts.append(f"ROM: {req.rom_measured_deg}°")
+    if req.vas_pain_score is not None:
+        physio_parts.append(f"VAS: {req.vas_pain_score}/10")
+    if req.modalities_used:
+        physio_parts.append(f"Modalities: {', '.join(req.modalities_used)}")
+    if req.exercise_notes:
+        physio_parts.append(f"Exercises: {req.exercise_notes}")
+
+    if role == "physiotherapist" or physio_parts:
+        physio_summary = ", ".join(physio_parts) if physio_parts else "Standard session"
+        notes_log = (
+            f"\nPHYSIO NOTES [{timestamp}]: ({physio_summary}) | "
+            f"Notes: {req.procedure_notes}"
+            f"{f' | Attachment: {req.attachment_url}' if req.attachment_url else ''}"
+        )
+    else:
+        notes_log = (
+            f"\n🩺 CLINICAL NOTES [{timestamp}]: Vitals: ({vitals_summary}) | "
+            f"Procedure: {req.procedure_notes}"
+            f"{f' | Attachment: {req.attachment_url}' if req.attachment_url else ''}"
+        )
 
     if not supabase:
         raise HTTPException(503, "Database unavailable — notes not saved. Please retry.")

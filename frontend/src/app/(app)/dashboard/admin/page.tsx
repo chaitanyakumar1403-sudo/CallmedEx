@@ -794,7 +794,7 @@ export default function AdminDashboard() {
   const MASTER_PERSONAS_LIST: { role: string; slug: string; label: string; name: string; badge: string; icon: Clinical3DIconName }[] = [
     { role: 'doctor', slug: 'doctor', label: 'Doctor Workstation', name: 'Dr. Latchireddi SA Naidu', badge: 'MBBS, PGDCCP (NI)', icon: 'stethoscope' },
     { role: 'dentist', slug: 'dentist', label: 'Dental Clinic Console', name: 'Dr. Anita Rao', badge: 'BDS, MDS Oral Surgery', icon: 'dental' },
-    { role: 'physiotherapist', slug: 'physiotherapist', label: 'Physiotherapy Console', name: 'Dr. Vikram Reddy', badge: 'BPT, MPT Neuro & Ortho', icon: 'physio' },
+    { role: 'physiotherapist', slug: 'physiotherapist', label: 'Physiotherapy Console', name: 'Dr. Vikram Reddy (Preview)', badge: 'Owner-only preview persona (Hidden from live)', icon: 'physio' },
     { role: 'patient', slug: 'patient', label: 'Patient Portal', name: 'Rahul Sharma', badge: 'Active Patient (ABHA Linked)', icon: 'patient' },
     { role: 'organization', slug: 'organization', label: 'Organization Command', name: 'Visakha Multispeciality Clinics', badge: 'Verified Polyclinic', icon: 'hospital' },
     { role: 'phlebotomist', slug: 'phlebotomist', label: 'Phlebotomist Mobile', name: 'Rajesh Verma', badge: 'Full-time (25km Salaried)', icon: 'phlebo' },
@@ -1441,6 +1441,13 @@ export default function AdminDashboard() {
                       const isProvider = ['doctor', 'phlebotomist', 'nurse', 'pharmacy', 'organization', 'dentist', 'dietitian', 'physiotherapist'].includes(u.role);
                       const vStatus = (u.verification_status || 'pending').toLowerCase();
                       const isVerified = vStatus === 'verified';
+                      const isInternalPersona =
+                        Boolean(u.is_test_persona) ||
+                        Boolean(u.owner_email) ||
+                        String(u.email || '').toLowerCase().endsWith('@callmedex.internal');
+                      const licenseNo = u.physio_license_number || u.license_number || '';
+                      const aadhaarStatus = String(u.aadhaar_status || '').toLowerCase();
+                      const selfieStatus = String(u.selfie_status || '').toLowerCase();
                       const roleBadgeColors: Record<string, { bg: string; text: string }> = {
                         admin: { bg: '#ede9fe', text: '#5b21b6' },
                         doctor: { bg: '#f3e8ff', text: '#7c3aed' },
@@ -1466,7 +1473,24 @@ export default function AdminDashboard() {
                               style={{ cursor: 'pointer', width: 16, height: 16 }}
                             />
                           </td>
-                          <td style={{ padding: 8, fontWeight: 600 }}>{u.full_name}</td>
+                          <td style={{ padding: 8, fontWeight: 600 }}>
+                            <div>{u.full_name}</div>
+                            {isInternalPersona && (
+                              <span style={{
+                                display: 'inline-block',
+                                marginTop: 4,
+                                padding: '2px 7px',
+                                borderRadius: 999,
+                                fontSize: '0.62rem',
+                                fontWeight: 700,
+                                backgroundColor: '#f1f5f9',
+                                color: '#334155',
+                                border: '1px solid #cbd5e1',
+                              }}>
+                                INTERNAL TEST PERSONA (Hidden from live)
+                              </span>
+                            )}
+                          </td>
                           <td style={{ padding: 8, color: '#6b7280' }}>{u.email}</td>
                           <td style={{ padding: 8 }}>
                             <span style={{
@@ -1480,20 +1504,32 @@ export default function AdminDashboard() {
                           </td>
                           <td style={{ padding: 8 }}>
                             {isProvider ? (
-                              <span style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                padding: '3px 8px',
-                                borderRadius: 12,
-                                fontSize: '0.65rem',
-                                fontWeight: 600,
-                                backgroundColor: isVerified ? '#ecfdf5' : '#fffbeb',
-                                color: isVerified ? '#065f46' : '#92400e',
-                                border: `1px solid ${isVerified ? '#a7f3d0' : '#fde68a'}`
-                              }}>
-                                {isVerified ? '✓ Verified' : '⏳ Pending'}
-                              </span>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                <span style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '3px 8px',
+                                  borderRadius: 12,
+                                  fontSize: '0.65rem',
+                                  fontWeight: 600,
+                                  backgroundColor: isVerified ? '#ecfdf5' : vStatus === 'rejected' ? '#fef2f2' : '#fffbeb',
+                                  color: isVerified ? '#065f46' : vStatus === 'rejected' ? '#991b1b' : '#92400e',
+                                  border: `1px solid ${isVerified ? '#a7f3d0' : vStatus === 'rejected' ? '#fecaca' : '#fde68a'}`
+                                }}>
+                                  {isVerified ? '✓ Verified' : vStatus === 'rejected' ? '✕ Rejected' : '⏳ Pending'}
+                                </span>
+                                {(u.role === 'physiotherapist' || licenseNo) && (
+                                  <span style={{ fontSize: '0.66rem', color: licenseNo ? '#334155' : '#92400e' }}>
+                                    Lic: {licenseNo || 'Missing'}
+                                  </span>
+                                )}
+                                {u.role === 'physiotherapist' && (
+                                  <span style={{ fontSize: '0.64rem', color: '#475569' }}>
+                                    Aadhaar: {aadhaarStatus ? aadhaarStatus.replace(/_/g, ' ') : 'not uploaded'} · Selfie: {selfieStatus ? selfieStatus.replace(/_/g, ' ') : 'not uploaded'}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
                               <span style={{ color: '#9ca3af', fontSize: '0.75rem' }}>-</span>
                             )}

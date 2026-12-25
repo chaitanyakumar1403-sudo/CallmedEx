@@ -19,7 +19,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Icon } from "@/components/ui";
 import {
   AlertCircle, Building2, Calendar, CalendarOff, CheckCircle2, Clock,
-  LayoutGrid, MapPin, Moon, Plus, Rows3, Sun, Sunrise, Trash2, X,
+  IndianRupee, LayoutGrid, MapPin, Moon, Plus, Rows3, Sun, Sunrise, Trash2, X,
 } from "@/components/ui/icons";
 import type { LucideIcon } from "@/components/ui/icons";
 
@@ -75,6 +75,7 @@ interface Availability {
   location_name?: string;
   location_address?: string;
   organization_id?: string | null;
+  template_group_id?: string | null;
   is_active?: boolean;
 }
 
@@ -113,6 +114,9 @@ interface ConsolidatedShiftGroup {
   totalSlotsDaily: number;
   totalSlotsWeekly: number;
   allBlockIds: string[];
+  /** Non-null only when every block in this group shares a single template_group_id
+   *  and no outside block shares it, so DELETE /availability/group/{id} is safe. */
+  templateGroupId: string | null;
 }
 
 function formatDaysRange(days: number[]): string {
@@ -154,8 +158,10 @@ function shiftPeriod(start: string): { label: string; icon: LucideIcon; tone: "m
 
 export default function ProviderSchedulePanel({
   roleLabel = "practice",
+  defaultSlotDuration = 10,
 }: {
   roleLabel?: string;
+  defaultSlotDuration?: number;
 }) {
   const [availability, setAvailability] = useState<Availability[]>([]);
   const [fees, setFees] = useState<Fee[]>([]);
@@ -181,7 +187,7 @@ export default function ProviderSchedulePanel({
   // Morning & Evening Shift Configurator with Batch Day Selection
   const [shiftForm, setShiftForm] = useState({
     consultation_mode: "in_person",
-    slot_duration_minutes: 10, // Default starts from 10 minutes
+    slot_duration_minutes: defaultSlotDuration, // Doctors default to 10m; physios pass 45m
     selected_days: [1, 2, 3, 4, 5, 6], // Mon-Sat default
     morning_shift_enabled: true,
     morning_start: "09:00",
@@ -201,7 +207,7 @@ export default function ProviderSchedulePanel({
     day_of_week: 1,
     start_time: "09:00",
     end_time: "13:00",
-    slot_duration_minutes: 10,
+    slot_duration_minutes: defaultSlotDuration,
     consultation_mode: "in_person",
     location_name: "",
     location_address: "",
@@ -211,6 +217,7 @@ export default function ProviderSchedulePanel({
   });
 
   const [feeForm, setFeeForm] = useState({ fee_type: "in_person", amount: "" });
+  const [savingFee, setSavingFee] = useState(false);
   const [blockDate, setBlockDate] = useState("");
   const [blockReason, setBlockReason] = useState("");
 
@@ -423,30 +430,85 @@ export default function ProviderSchedulePanel({
     }
   };
 
-  // Remove a consolidated group across multiple days
-  const removeAvailabilityGroup = async (blockIds: string[], label: string) => {
+  // Remove a consolidated group across multiple days via the group endpoint
+  // when all blocks share an exclusive template_group_id.
+  const removeAvailabilityGroup = async (
+    blockIds: string[],
+    label: string,
+    templateGroupId: string | null
+  ) => {
     if (!blockIds || blockIds.length === 0) return;
     // One click here deletes every shift on every matching day — confirm first.
     if (!window.confirm(`Remove all shifts for ${label}? Patients will no longer be able to book these hours.`)) return;
     setDeletingGroup(blockIds[0]);
     try {
-      await Promise.all(
-        blockIds.map((id) =>
-          fetch(`${apiBase}/api/providers/availability/${id}`, {
-            method: "DELETE",
-            headers: authHeaders(),
-          })
-        )
-      );
-      setMsg({
-        text: `Removed schedule for ${label} (${blockIds.length} shift record${blockIds.length === 1 ? "" : "s"} cleared).`,
-        ok: true,
-      });
+      if (templateGroupId) {
+        const res = await fetch(
+          `${apiBase}/api/providers/availability/group/${encodeURIComponent(templateGroupId)}`,
+          { method: "DELETE", headers: authHeaders() }
+        );
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || d.success === false) {
+          setMsg({ text: d.detail || d.message || "Could not remove shift group.", ok: false });
+          return;
+        }
+        setMsg({
+          text: `Removed schedule for ${label} (${d.removed ?? blockIds.length} shift record${(d.removed ?? blockIds.length) === 1 ? "" : "s"} cleared).`,
+          ok: true,
+        });
+      } else {
+        const results = await Promise.all(
+          blockIds.map((id) =>
+            fetch(`${apiBase}/api/providers/availability/${id}`, {
+              method: "DELETE",
+              headers: authHeaders(),
+            })
+          )
+        );
+        if (results.some((r) => !r.ok)) {
+          setMsg({ text: "Some shifts could not be removed. Please retry.", ok: false });
+          load();
+          return;
+        }
+        setMsg({
+          text: `Removed schedule for ${label} (${blockIds.length} shift record${blockIds.length === 1 ? "" : "s"} cleared).`,
+          ok: true,
+        });
+      }
       load();
     } catch {
       setMsg({ text: "Could not remove shift group.", ok: false });
     } finally {
       setDeletingGroup(null);
+    }
+  };
+
+  const handleSaveFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numeric = Number(feeForm.amount);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      setMsg({ text: "Enter a valid consultation fee greater than 0.", ok: false });
+      return;
+    }
+    setSavingFee(true);
+    try {
+      const res = await fetch(`${apiBase}/api/providers/fees`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ fee_type: feeForm.fee_type, amount: numeric }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setMsg({ text: data.message || "Fee updated successfully.", ok: true });
+        setFeeForm((prev) => ({ ...prev, amount: "" }));
+        load();
+      } else {
+        setMsg({ text: data.detail || data.message || "Could not update fee.", ok: false });
+      }
+    } catch {
+      setMsg({ text: "Network error while saving consultation fee.", ok: false });
+    } finally {
+      setSavingFee(false);
     }
   };
 
@@ -536,10 +598,25 @@ export default function ProviderSchedulePanel({
       const totalSlotsWeekly = totalSlotsDaily * sortedDays.length;
 
       const allBlockIds: string[] = [];
+      const groupIdSet = new Set<string>();
       sortedDays.forEach((d) => {
         const dRows = dayMap.get(d) || [];
-        dRows.forEach((r) => allBlockIds.push(r.id));
+        dRows.forEach((r) => {
+          allBlockIds.push(r.id);
+          groupIdSet.add(r.template_group_id || "");
+        });
       });
+
+      let templateGroupId: string | null = null;
+      if (groupIdSet.size === 1) {
+        const candidate = Array.from(groupIdSet)[0];
+        if (candidate) {
+          const allMatching = availability.filter((a) => a.template_group_id === candidate);
+          if (allMatching.length > 0 && allMatching.every((a) => allBlockIds.includes(a.id))) {
+            templateGroupId = candidate;
+          }
+        }
+      }
 
       result.push({
         key: sig,
@@ -551,6 +628,7 @@ export default function ProviderSchedulePanel({
         totalSlotsDaily,
         totalSlotsWeekly,
         allBlockIds,
+        templateGroupId,
       });
     });
 
@@ -1055,7 +1133,13 @@ export default function ProviderSchedulePanel({
                           <button
                             type="button"
                             className="cm-sched-icon-btn"
-                            onClick={() => removeAvailabilityGroup(group.allBlockIds, group.dayLabel)}
+                            onClick={() =>
+                              removeAvailabilityGroup(
+                                group.allBlockIds,
+                                group.dayLabel,
+                                group.templateGroupId
+                              )
+                            }
                             disabled={isDeleting}
                             aria-label={`Remove shifts for ${group.dayLabel}`}
                             title="Remove these shifts on all listed days"
@@ -1172,6 +1256,75 @@ export default function ProviderSchedulePanel({
             </div>
           );
         })}
+      </section>
+
+      {/* ── Consultation fees by mode ───────────────────────────────────── */}
+      <section className="cm-sched-card" aria-labelledby="cm-fees-title">
+        <header className="cm-sched-card__head">
+          <div className="cm-sched-card__intro">
+            <p className="cm-sched-eyebrow">Practice rates ({roleLabel})</p>
+            <h3 id="cm-fees-title" className="cm-sched-card__title">Mode-specific consultation fees</h3>
+            <p className="cm-sched-card__desc">
+              Set distinct rates for walk-in centre, online consultation, and home visit sessions.
+            </p>
+          </div>
+          <span className={`cm-pill ${fees.length > 0 ? "cm-pill--done" : "cm-pill--waiting"}`}>
+            {fees.length} mode{fees.length === 1 ? "" : "s"} priced
+          </span>
+        </header>
+
+        {fees.length > 0 && (
+          <div className="cm-sched-fee-grid">
+            {MODES.map((m) => {
+              const row = fees.find((f) => f.fee_type === m.value);
+              return (
+                <div key={m.value} className="cm-sched-fee-item">
+                  <span className="cm-sched-fee-item__label">
+                    <Icon as={m.icon} size={14} /> {m.label}
+                  </span>
+                  <strong className="cm-sched-fee-item__val">
+                    {row ? `₹${Number(row.amount).toLocaleString("en-IN")}` : "Not set"}
+                  </strong>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <form onSubmit={handleSaveFee} className="cm-sched-form">
+          <div className="cm-sched-leave-row">
+            <label className="cm-sched-field">
+              <span className="cm-sched-field__label">Consultation mode</span>
+              <select
+                className="cm-input cm-input--select"
+                value={feeForm.fee_type}
+                onChange={(e) => setFeeForm({ ...feeForm, fee_type: e.target.value })}
+              >
+                {MODES.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="cm-sched-field cm-sched-field--grow">
+              <span className="cm-sched-field__label">Fee amount (INR)</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                className="cm-input"
+                value={feeForm.amount}
+                onChange={(e) => setFeeForm({ ...feeForm, amount: e.target.value })}
+                placeholder="e.g. 600"
+                required
+              />
+            </label>
+            <Button type="submit" variant="secondary" loading={savingFee}>
+              <Icon as={IndianRupee} size={16} /> Save fee
+            </Button>
+          </div>
+        </form>
       </section>
 
       {/* ── Leave & blocked dates ───────────────────────────────────────── */}

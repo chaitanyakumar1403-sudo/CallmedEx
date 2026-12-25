@@ -57,6 +57,17 @@ export default function OrganizationDashboard() {
   const [orgDoctors, setOrgDoctors] = useState<any[]>([]);
   const [addDocForm, setAddDocForm] = useState({ doctor_email: "", specialization: "", consultation_fee: "" });
 
+  // Multi-disciplinary Team Members (Physiotherapists, Dietitians, Dentists, Doctors)
+  const [orgMembers, setOrgMembers] = useState<any[]>([]);
+  const [addMemberForm, setAddMemberForm] = useState({
+    member_email: "",
+    member_role: "physiotherapist",
+    specialization: "",
+    consultation_fee: "",
+    walkin_fee: "",
+    home_visit_fee: "",
+  });
+
   // Services
   const [orgServices, setOrgServices] = useState<any[]>([]);
   const [addSvcForm, setAddSvcForm] = useState({
@@ -156,6 +167,17 @@ export default function OrganizationDashboard() {
       });
       const data = await res.json();
       if (data.success) setOrgDoctors(data.doctors || []);
+    } catch (e) { console.error(e); }
+  }, []);
+
+  const fetchMembers = useCallback(async () => {
+    try {
+      const token = getToken();
+      const res = await fetch(`${apiBase}/api/providers/org/members`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) setOrgMembers(data.members || []);
     } catch (e) { console.error(e); }
   }, []);
 
@@ -420,13 +442,14 @@ export default function OrganizationDashboard() {
     fetchProfile();
     fetchBranches();
     fetchDoctors();
+    fetchMembers();
     fetchServices();
     fetchPackages();
     fetchTimings();
     fetchStats();
     fetchPendingBookings();
     fetchOrgBookings();
-  }, [fetchProfile, fetchBranches, fetchDoctors, fetchServices, fetchPackages, fetchTimings, fetchStats, fetchPendingBookings, fetchOrgBookings]);
+  }, [fetchProfile, fetchBranches, fetchDoctors, fetchMembers, fetchServices, fetchPackages, fetchTimings, fetchStats, fetchPendingBookings, fetchOrgBookings]);
 
   // ─── Verification Handler ──────────────────────────────────────────────
 
@@ -537,6 +560,62 @@ export default function OrganizationDashboard() {
       fetchDoctors();
     } catch (e) {
       setStatusMsg("❌ Failed to remove doctor");
+    }
+  };
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg("Adding team member...");
+    try {
+      const token = getToken();
+      const res = await fetch(`${apiBase}/api/providers/org/add-member`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          member_email: addMemberForm.member_email.trim(),
+          member_role: addMemberForm.member_role,
+          specialization: addMemberForm.specialization.trim(),
+          consultation_fee: addMemberForm.consultation_fee ? parseFloat(addMemberForm.consultation_fee) : undefined,
+          walkin_fee: addMemberForm.walkin_fee ? parseFloat(addMemberForm.walkin_fee) : undefined,
+          home_visit_fee: addMemberForm.home_visit_fee ? parseFloat(addMemberForm.home_visit_fee) : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setStatusMsg(`✅ ${data.message}`);
+        setAddMemberForm({
+          member_email: "",
+          member_role: addMemberForm.member_role,
+          specialization: "",
+          consultation_fee: "",
+          walkin_fee: "",
+          home_visit_fee: "",
+        });
+        fetchMembers();
+      } else {
+        setStatusMsg(`❌ ${data.detail || "Failed to add team member"}`);
+      }
+    } catch {
+      setStatusMsg("❌ Network error adding team member");
+    }
+  };
+
+  const handleRemoveMember = async (memberUserId: string) => {
+    try {
+      const token = getToken();
+      const res = await fetch(`${apiBase}/api/providers/org/members/${encodeURIComponent(memberUserId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setStatusMsg("✅ Team member removed");
+        fetchMembers();
+      } else {
+        setStatusMsg(`❌ ${data.detail || "Failed to remove team member"}`);
+      }
+    } catch {
+      setStatusMsg("❌ Failed to remove team member");
     }
   };
 
@@ -721,10 +800,11 @@ export default function OrganizationDashboard() {
   // clinic has neither packages nor a sample workflow. Each type therefore gets
   // its own tab set and its own vocabulary.
   const TAB_MATRIX: Record<string, string[]> = {
-    diagnostic_center: ["overview", "intake", "collectors", "branches", "pending", "services", "timings", "bookings", "profile"],
-    hospital:          ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
-    polyclinic:        ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
-    clinic:            ["overview", "branches", "pending", "doctors", "services", "timings", "bookings", "profile"],
+    diagnostic_center:    ["overview", "intake", "collectors", "branches", "pending", "services", "timings", "bookings", "profile"],
+    physiotherapy_center: ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
+    hospital:             ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
+    polyclinic:           ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
+    clinic:               ["overview", "branches", "pending", "doctors", "services", "timings", "bookings", "profile"],
   };
 
   const servicesLabel = isDiagnosticCentre ? "Tests & Pricing" : "Services & Fees";
@@ -735,7 +815,7 @@ export default function OrganizationDashboard() {
     { id: "intake", label: "Sample Intake", icon: Inbox },
     { id: "collectors", label: "Phlebotomy Team", icon: Users2 },
     { id: "pending", label: `Pending Review${pendingBookings.length > 0 ? ` (${pendingBookings.length})` : ""}`, icon: Bell },
-    { id: "doctors", label: `Doctors (${orgDoctors.length})`, icon: Stethoscope },
+    { id: "doctors", label: orgType === "physiotherapy_center" ? `Team (${orgMembers.length + orgDoctors.length})` : `Doctors (${orgDoctors.length})`, icon: Stethoscope },
     { id: "services", label: `${servicesLabel} (${orgServices.length})`, icon: TestTubes },
     { id: "packages", label: `Packages (${orgPackages.length})`, icon: Package },
     { id: "timings", label: "Timings", icon: Clock },
@@ -2138,6 +2218,142 @@ export default function OrganizationDashboard() {
                 </div>
               </div>
             )}
+
+            {/* Multi-Disciplinary Team Members (Physiotherapists, Dietitians, Dentists, Doctors) */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, marginTop: 24 }}>
+              <div style={{ backgroundColor: "white", borderRadius: 12, padding: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+                <h3 style={{ margin: "0 0 8px 0", color: "#475569", fontSize: "1rem" }}>
+                  Add Specialist Member (Physio / Dietitian / Dentist / Doctor)
+                </h3>
+                <p style={{ color: "#94a3b8", fontSize: "0.85rem", marginBottom: 16 }}>
+                  Link any verified CallMedex specialist to your organization&apos;s multi-disciplinary team.
+                </p>
+                <form onSubmit={handleAddMember}>
+                  <div style={{ marginBottom: 12 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 600, color: "#475569", fontSize: "0.82rem" }}>Role</label>
+                    <select
+                      value={addMemberForm.member_role}
+                      onChange={e => setAddMemberForm({ ...addMemberForm, member_role: e.target.value })}
+                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.9rem" }}
+                    >
+                      <option value="physiotherapist">Physiotherapist</option>
+                      <option value="doctor">Doctor</option>
+                      <option value="dietitian">Dietitian</option>
+                      <option value="dentist">Dentist</option>
+                    </select>
+                  </div>
+                  <div style={{ marginBottom: 12 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 600, color: "#475569", fontSize: "0.82rem" }}>Registered Email</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="specialist@example.com"
+                      value={addMemberForm.member_email}
+                      onChange={e => setAddMemberForm({ ...addMemberForm, member_email: e.target.value })}
+                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.9rem" }}
+                    />
+                  </div>
+                  <div style={{ marginBottom: 12 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 600, color: "#475569", fontSize: "0.82rem" }}>Specialization</label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Orthopedic Rehab, Sports Physio"
+                      value={addMemberForm.specialization}
+                      onChange={e => setAddMemberForm({ ...addMemberForm, specialization: e.target.value })}
+                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.9rem" }}
+                    />
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="Online ₹"
+                      value={addMemberForm.consultation_fee}
+                      onChange={e => setAddMemberForm({ ...addMemberForm, consultation_fee: e.target.value })}
+                      style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="Walk-in ₹"
+                      value={addMemberForm.walkin_fee}
+                      onChange={e => setAddMemberForm({ ...addMemberForm, walkin_fee: e.target.value })}
+                      style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      placeholder="Home ₹"
+                      value={addMemberForm.home_visit_fee}
+                      onChange={e => setAddMemberForm({ ...addMemberForm, home_visit_fee: e.target.value })}
+                      style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #d1d5db", fontSize: "0.85rem" }}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    style={{
+                      width: "100%", backgroundColor: "#0284c7", color: "white", border: "none",
+                      padding: "11px", borderRadius: 8, fontWeight: 700, cursor: "pointer", fontSize: "0.9rem",
+                    }}
+                  >
+                    + Add Team Member
+                  </button>
+                </form>
+              </div>
+
+              <div style={{ backgroundColor: "white", borderRadius: 12, padding: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+                <h3 style={{ margin: "0 0 16px 0", color: "#475569", fontSize: "1rem" }}>
+                  Multi-Disciplinary Team ({orgMembers.length})
+                </h3>
+                {orgMembers.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: 32, color: "#94a3b8", fontSize: "0.88rem" }}>
+                    No additional specialists linked yet.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {orgMembers.map(member => (
+                      <div
+                        key={member.id || member.member_user_id}
+                        style={{
+                          padding: "12px 14px", backgroundColor: "#f8fafc", borderRadius: 10,
+                          border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: "#1e293b", fontSize: "0.95rem" }}>
+                            {member.name || member.email || "Specialist"}{" "}
+                            <span style={{
+                              fontSize: "0.68rem", fontWeight: 700, padding: "2px 8px", borderRadius: 999,
+                              background: "#e0f2fe", color: "#0369a1", textTransform: "uppercase", marginLeft: 4,
+                            }}>
+                              {member.member_role}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "0.8rem", color: "#64748b", marginTop: 2 }}>
+                            {member.specialization || "General"} · {member.email}
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: "#059669", marginTop: 2, fontWeight: 600 }}>
+                            {member.consultation_fee != null ? `Online ₹${member.consultation_fee}` : ""}
+                            {member.walkin_fee != null ? ` · Walk-in ₹${member.walkin_fee}` : ""}
+                            {member.home_visit_fee != null ? ` · Home ₹${member.home_visit_fee}` : ""}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(member.member_user_id)}
+                          style={{
+                            backgroundColor: "#fef2f2", color: "#dc2626", border: "1px solid #fecaca",
+                            padding: "6px 12px", borderRadius: 6, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 

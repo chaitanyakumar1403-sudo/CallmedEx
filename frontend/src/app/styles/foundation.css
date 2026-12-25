@@ -9655,3 +9655,1249 @@ input[type="radio"] {
 @media (max-width: 420px) {
   .cm-sched-grid-2--tight { grid-template-columns: 1fr; }
 }
+
+/* ── Physiotherapy Booking, Tele-Rehab Workstation & Protocol (.cm-pt-*, .cm-rehab-*, .cm-tr-*) ── */
+.cm-pt-role-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-2);
+}
+.cm-pt-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 var(--cm-4);
+  border-radius: var(--cm-radius-pill);
+  border: 1px solid var(--cm-line-strong);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+  font-size: var(--cm-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+.cm-pt-role-pill--active {
+  border-color: var(--cm-navy);
+  background: var(--cm-active-bg);
+  color: var(--cm-active);
+}
+.cm-pt-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--cm-3);
+}
+.cm-pt-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--cm-3);
+}
+.cm-pt-option {
+  text-align: left;
+  padding: var(--cm-4);
+  border-radius: var(--cm-radius);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 44px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.cm-pt-option--active {
+  border: 2px solid var(--cm-active);
+  background: var(--cm-active-bg);
+}
+.cm-pt-option__title {
+  font-size: var(--cm-text-sm);
+  font-weight: 800;
+  color: var(--cm-ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cm-pt-option__sub {
+  font-size: var(--cm-text-xs);
+  color: var(--cm-ink-3);
+  line-height: 1.45;
+}
+.cm-pt-option__price {
+  font-size: var(--cm-text-sm);
+  font-weight: 800;
+  color: var(--cm-navy);
+  margin-top: auto;
+  font-variant-numeric: tabular-nums;
+}
+.cm-pt-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--cm-text-xs);
+  color: var(--cm-ink-3);
+}
+.cm-pt-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--cm-radius);
+  object-fit: cover;
+  border: 1px solid var(--cm-line);
+  flex-shrink: 0;
+}
+.cm-pt-avatar--initials {
+  background: var(--cm-active-bg);
+  color: var(--cm-active);
+  border: 1px solid var(--cm-active-line);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: var(--cm-text-base);
+}
+.cm-pt-provider-head {
+  display: flex;
+  gap: var(--cm-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.cm-pt-provider-main {
+  display: flex;
+  gap: var(--cm-3);
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.cm-pt-provider-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cm-pt-provider-price {
+  text-align: right;
+  flex-shrink: 0;
+}
+.cm-pt-calendar-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  -webkit-overflow-scrolling: touch;
+}
+.cm-pt-day-chip {
+  flex: 0 0 auto;
+  min-width: 68px;
+  min-height: 62px;
+  padding: 8px 10px;
+  border-radius: var(--cm-radius);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: var(--cm-text-xs);
+}
+.cm-pt-day-chip--active {
+  border: 2px solid var(--cm-active);
+  background: var(--cm-active-bg);
+  color: var(--cm-active);
+}
+.cm-pt-day-chip--empty {
+  background: var(--cm-surface-3);
+  color: var(--cm-ink-faint);
+}
+.cm-pt-day-chip__num {
+  font-size: var(--cm-text-base);
+  font-weight: 800;
+  line-height: 1.1;
+}
+.cm-pt-day-chip__slots {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--cm-done);
+}
+.cm-pt-day-chip--empty .cm-pt-day-chip__slots {
+  color: var(--cm-ink-faint);
+}
+.cm-pt-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 104px), 1fr));
+  gap: 8px;
+}
+.cm-pt-slot-btn {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line-strong);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+  font-size: var(--cm-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+.cm-pt-slot-btn--active {
+  border: 2px solid var(--cm-active);
+  background: var(--cm-active-bg);
+  color: var(--cm-active);
+}
+.cm-pt-slot-btn:disabled {
+  background: var(--cm-surface-3);
+  color: var(--cm-ink-faint);
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+.cm-pt-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--cm-3) var(--cm-4);
+  border-radius: var(--cm-radius);
+  font-size: var(--cm-text-xs);
+  line-height: 1.5;
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface-2);
+  color: var(--cm-ink-2);
+}
+.cm-pt-banner--warn {
+  background: var(--cm-waiting-bg);
+  border-color: var(--cm-waiting-line);
+  color: var(--cm-waiting);
+}
+.cm-pt-banner--error {
+  background: var(--cm-urgent-bg);
+  border-color: var(--cm-urgent-line);
+  color: var(--cm-urgent);
+}
+.cm-pt-banner--ok {
+  background: var(--cm-done-bg);
+  border-color: var(--cm-done-line);
+  color: var(--cm-done);
+}
+.cm-pt-banner--info {
+  background: var(--cm-active-bg);
+  border-color: var(--cm-active-line);
+  color: var(--cm-active);
+}
+.cm-pt-policy-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--cm-text-xs);
+  color: var(--cm-ink-2);
+  line-height: 1.6;
+}
+.cm-pt-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-2);
+  align-items: center;
+  justify-content: space-between;
+}
+.cm-pt-field-label {
+  display: block;
+  font-size: var(--cm-text-xs);
+  font-weight: 700;
+  color: var(--cm-ink-2);
+  margin-bottom: 6px;
+}
+.cm-pt-input,
+.cm-pt-textarea,
+.cm-pt-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line-strong);
+  background: var(--cm-surface);
+  color: var(--cm-ink);
+  font-size: var(--cm-text-sm);
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.cm-pt-textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+.cm-pt-series-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+}
+.cm-pt-series-item {
+  padding: 10px 12px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface-2);
+  font-size: var(--cm-text-xs);
+}
+.cm-pt-guardian-box {
+  padding: var(--cm-3);
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-active-line);
+  background: var(--cm-active-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-pt-link-code {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: var(--cm-text-xs);
+  word-break: break-all;
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  padding: 8px 10px;
+  border-radius: var(--cm-radius-sm);
+  color: var(--cm-ink);
+}
+.cm-pt-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--cm-navy-deep);
+  background: color-mix(in srgb, var(--cm-navy-deep) 76%, transparent);
+  z-index: 10500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.cm-pt-modal-panel {
+  width: 100%;
+  max-width: 780px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  border-radius: var(--cm-radius-lg);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+}
+.cm-pt-stars {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cm-pt-star-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line-strong);
+  background: var(--cm-surface);
+  color: var(--cm-ink-faint);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cm-pt-star-btn--active {
+  border-color: var(--cm-waiting-line);
+  background: var(--cm-waiting-bg);
+  color: var(--cm-waiting);
+}
+
+/* Rehab Protocol View */
+.cm-rehab-card {
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-lg);
+  overflow: hidden;
+  color: var(--cm-ink);
+}
+.cm-rehab-head {
+  background: var(--cm-navy);
+  color: var(--cm-surface);
+  padding: var(--cm-5);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--cm-3);
+}
+.cm-rehab-head__title {
+  margin: 0;
+  font-size: var(--cm-text-lg);
+  font-weight: 800;
+  color: var(--cm-surface);
+}
+.cm-rehab-head__sub {
+  margin: 4px 0 0;
+  font-size: var(--cm-text-xs);
+  color: var(--cm-surface-3);
+}
+.cm-rehab-body {
+  padding: var(--cm-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-4);
+}
+.cm-rehab-section {
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius);
+  padding: var(--cm-4);
+  background: var(--cm-surface-2);
+}
+.cm-rehab-section__title {
+  margin: 0 0 10px;
+  font-size: var(--cm-text-sm);
+  font-weight: 800;
+  color: var(--cm-navy);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cm-rehab-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: var(--cm-2);
+}
+.cm-rehab-metric {
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-sm);
+  padding: 10px 12px;
+}
+.cm-rehab-metric__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--cm-ink-3);
+  text-transform: uppercase;
+}
+.cm-rehab-metric__val {
+  font-size: var(--cm-text-base);
+  font-weight: 800;
+  color: var(--cm-ink);
+  margin-top: 2px;
+}
+.cm-rehab-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.cm-rehab-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 520px;
+  font-size: var(--cm-text-xs);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-sm);
+}
+.cm-rehab-table th,
+.cm-rehab-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--cm-line);
+  text-align: left;
+  vertical-align: top;
+}
+.cm-rehab-table th {
+  background: var(--cm-surface-3);
+  color: var(--cm-ink-2);
+  font-weight: 800;
+}
+.cm-rehab-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--cm-radius-pill);
+  background: var(--cm-surface-3);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.cm-rehab-bar__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: var(--cm-surface-3);
+  border-radius: var(--cm-radius-pill);
+  accent-color: var(--cm-active);
+}
+.cm-rehab-bar__fill::-webkit-progress-bar {
+  background: var(--cm-surface-3);
+  border-radius: var(--cm-radius-pill);
+}
+.cm-rehab-bar__fill::-webkit-progress-value {
+  background: var(--cm-active);
+  border-radius: var(--cm-radius-pill);
+}
+.cm-rehab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-2);
+  padding: var(--cm-4) var(--cm-5);
+  border-top: 1px solid var(--cm-line);
+  background: var(--cm-surface-2);
+}
+
+/* Dedicated Tele-Rehab Consultation Room (.cm-tr-*) */
+.cm-tr-page {
+  min-height: 100vh;
+  background: var(--cm-surface-2);
+  color: var(--cm-ink);
+}
+.cm-tr-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--cm-surface);
+  border-bottom: 1px solid var(--cm-line);
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cm-tr-header__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cm-tr-layout {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--cm-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--cm-4);
+  align-items: start;
+}
+@media (max-width: 1024px) {
+  .cm-tr-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cm-tr-panel {
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-lg);
+  padding: var(--cm-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-3);
+}
+.cm-tr-video-frame {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--cm-radius);
+  overflow: hidden;
+  border: 1px solid var(--cm-line);
+  background: var(--cm-navy-deep);
+}
+.cm-tr-video-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.cm-tr-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--cm-line);
+  padding-bottom: 10px;
+}
+.cm-tr-tab {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface-2);
+  color: var(--cm-ink-2);
+  font-size: var(--cm-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cm-tr-tab--active {
+  background: var(--cm-navy);
+  color: var(--cm-surface);
+  border-color: var(--cm-navy);
+}
+.cm-tr-trend-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--cm-radius-sm);
+  border: 1px solid var(--cm-line);
+  background: var(--cm-surface-2);
+  font-size: var(--cm-text-xs);
+}
+.cm-tr-ex-item {
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-sm);
+  padding: 12px;
+  background: var(--cm-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-tr-ex-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr));
+  gap: 8px;
+}
+.cm-tr-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cm-tr-chip {
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: var(--cm-radius-pill);
+  border: 1px solid var(--cm-line-strong);
+  background: var(--cm-surface);
+  color: var(--cm-ink-2);
+  font-size: var(--cm-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cm-tr-chip--active {
+  border-color: var(--cm-active);
+  background: var(--cm-active-bg);
+  color: var(--cm-active);
+}
+.cm-tr-attach-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--cm-line);
+  border-radius: var(--cm-radius-sm);
+  background: var(--cm-surface-2);
+  font-size: var(--cm-text-xs);
+}
+.cm-tr-attach-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--cm-radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--cm-line);
+  flex-shrink: 0;
+}
+.cm-tr-svg {
+  width: 100%;
+  height: 120px;
+  display: block;
+}
+@media print {
+  .cm-rehab-actions,
+  .cm-tr-header {
+    display: none;
+  }
+}
+
+/* ─── Phase 6: Physiotherapist Console, Roster, Verification & Fees ─── */
+.cm-sched-fee-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.cm-sched-fee-item {
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--cm-surface-2, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cm-sched-fee-item__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--cm-ink-3, #64748b);
+  font-weight: 600;
+}
+.cm-sched-fee-item__val {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--cm-ink, #0f172a);
+}
+
+.cm-physio-console-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+}
+.cm-physio-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cm-physio-badge-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  cursor: pointer;
+}
+.cm-physio-badge-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+.cm-physio-spec-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.cm-physio-spec-chip {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+.cm-physio-kpi-body {
+  min-width: 0;
+  flex: 1;
+}
+.cm-physio-kpi-card--btn {
+  text-align: left;
+  width: 100%;
+  font: inherit;
+  cursor: pointer;
+}
+.cm-physio-kpi-sub-ok {
+  color: var(--cm-done, #059669);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cm-physio-inline-btn {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  margin-left: 8px;
+}
+.cm-physio-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+.cm-physio-search-wrap .cm-physio-search-box {
+  width: 100%;
+  min-width: 0;
+}
+.cm-physio-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cm-physio-session-card {
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: var(--cm-surface, #ffffff);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+  min-width: 0;
+}
+.cm-physio-session-main {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.cm-physio-session-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cm-physio-patient-name {
+  font-weight: 800;
+  font-size: 1rem;
+  color: var(--cm-ink, #0f172a);
+}
+.cm-physio-patient-meta {
+  font-size: 0.76rem;
+  color: var(--cm-ink-3, #64748b);
+}
+.cm-physio-session-cond {
+  font-size: 0.86rem;
+  color: var(--cm-ink-2, #475569);
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.cm-physio-session-meta {
+  font-size: 0.76rem;
+  color: var(--cm-ink-3, #64748b);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cm-physio-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.cm-physio-session-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cm-physio-link-btn {
+  text-decoration: none;
+}
+.cm-physio-empty {
+  padding: 36px 20px;
+  text-align: center;
+}
+.cm-physio-empty__icon {
+  color: var(--cm-line-strong, #cbd5e1);
+  margin: 0 auto 10px;
+}
+.cm-physio-empty__title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--cm-ink, #0f172a);
+  margin: 0 0 4px;
+}
+.cm-physio-empty__body {
+  font-size: 0.84rem;
+  color: var(--cm-ink-3, #64748b);
+  margin: 0;
+}
+.cm-physio-panel-pad {
+  padding: 20px;
+}
+.cm-physio-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.cm-physio-panel-title {
+  margin: 0 0 4px;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--cm-ink, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cm-physio-panel-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--cm-ink-3, #64748b);
+}
+.cm-physio-studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 20px;
+}
+.cm-physio-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cm-physio-form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+}
+.cm-physio-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 10px;
+}
+.cm-physio-label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--cm-ink-2, #475569);
+  margin-bottom: 4px;
+}
+.cm-physio-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--cm-ink, #0f172a);
+  cursor: pointer;
+}
+.cm-physio-check-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #0284c7;
+}
+.cm-physio-ex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cm-physio-ex-row {
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--cm-surface-2, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-physio-ex-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cm-physio-ex-nums {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
+  gap: 8px;
+}
+.cm-physio-rom-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--cm-ink-3, #64748b);
+  margin-bottom: 4px;
+}
+.cm-physio-rom-pct {
+  font-weight: 700;
+  color: #0284c7;
+}
+.cm-physio-rom-pct--high {
+  color: #059669;
+}
+.cm-physio-rom-meter {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  display: block;
+  appearance: none;
+  border: none;
+}
+.cm-physio-rom-meter::-webkit-progress-bar {
+  background: #e2e8f0;
+  border-radius: 999px;
+}
+.cm-physio-rom-meter::-webkit-progress-value {
+  background: #0284c7;
+  border-radius: 999px;
+}
+.cm-physio-rom-meter::-moz-progress-bar {
+  background: #0284c7;
+  border-radius: 999px;
+}
+.cm-physio-progress-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.cm-physio-stat-mini {
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--cm-surface-2, #f8fafc);
+}
+.cm-physio-stat-mini__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--cm-ink-3, #64748b);
+  text-transform: uppercase;
+}
+.cm-physio-stat-mini__val {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--cm-ink, #0f172a);
+  margin-top: 2px;
+}
+.cm-physio-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.cm-physio-table th {
+  text-align: left;
+  padding: 9px 10px;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--cm-ink-3, #64748b);
+  border-bottom: 2px solid var(--cm-line, #e2e8f0);
+  white-space: nowrap;
+}
+.cm-physio-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--cm-line, #e2e8f0);
+  color: var(--cm-ink, #0f172a);
+  vertical-align: top;
+}
+.cm-physio-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.cm-physio-scope-card {
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--cm-surface-2, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cm-physio-scope-split {
+  font-size: 0.75rem;
+  color: var(--cm-done, #059669);
+  font-weight: 700;
+}
+.cm-physio-scope-row {
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--cm-surface, #ffffff);
+}
+.cm-physio-scope-row--active {
+  border-color: #7dd3fc;
+  background: #f0f9ff;
+}
+.cm-physio-scope-row__info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.cm-physio-scope-row__name {
+  font-weight: 800;
+  color: var(--cm-ink, #0f172a);
+  font-size: 0.92rem;
+}
+.cm-physio-scope-row__meta {
+  font-size: 0.75rem;
+  color: var(--cm-ink-3, #64748b);
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.cm-physio-scope-row__price {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cm-physio-price-input {
+  width: 96px;
+}
+.cm-physio-split-col {
+  text-align: right;
+  min-width: 120px;
+  font-size: 0.76rem;
+  color: var(--cm-ink-3, #64748b);
+}
+.cm-physio-split-net {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--cm-done, #059669);
+}
+.cm-physio-roster-card {
+  margin-top: 18px;
+}
+.cm-physio-wallet-kpi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.cm-physio-wallet-tx-credit {
+  color: #059669;
+  font-weight: 700;
+}
+.cm-physio-wallet-tx-debit {
+  color: #dc2626;
+  font-weight: 700;
+}
+.cm-physio-verify-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.cm-physio-verify-full {
+  grid-column: 1 / -1;
+}
+.cm-physio-verify-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.cm-physio-verify-card__title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cm-physio-verify-card__title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--cm-ink, #0f172a);
+}
+.cm-physio-verify-card__desc {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: var(--cm-ink-3, #64748b);
+  line-height: 1.45;
+}
+.cm-physio-verify-card__meta {
+  margin: 0 0 10px;
+  font-size: 0.76rem;
+  color: var(--cm-ink-2, #475569);
+  overflow-wrap: anywhere;
+}
+.cm-physio-verify-card__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cm-physio-verify-card__controls .cm-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.cm-physio-verify-result {
+  margin-top: 10px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+}
+.cm-physio-verify-result--ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+.cm-physio-verify-result--err {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+.cm-physio-verify-result__msg {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 600;
+}
+.cm-physio-verify-checks {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 0.75rem;
+}
+.cm-physio-verify-check--ok {
+  color: #065f46;
+}
+.cm-physio-verify-check--fail {
+  color: #991b1b;
+}
+.cm-physio-actions-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cm-physio-full-btn {
+  width: 100%;
+  justify-content: center;
+}
+.cm-physio-vas-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.cm-physio-tab-spacer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cm-physio-curve-svg {
+  width: 100%;
+  height: 150px;
+  display: block;
+  margin-bottom: 14px;
+  background: var(--cm-surface-2, #f8fafc);
+  border: 1px solid var(--cm-line, #e2e8f0);
+  border-radius: 10px;
+}
+.cm-physio-protocol-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.cm-physio-card-gap {
+  margin-top: 16px;
+}
+@media (max-width: 640px) {
+  .cm-physio-console-header {
+    padding: 16px;
+  }
+  .cm-physio-session-card {
+    padding: 14px;
+  }
+  .cm-physio-panel-pad {
+    padding: 14px;
+  }
+}

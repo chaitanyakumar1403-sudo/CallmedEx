@@ -70,8 +70,8 @@ def test_resolve_provider_fee_doctor():
         fee = _resolve_provider_fee("doc-profile-or-user-id", "doctor", "teleconsultation")
 
     assert fee == 750.0
-    mock_supabase.table.assert_called_with("doctors")
-    mock_query.or_.assert_called_with("user_id.eq.doc-profile-or-user-id,id.eq.doc-profile-or-user-id")
+    mock_supabase.table.assert_any_call("doctors")
+    mock_query.or_.assert_any_call("user_id.eq.doc-profile-or-user-id,id.eq.doc-profile-or-user-id")
 
 
 @pytest.mark.asyncio

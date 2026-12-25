@@ -197,12 +197,17 @@ export default function HomePage() {
                   Doorstep Nursing &amp; Therapy
                 </h3>
                 <p style={{ margin: 0, fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-2)", lineHeight: 1.5 }}>
-                  Sterile wound dressing, post-op IV infusions, and bedside physiotherapy mobilizations dispatched to your residence.
+                  Sterile wound dressing, post-op IV infusions, and bedside or tele-rehab physiotherapy with verified specialists.
                 </p>
               </div>
-              <Link href="/booking?type=home_collection" className="cm-btn cm-btn--secondary cm-btn--sm" style={{ marginTop: 20, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-                Book Home Visit <ArrowRight size={14} />
-              </Link>
+              <div style={{ marginTop: 20, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/booking/nurse" className="cm-btn cm-btn--secondary cm-btn--sm" style={{ flex: "1 1 110px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
+                  Home Nursing <ArrowRight size={13} />
+                </Link>
+                <Link href="/booking/therapy?role=physiotherapist" className="cm-btn cm-btn--primary cm-btn--sm" style={{ flex: "1 1 120px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}>
+                  Physiotherapy <ArrowRight size={13} />
+                </Link>
+              </div>
             </div>
           </div>
         </div>

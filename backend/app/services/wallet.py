@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 VALID_REASONS = {
     "collection_payout", "service_payout", "incentive",
     "penalty", "adjustment", "settlement", "reversal",
+    "refund_clawback",
 }
 
 
@@ -94,20 +95,21 @@ class WalletService:
         reason: str,
         sample_id: Optional[str] = None,
         booking_id: Optional[str] = None,
+        settlement_id: Optional[str] = None,
         notes: str = "",
         created_by: Optional[str] = None,
     ) -> dict:
         """
         Credit the provider's wallet.
 
-        Idempotent for sample-linked credits: the database carries a partial
-        unique index on (sample_id, reason) for credits, so a retried handover
-        acceptance raises a duplicate-key error instead of paying twice. That is
-        treated as success, because the money is already there.
+        Idempotent for sample-linked AND booking-linked (`service_payout`) credits:
+        prevents retried handover acceptances or double session completions from
+        ever paying twice.
         """
         return WalletService._write(
             provider_user_id, "credit", amount, reason,
             sample_id=sample_id, booking_id=booking_id,
+            settlement_id=settlement_id,
             notes=notes, created_by=created_by,
         )
 
@@ -118,6 +120,7 @@ class WalletService:
         reason: str,
         sample_id: Optional[str] = None,
         booking_id: Optional[str] = None,
+        settlement_id: Optional[str] = None,
         notes: str = "",
         created_by: Optional[str] = None,
     ) -> dict:
@@ -125,6 +128,7 @@ class WalletService:
         return WalletService._write(
             provider_user_id, "debit", amount, reason,
             sample_id=sample_id, booking_id=booking_id,
+            settlement_id=settlement_id,
             notes=notes, created_by=created_by,
         )
 
@@ -136,6 +140,7 @@ class WalletService:
         reason: str,
         sample_id: Optional[str] = None,
         booking_id: Optional[str] = None,
+        settlement_id: Optional[str] = None,
         notes: str = "",
         created_by: Optional[str] = None,
     ) -> dict:
@@ -155,6 +160,87 @@ class WalletService:
 
         WalletService.ensure_wallet(provider_user_id)
 
+        # Idempotent guard for settlement debits (protect against retried confirm-transfer
+        # on both task21 DBs with settlement_id and pre-task21 DBs using [settlement:<id>] tag).
+        if settlement_id and direction == "debit" and reason == "settlement":
+            settlement_tag = f"[settlement:{settlement_id}]"
+            try:
+                existing_rows = _rows(
+                    supabase.table("wallet_transactions")
+                    .select("id, amount, settlement_id, notes")
+                    .eq("provider_user_id", provider_user_id)
+                    .eq("reason", "settlement")
+                    .eq("direction", "debit")
+                    .execute()
+                )
+            except Exception as chk_err:
+                err_l = str(chk_err).lower()
+                if "settlement_id" in err_l and ("pgrst204" in err_l or "42703" in err_l or "does not exist" in err_l or "could not find" in err_l):
+                    try:
+                        existing_rows = _rows(
+                            supabase.table("wallet_transactions")
+                            .select("id, amount, notes")
+                            .eq("provider_user_id", provider_user_id)
+                            .eq("reason", "settlement")
+                            .eq("direction", "debit")
+                            .execute()
+                        )
+                    except Exception as inner_err:
+                        logger.warning(f"Wallet settlement idempotency pre-check failed for {settlement_id}: {inner_err}")
+                        existing_rows = []
+                else:
+                    logger.warning(f"Wallet settlement idempotency pre-check failed for {settlement_id}: {chk_err}")
+                    existing_rows = []
+
+            for ex in existing_rows:
+                if (
+                    str(ex.get("settlement_id") or "") == str(settlement_id)
+                    or settlement_tag in str(ex.get("notes") or "")
+                ):
+                    logger.info(
+                        f"Wallet debit already recorded for settlement={settlement_id}; "
+                        f"treating as idempotent success"
+                    )
+                    return {
+                        "success": True,
+                        "duplicate": True,
+                        "transaction_id": ex.get("id"),
+                        "amount": _num(ex.get("amount")),
+                        "message": "Already recorded settlement debit",
+                    }
+
+        # Idempotent guard for booking-linked service payouts (double completion safety)
+        # and refund clawbacks (never double-debit on retried refund webhook/request).
+        if booking_id and (
+            (direction == "credit" and reason == "service_payout")
+            or (direction == "debit" and reason == "refund_clawback")
+        ):
+            try:
+                existing_tx = _rows(
+                    supabase.table("wallet_transactions")
+                    .select("id, amount")
+                    .eq("provider_user_id", provider_user_id)
+                    .eq("booking_id", booking_id)
+                    .eq("reason", reason)
+                    .eq("direction", direction)
+                    .limit(1)
+                    .execute()
+                )
+                if existing_tx:
+                    logger.info(
+                        f"Wallet {direction} already recorded for booking={booking_id} "
+                        f"reason={reason}; treating as idempotent success"
+                    )
+                    return {
+                        "success": True,
+                        "duplicate": True,
+                        "transaction_id": existing_tx[0].get("id"),
+                        "amount": _num(existing_tx[0].get("amount")),
+                        "message": f"Already recorded {reason} for this booking",
+                    }
+            except Exception as chk_err:
+                logger.warning(f"Wallet booking idempotency pre-check failed for {booking_id}: {chk_err}")
+
         tx_id = str(uuid.uuid4())
         record = {
             "id": tx_id,
@@ -168,23 +254,61 @@ class WalletService:
             "created_by": created_by,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
+        if settlement_id is not None:
+            record["settlement_id"] = settlement_id
 
         try:
             supabase.table("wallet_transactions").insert(record).execute()
         except Exception as e:
-            # 23505 = unique_violation on (sample_id, reason). Already paid.
-            if "23505" in str(e) or "duplicate key" in str(e).lower():
+            err_str = str(e)
+            err_lower = err_str.lower()
+            # Pre-task21 schema fallback: drop settlement_id if the column does not exist yet.
+            # The deterministic [settlement:<id>] tag remains in `notes`.
+            if (
+                settlement_id is not None
+                and "settlement_id" in err_lower
+                and (
+                    "pgrst204" in err_lower
+                    or "42703" in err_lower
+                    or "does not exist" in err_lower
+                    or "could not find" in err_lower
+                )
+            ):
+                fallback_record = {k: v for k, v in record.items() if k != "settlement_id"}
+                try:
+                    supabase.table("wallet_transactions").insert(fallback_record).execute()
+                except Exception as fe:
+                    if "23505" in str(fe) or "duplicate key" in str(fe).lower():
+                        logger.info(
+                            f"Wallet {direction} already recorded for settlement={settlement_id}; "
+                            f"treating as success"
+                        )
+                        return {
+                            "success": True,
+                            "duplicate": True,
+                            "message": "Already recorded settlement debit",
+                        }
+                    logger.error(f"Wallet {direction} failed for {provider_user_id}: {fe}")
+                    return {"success": False, "message": str(fe)}
+            # 23505 = unique_violation on (sample_id, reason), (booking_id, reason), or (settlement_id).
+            elif "23505" in err_str or "duplicate key" in err_lower:
                 logger.info(
-                    f"Wallet {direction} already recorded for sample={sample_id} "
-                    f"reason={reason}; treating as success"
+                    f"Wallet {direction} already recorded for sample={sample_id} booking={booking_id} "
+                    f"settlement={settlement_id} reason={reason}; treating as success"
+                )
+                msg = (
+                    "Already recorded settlement debit"
+                    if settlement_id and reason == "settlement"
+                    else ("Already credited for this booking" if booking_id else "Already credited for this sample")
                 )
                 return {
                     "success": True,
                     "duplicate": True,
-                    "message": "Already credited for this sample",
+                    "message": msg,
                 }
-            logger.error(f"Wallet {direction} failed for {provider_user_id}: {e}")
-            return {"success": False, "message": str(e)}
+            else:
+                logger.error(f"Wallet {direction} failed for {provider_user_id}: {e}")
+                return {"success": False, "message": err_str}
 
         balance = WalletService.recompute_balance(provider_user_id)
 
@@ -289,6 +413,8 @@ class WalletService:
             "balance": _num(wallet.get("balance")),
             "lifetime_earned": _num(wallet.get("lifetime_earned")),
             "lifetime_paid": _num(wallet.get("lifetime_paid")),
+            "pending_settlement": max(0.0, _num(wallet.get("balance"))),
+            "settled_amount": _num(wallet.get("lifetime_paid")),
             "on_hold": bool(wallet.get("on_hold")),
             "hold_reason": wallet.get("hold_reason") or "",
             "last_settled_at": wallet.get("last_settled_at"),

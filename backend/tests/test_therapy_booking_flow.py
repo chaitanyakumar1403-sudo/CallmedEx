@@ -114,12 +114,24 @@ class _SlotDB:
     def lte(self, col, val):
         return self
 
+    def or_(self, *a, **k):
+        return self
+
+    def limit(self, *a, **k):
+        return self
+
     def execute(self):
         class R:
             pass
 
         r = R()
-        if self._table == "doctor_blocked_dates":
+        if self._table == "users":
+            r.data = [{"id": "usr-pt-1", "email": "real.pt@example.com", "role": "physiotherapist", "is_active": True}]
+        elif self._table == "physiotherapists":
+            r.data = [{"id": "pt-1", "user_id": "usr-pt-1", "verification_status": "verified"}]
+        elif self._table == "provider_settings":
+            r.data = [{"provider_user_id": "usr-pt-1", "is_listed": True}]
+        elif self._table == "doctor_blocked_dates":
             r.data = []
         elif self._table == "doctor_availability":
             rows = [

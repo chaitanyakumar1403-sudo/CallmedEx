@@ -419,6 +419,856 @@ export const dispatchAPI = {
     api.post(`/dispatch/${dispatchId}/cancel`),
   triggerEmergencySOS: (payload: { lat: number; lng: number; address: string; note?: string }) =>
     api.post('/dispatch/emergency-sos', payload),
+  shareGuardianLink: (bookingId: string) =>
+    api.post<{
+      success: boolean;
+      token: string;
+      share_url: string;
+      expires_in_hours: number;
+      message: string;
+    }>(`/dispatch/track/${encodeURIComponent(bookingId)}/share`),
+};
+
+// ─── Physiotherapy, Provider Scope & Wallet Types & APIs (Phases 1–4) ─────
+export type PhysioMode = 'online' | 'home_visit' | 'in_person';
+export type PhysioRepeatFrequency = 'daily' | 'alternate_days' | 'weekdays' | 'twice_weekly' | 'weekly';
+export type PhysioSide = 'left' | 'right' | 'bilateral' | 'central' | 'unspecified';
+export type PhysioAssessmentType = 'initial' | 'progress' | 'discharge' | 'home_session' | 'tele_rehab';
+
+export interface PhysioCommercialSplit {
+  platform_fee_pct: number;
+  provider_share_pct: number;
+}
+
+export interface PhysioServiceItem {
+  id: string;
+  category: string;
+  service_name: string;
+  modality: string;
+  duration: string;
+  duration_minutes: number;
+  benchmark_price: number;
+  price: number;
+  custom_price: number;
+  platform_fee_pct: number;
+  platform_fee_amount: number;
+  provider_share_amount: number;
+  description: string;
+  supports_repeat: boolean;
+}
+
+export interface PhysioServicesResponse {
+  success: boolean;
+  services: PhysioServiceItem[];
+  commercial_split: PhysioCommercialSplit;
+}
+
+export interface PhysioProviderPreview {
+  provider_id: string;
+  user_id: string;
+  profile_id?: string | null;
+  name: string;
+  qualification: string;
+  specializations: string[];
+  years_of_experience: number;
+  languages_spoken: string[];
+  clinic_center_name: string;
+  city: string;
+  district: string;
+  distance_km: number | null;
+  eta_minutes: number | null;
+  location_source: string;
+  service_radius_km: number | null;
+  consultation_fee: number | null;
+  walkin_fee: number | null;
+  home_visit_fee: number | null;
+  rating: number | null;
+  rating_count: number;
+  is_online: boolean;
+}
+
+export interface PhysioCoverageSlot {
+  time: string;
+  end_time?: string;
+  display: string;
+  consultation_mode?: string;
+  is_available: boolean;
+  remaining_seats?: number;
+  available_providers?: number;
+  location?: string;
+  location_address?: string;
+}
+
+export interface PhysioAvailableDate {
+  date: string;
+  day_name: string;
+  has_slots: boolean;
+  open_slot_count: number;
+}
+
+export interface PhysioCoverageResponse {
+  success: boolean;
+  serviceable: boolean;
+  mode: PhysioMode;
+  target_date: string;
+  location_source?: string;
+  provider_count?: number;
+  providers: PhysioProviderPreview[];
+  available_slots: PhysioCoverageSlot[];
+  available_dates: PhysioAvailableDate[];
+  message: string;
+}
+
+export interface PhysioBookingCreatePayload {
+  provider_id?: string | null;
+  mode: PhysioMode;
+  service_ids: string[];
+  booking_date: string;
+  slot_time: string;
+  repeat_sessions?: number;
+  repeat_frequency?: PhysioRepeatFrequency;
+  family_member_id?: string | null;
+  patient_lat?: number | null;
+  patient_lng?: number | null;
+  patient_address?: string;
+  city?: string;
+  district?: string;
+  urgency?: 'auto' | 'urgent' | 'scheduled';
+  payment_method?: 'online' | 'cash_on_visit' | 'test_bypass';
+  notes?: string;
+  total_price?: number;
+}
+
+export interface PhysioPackageSummary {
+  series_id: string | null;
+  sessions_count: number;
+  repeat_frequency: string;
+  session_dates: string[];
+  unit_price: number;
+  total_amount: number;
+  platform_fee_pct: number;
+  platform_fee_amount: number;
+  provider_share_amount: number;
+}
+
+export interface PhysioBookingLineItem {
+  id: string;
+  service_name: string;
+  modality: string;
+  unit_price: number;
+  duration_minutes: number;
+}
+
+export interface PhysioBookingCreateResponse {
+  success: boolean;
+  duplicate_suppressed?: boolean;
+  booking_id: string;
+  booking_ids: string[];
+  series_id: string | null;
+  sessions_count?: number;
+  mode?: PhysioMode;
+  status: string;
+  payment_method?: string;
+  payment_status?: string;
+  requires_payment: boolean;
+  hold_expires_at?: string | null;
+  unit_price: number;
+  total_amount: number;
+  services?: PhysioBookingLineItem[];
+  package_summary?: PhysioPackageSummary;
+  dispatch_id?: string | null;
+  dispatches?: Array<{
+    booking_id?: string;
+    dispatch_id?: string;
+    status?: string;
+    assignment_mode?: string;
+  }>;
+  message: string;
+}
+
+export interface PhysioCancelResponse {
+  success: boolean;
+  already_cancelled?: boolean;
+  cancelled_count: number;
+  booking_ids: string[];
+  fee_applied: boolean;
+  fee_amount: number;
+  policy_tier?: string;
+  refund_eligibility?: {
+    refund_eligible_amount: number;
+    refund_eligible_pct: number;
+    fee_pct: number;
+    fee_amount: number;
+    policy_tier: string;
+  };
+  message: string;
+}
+
+export interface PhysioRescheduleResponse {
+  success: boolean;
+  booking_id: string;
+  old_slot_start: string;
+  new_slot_start: string;
+  new_slot_end: string;
+  slot_seat_index?: number;
+  message: string;
+}
+
+export interface PhysioRosterEntry {
+  id?: string;
+  physio_user_id?: string;
+  roster_date?: string;
+  date?: string;
+  status: 'available' | 'half_day' | 'leave' | 'unavailable';
+  shift_window: 'all_day' | 'morning' | 'evening';
+  max_jobs?: number;
+  notes?: string;
+}
+
+export interface PhysioQueueBooking {
+  id: string;
+  patient_id: string;
+  patient_name?: string;
+  patient_mobile?: string;
+  patient_phone?: string;
+  patient_email?: string;
+  patient_gender?: string | null;
+  patient_date_of_birth?: string | null;
+  family_member_name?: string;
+  relationship?: string;
+  provider_id?: string | null;
+  service_type: string;
+  service_subtype?: string | null;
+  consultation_mode: PhysioMode;
+  slot_start: string | null;
+  slot_end?: string | null;
+  slot_time?: string;
+  slot_date?: string;
+  collection_address?: string;
+  home_visit_address?: string;
+  clinic_address?: string;
+  total_price?: number | null;
+  final_amount?: number | null;
+  status: string;
+  payment_status?: string;
+  payment_method?: string;
+  notes?: string;
+  series_id?: string | null;
+  series_day?: number | null;
+  series_total_days?: number | null;
+  dispatch_id?: string | null;
+  dispatch_status?: string | null;
+  assessment_id?: string | null;
+}
+
+export interface PhysioTrackingResponse {
+  success: boolean;
+  booking: {
+    id: string;
+    status: string;
+    payment_status?: string;
+    payment_method?: string;
+    consultation_mode: PhysioMode;
+    service_subtype?: string | null;
+    slot_start?: string | null;
+    slot_end?: string | null;
+    series_id?: string | null;
+    series_day?: number | null;
+    series_total_days?: number | null;
+    total_price?: number | null;
+    provider_id?: string | null;
+  };
+  dispatch: {
+    id?: string;
+    status?: string;
+    patient_otp?: string;
+    provider_lat?: number;
+    provider_lng?: number;
+    assignment_mode?: string;
+  } | null;
+  series_sessions: Array<{
+    id: string;
+    series_day?: number;
+    series_total_days?: number;
+    slot_start?: string | null;
+    status: string;
+    payment_status?: string;
+    consultation_mode?: PhysioMode;
+  }>;
+  clinic: {
+    provider_name?: string;
+    clinic_center_name?: string;
+    clinic_address?: string;
+    city?: string;
+    district?: string;
+  };
+  assessment_id: string | null;
+  rehab_plan_available: boolean;
+  exercise_plan_id: string | null;
+}
+
+export interface PhysioExerciseItem {
+  name: string;
+  sets?: number | null;
+  reps?: number | null;
+  hold_seconds?: number | null;
+  frequency_per_day?: number | null;
+  duration_weeks?: number | null;
+  instructions?: string;
+  precaution?: string;
+}
+
+export interface PhysioAssessmentRecord {
+  id: string;
+  booking_id?: string | null;
+  consultation_id?: string | null;
+  dispatch_request_id?: string | null;
+  patient_id: string;
+  physio_user_id: string;
+  session_number: number;
+  series_id?: string | null;
+  chief_complaint: string;
+  affected_region: string;
+  side: PhysioSide;
+  rom_measured_deg?: number | null;
+  rom_normal_deg?: number | null;
+  rom_motion?: string;
+  vas_pain_score?: number | null;
+  mmt_grade?: string;
+  red_flags_screened: boolean;
+  red_flags_notes?: string;
+  modalities_used: string[];
+  functional_notes?: string;
+  precautions?: string;
+  assessment_type: PhysioAssessmentType;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PhysioExercisePlanRecord {
+  id: string;
+  assessment_id?: string | null;
+  booking_id?: string | null;
+  consultation_id?: string | null;
+  patient_id: string;
+  physio_user_id: string;
+  title: string;
+  exercises: PhysioExerciseItem[];
+  home_care_advice: string[];
+  followup_in_days?: number | null;
+  next_session_goal?: string;
+  is_active: boolean;
+  emailed_at?: string | null;
+  emailed_to?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PhysioSessionLogRecord {
+  id: string;
+  series_id?: string | null;
+  booking_id?: string | null;
+  assessment_id?: string | null;
+  patient_id: string;
+  physio_user_id: string;
+  session_index?: number | null;
+  pre_vas?: number | null;
+  post_vas?: number | null;
+  rom_deg?: number | null;
+  session_notes?: string;
+  patient_adherence_note?: string;
+  completed_at?: string;
+  created_at?: string;
+}
+
+export interface PhysioRecoveryPoint {
+  source: 'assessment' | 'session_log';
+  id: string;
+  date: string;
+  created_at?: string;
+  session_number?: number | null;
+  series_id?: string | null;
+  affected_region?: string;
+  side?: string;
+  rom_motion?: string;
+  rom_measured_deg?: number | null;
+  rom_normal_deg?: number | null;
+  rom_pct?: number | null;
+  vas_pain_score?: number | null;
+  pre_vas?: number | null;
+  post_vas?: number | null;
+  mmt_grade?: string;
+  assessment_type?: string;
+}
+
+export interface PhysioPatientProgressResponse {
+  success: boolean;
+  patient_id: string;
+  recovery_curve: PhysioRecoveryPoint[];
+  assessments: PhysioAssessmentRecord[];
+  session_logs: PhysioSessionLogRecord[];
+  exercise_plans: PhysioExercisePlanRecord[];
+  summary: {
+    total_assessments: number;
+    total_session_logs: number;
+    active_plans_count: number;
+    baseline_vas: number | null;
+    latest_vas: number | null;
+    vas_delta: number | null;
+    baseline_rom_deg: number | null;
+    latest_rom_deg: number | null;
+    rom_delta_deg: number | null;
+  };
+}
+
+export interface PhysioEmailDispatchResult {
+  email_sent: boolean;
+  emailed_at: string | null;
+  emailed_to: string;
+  notification_sent: boolean;
+}
+
+export interface PhysioAssessmentCreatePayload {
+  booking_id?: string | null;
+  consultation_id?: string | null;
+  dispatch_request_id?: string | null;
+  patient_id: string;
+  session_number?: number;
+  series_id?: string | null;
+  chief_complaint?: string;
+  affected_region: string;
+  side?: PhysioSide;
+  rom_measured_deg?: number | null;
+  rom_normal_deg?: number | null;
+  rom_motion?: string;
+  vas_pain_score?: number | null;
+  mmt_grade?: string;
+  red_flags_screened?: boolean;
+  red_flags_notes?: string;
+  modalities_used?: string[];
+  functional_notes?: string;
+  precautions?: string;
+  assessment_type?: PhysioAssessmentType;
+  exercise_plan?: {
+    title: string;
+    exercises: PhysioExerciseItem[];
+    home_care_advice: string[];
+    followup_in_days?: number | null;
+    next_session_goal?: string;
+    send_email?: boolean;
+  };
+  session_log?: {
+    session_index?: number;
+    pre_vas?: number | null;
+    post_vas?: number | null;
+    rom_deg?: number | null;
+    session_notes?: string;
+    patient_adherence_note?: string;
+  };
+}
+
+export interface PhysioExercisePlanCreatePayload {
+  assessment_id?: string | null;
+  booking_id?: string | null;
+  consultation_id?: string | null;
+  patient_id: string;
+  title: string;
+  exercises: PhysioExerciseItem[];
+  home_care_advice?: string[];
+  followup_in_days?: number | null;
+  next_session_goal?: string;
+  is_active?: boolean;
+  send_email?: boolean;
+}
+
+export interface PhysioSessionCompletePayload {
+  pre_vas?: number | null;
+  post_vas?: number | null;
+  rom_deg?: number | null;
+  session_notes?: string;
+  patient_adherence_note?: string;
+  assessment_id?: string | null;
+  session_index?: number | null;
+  cash_collected?: boolean;
+}
+
+export interface PhysioSessionCompleteResponse {
+  success: boolean;
+  booking_id: string;
+  status: string;
+  already_completed: boolean;
+  mode: PhysioMode;
+  session_log: PhysioSessionLogRecord | null;
+  payout: {
+    mode: string;
+    wallet_credited: boolean;
+    gross_amount: number;
+    platform_fee_pct: number;
+    platform_fee_amount?: number;
+    provider_share_amount?: number;
+    balance?: number | null;
+    cash_collection_status?: string;
+    platform_commission_receivable?: number;
+    error?: string | null;
+  };
+}
+
+export interface WalletTransactionRecord {
+  id: string;
+  amount: number;
+  type?: string;
+  direction?: 'credit' | 'debit' | string;
+  reason?: string;
+  booking_id?: string | null;
+  sample_id?: string | null;
+  notes?: string;
+  created_at?: string;
+}
+
+export interface WalletSummaryResponse {
+  success: boolean;
+  balance?: number;
+  lifetime_earned?: number;
+  lifetime_paid?: number;
+  total_earned?: number;
+  total_paid?: number;
+  pending_settlement?: number;
+  settled_amount?: number;
+  pending_payout?: number;
+  on_hold?: boolean;
+  hold_reason?: string;
+  payout_hold?: boolean;
+  last_settled_at?: string | null;
+  incentive_month?: number;
+  transactions?: WalletTransactionRecord[];
+  [key: string]: unknown;
+}
+
+export interface ProviderScopeItem {
+  id: string;
+  service_name: string;
+  category?: string;
+  modality?: string;
+  benchmark_price?: number;
+  custom_price?: number;
+  price?: number;
+  platform_fee_pct?: number;
+  platform_fee_amount?: number;
+  provider_share_amount?: number;
+  description?: string;
+  is_active?: boolean;
+  enabled?: boolean;
+}
+
+export interface ProviderScopeData {
+  role: string;
+  scope_of_services: ProviderScopeItem[];
+  consultation_fee: number | null;
+  consultation_fee_configured?: boolean;
+  walkin_fee?: number | null;
+  walkin_fee_configured?: boolean;
+  home_visit_fee: number | null;
+  home_visit_fee_configured?: boolean;
+  available_for_online: boolean;
+  available_for_home_visit: boolean;
+  consultation_mode: string;
+  clinic_center_name: string;
+  specializations: string[];
+  service_radius_km: number | null;
+  is_online: boolean;
+  verification_status: string;
+  commercial_split: PhysioCommercialSplit;
+  physio_license_number?: string;
+}
+
+export interface ScopedProviderSearchResult {
+  id: string;
+  user_id: string;
+  full_name: string;
+  role: string;
+  specialization: string;
+  qualification: string;
+  years_of_experience: number;
+  consultation_fee: number | null;
+  home_visit_fee: number | null;
+  rating: number | null;
+  total_reviews: number;
+  city: string;
+  district: string;
+  state: string;
+  available_for_online: boolean;
+  available_for_home_visit: boolean;
+  clinic_center_name: string;
+  scope_of_services: ProviderScopeItem[];
+}
+
+export const physioAPI = {
+  getServices: () =>
+    api.get<PhysioServicesResponse>('/physio/services', { skipAuth: true }),
+
+  getCoverage: (params: {
+    lat?: number | null;
+    lng?: number | null;
+    target_date?: string;
+    mode?: PhysioMode;
+    city?: string;
+    district?: string;
+    service_id?: string;
+    provider_id?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.lat != null) q.set('lat', String(params.lat));
+    if (params.lng != null) q.set('lng', String(params.lng));
+    if (params.target_date) q.set('target_date', params.target_date);
+    if (params.mode) q.set('mode', params.mode);
+    if (params.city) q.set('city', params.city);
+    if (params.district) q.set('district', params.district);
+    if (params.service_id) q.set('service_id', params.service_id);
+    if (params.provider_id) q.set('provider_id', params.provider_id);
+    return api.get<PhysioCoverageResponse>(`/physio/coverage?${q.toString()}`);
+  },
+
+  createBooking: (payload: PhysioBookingCreatePayload) =>
+    api.post<PhysioBookingCreateResponse>('/physio/bookings', payload),
+
+  listProviderBookings: (params?: { timeframe?: string; mode?: string; date?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.timeframe) q.set('timeframe', params.timeframe);
+    if (params?.mode) q.set('mode', params.mode);
+    if (params?.date) q.set('date', params.date);
+    const qs = q.toString();
+    return api.get<{
+      success: boolean;
+      bookings: PhysioQueueBooking[];
+      count: number;
+      date: string;
+      timeframe: string;
+      mode: string;
+    }>(`/physio/bookings${qs ? `?${qs}` : ''}`);
+  },
+
+  getTracking: (bookingId: string) =>
+    api.get<PhysioTrackingResponse>(`/physio/bookings/${encodeURIComponent(bookingId)}/tracking`),
+
+  cancelBooking: (bookingId: string, payload?: { cancel_series?: boolean; reason?: string }) =>
+    api.post<PhysioCancelResponse>(`/physio/bookings/${encodeURIComponent(bookingId)}/cancel`, payload || {}),
+
+  rescheduleBooking: (
+    bookingId: string,
+    payload: { new_date: string; new_slot_time: string; reason?: string }
+  ) =>
+    api.post<PhysioRescheduleResponse>(`/physio/bookings/${encodeURIComponent(bookingId)}/reschedule`, payload),
+
+  getRoster: (fromDate?: string, toDate?: string) => {
+    const q = new URLSearchParams();
+    if (fromDate) q.set('from_date', fromDate);
+    if (toDate) q.set('to_date', toDate);
+    const qs = q.toString();
+    return api.get<{ success: boolean; roster: PhysioRosterEntry[] }>(`/physio/roster${qs ? `?${qs}` : ''}`);
+  },
+
+  setAvailability: (payload: {
+    date: string;
+    status: 'available' | 'half_day' | 'leave' | 'unavailable';
+    shift_window?: 'all_day' | 'morning' | 'evening';
+    max_jobs?: number;
+    notes?: string;
+  }) =>
+    api.post<{
+      success: boolean;
+      date: string;
+      status: string;
+      shift_window: string;
+      reassigned: unknown[];
+      named_bookings_cancelled: unknown[];
+      warning: string | null;
+    }>('/physio/availability', payload),
+
+  createAssessment: (payload: PhysioAssessmentCreatePayload) =>
+    api.post<{
+      success: boolean;
+      assessment: PhysioAssessmentRecord;
+      exercise_plan: PhysioExercisePlanRecord | null;
+      session_log: PhysioSessionLogRecord | null;
+      email_result: PhysioEmailDispatchResult | null;
+    }>('/physio/assessments', payload),
+
+  listAssessments: (params?: {
+    patient_id?: string;
+    booking_id?: string;
+    consultation_id?: string;
+    series_id?: string;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.patient_id) q.set('patient_id', params.patient_id);
+    if (params?.booking_id) q.set('booking_id', params.booking_id);
+    if (params?.consultation_id) q.set('consultation_id', params.consultation_id);
+    if (params?.series_id) q.set('series_id', params.series_id);
+    if (params?.limit != null) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return api.get<{ success: boolean; assessments: PhysioAssessmentRecord[]; count: number }>(
+      `/physio/assessments${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  getAssessment: (assessmentId: string) =>
+    api.get<{
+      success: boolean;
+      assessment: PhysioAssessmentRecord;
+      exercise_plans: PhysioExercisePlanRecord[];
+    }>(`/physio/assessments/${encodeURIComponent(assessmentId)}`),
+
+  updateAssessment: (
+    assessmentId: string,
+    payload: Partial<
+      Pick<
+        PhysioAssessmentCreatePayload,
+        | 'chief_complaint'
+        | 'affected_region'
+        | 'side'
+        | 'rom_measured_deg'
+        | 'rom_normal_deg'
+        | 'rom_motion'
+        | 'vas_pain_score'
+        | 'mmt_grade'
+        | 'red_flags_screened'
+        | 'red_flags_notes'
+        | 'modalities_used'
+        | 'functional_notes'
+        | 'precautions'
+        | 'assessment_type'
+      >
+    >
+  ) =>
+    api.patch<{ success: boolean; assessment: PhysioAssessmentRecord; updated: boolean }>(
+      `/physio/assessments/${encodeURIComponent(assessmentId)}`,
+      payload
+    ),
+
+  createExercisePlan: (payload: PhysioExercisePlanCreatePayload) =>
+    api.post<{
+      success: boolean;
+      exercise_plan: PhysioExercisePlanRecord;
+      email_result: PhysioEmailDispatchResult | null;
+    }>('/physio/exercise-plans', payload),
+
+  listExercisePlans: (params?: {
+    patient_id?: string;
+    booking_id?: string;
+    consultation_id?: string;
+    assessment_id?: string;
+    active_only?: boolean;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.patient_id) q.set('patient_id', params.patient_id);
+    if (params?.booking_id) q.set('booking_id', params.booking_id);
+    if (params?.consultation_id) q.set('consultation_id', params.consultation_id);
+    if (params?.assessment_id) q.set('assessment_id', params.assessment_id);
+    if (params?.active_only) q.set('active_only', 'true');
+    if (params?.limit != null) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return api.get<{ success: boolean; exercise_plans: PhysioExercisePlanRecord[]; count: number }>(
+      `/physio/exercise-plans${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  sendExercisePlanEmail: (planId: string) =>
+    api.post<{ success: boolean; plan_id: string } & PhysioEmailDispatchResult>(
+      `/physio/exercise-plans/${encodeURIComponent(planId)}/send-email`
+    ),
+
+  getPatientProgress: (patientId: string) =>
+    api.get<PhysioPatientProgressResponse>(
+      `/physio/patients/${encodeURIComponent(patientId)}/progress`
+    ),
+
+  completeSession: (bookingId: string, payload?: PhysioSessionCompletePayload) =>
+    api.post<PhysioSessionCompleteResponse>(
+      `/physio/sessions/${encodeURIComponent(bookingId)}/complete`,
+      payload || {}
+    ),
+
+  rateBooking: (bookingId: string, payload: { stars: number; comment?: string }) =>
+    api.post<{
+      success: boolean;
+      booking_id: string;
+      provider_user_id?: string;
+      summary?: { average_stars: number; rating_count: number };
+      message: string;
+    }>(`/physio/bookings/${encodeURIComponent(bookingId)}/rate`, payload),
+
+  getWallet: () => api.get<WalletSummaryResponse>('/physio/wallet'),
+
+  getCommissionReceivables: () =>
+    api.get<{
+      success: boolean;
+      receivables: Array<{
+        id: string;
+        booking_id: string;
+        gross_amount: number;
+        commission_pct: number;
+        commission_amount: number;
+        status: 'pending' | 'settled' | 'waived';
+        notes?: string;
+        created_at?: string;
+        settled_at?: string | null;
+      }>;
+      pending_count: number;
+      pending_total: number;
+    }>('/physio/commission-receivables'),
+};
+
+export const providerScopeAPI = {
+  getCatalog: (role: string) =>
+    api.get<{
+      success: boolean;
+      message: string;
+      data: { role: string; catalog: ProviderScopeItem[]; commercial_split: PhysioCommercialSplit };
+    }>(`/providers/catalog/${encodeURIComponent(role)}`, { skipAuth: true }),
+
+  getMyScope: () =>
+    api.get<{ success: boolean; message: string; data: ProviderScopeData }>('/providers/me/scope'),
+
+  updateMyScope: (payload: {
+    scope_of_services: ProviderScopeItem[];
+    consultation_fee?: number;
+    walkin_fee?: number;
+    home_visit_fee?: number;
+    available_for_online?: boolean;
+    available_for_home_visit?: boolean;
+    consultation_mode?: 'online' | 'clinic' | 'both' | 'home_visit';
+    clinic_center_name?: string;
+    specializations?: string[];
+    service_radius_km?: number;
+  }) =>
+    api.put<{
+      success: boolean;
+      message: string;
+      data: { updated_scope: ProviderScopeItem[]; fields_updated: string[] };
+    }>('/providers/me/scope', payload),
+
+  search: (params: {
+    role: 'doctor' | 'dietitian' | 'physiotherapist' | 'nurse';
+    modality?: 'online' | 'home' | 'clinic';
+    district?: string;
+    q?: string;
+  }) => {
+    const q = new URLSearchParams({ role: params.role });
+    if (params.modality) q.set('modality', params.modality);
+    if (params.district) q.set('district', params.district);
+    if (params.q) q.set('q', params.q);
+    return api.get<{
+      success: boolean;
+      message: string;
+      data: { providers: ScopedProviderSearchResult[]; count: number };
+    }>(`/providers/search?${q.toString()}`, { skipAuth: true });
+  },
+};
+
+export const walletAPI = {
+  getSummary: () => api.get<WalletSummaryResponse>('/wallet/summary'),
 };
 
 // ─── Processing Centre API (Spec 2) ──────────────────────────────────────

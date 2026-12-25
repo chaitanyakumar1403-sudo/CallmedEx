@@ -175,6 +175,7 @@ def provision_all(master_email: str, master_password: str):
     print(f"[*] Provisioning all 12 platform roles with verification bypass...\n")
 
     summary_rows = []
+    hide_failures = []
 
     # 1. Ensure master admin user exists
     admin_user_data = {
@@ -348,6 +349,10 @@ def provision_all(master_email: str, master_password: str):
                     supabase.table("dentists").insert(dent_data).execute()
 
             elif role == "physiotherapist":
+                from app.services.scope_catalogs import get_master_catalog_for_role, sanitize_selected_scope
+
+                physio_catalog = get_master_catalog_for_role("physiotherapist")
+                physio_scope = sanitize_selected_scope("physiotherapist", physio_catalog[:3])
                 phys_data = {
                     "user_id": user_id,
                     "physio_license_number": "IAP-33219",
@@ -360,11 +365,11 @@ def provision_all(master_email: str, master_password: str):
                     "consultation_mode": "both",
                     "available_for_online": True,
                     "available_for_home_visit": True,
-                    "is_online": True,
+                    "is_online": False,
                     "current_lat": 17.7231,
                     "current_lng": 83.3012,
                     "service_radius_km": 20.0,
-                    "scope_of_services": ["Post-Operative Ortho Rehab", "Stroke Neuromuscular Re-education", "Ergonomic Spine Therapy"],
+                    "scope_of_services": physio_scope,
                     "verification_status": "verified",
                     "verified_at": now_iso,
                     "rating": 4.88,
@@ -548,13 +553,17 @@ def provision_all(master_email: str, master_password: str):
             # so the provider_directory SQL view excludes them from public searches
             if role in ["doctor", "dentist", "physiotherapist", "dietitian", "nurse", "phlebotomist", "pharmacy", "organization"]:
                 try:
-                    supabase.table("provider_settings").upsert({
-                        "provider_user_id": user_id,
-                        "is_listed": False,
-                        "home_service_enabled": False,
-                    }).execute()
+                    supabase.table("provider_settings").upsert(
+                        {
+                            "provider_user_id": user_id,
+                            "is_listed": False,
+                            "home_service_enabled": False,
+                        },
+                        on_conflict="provider_user_id",
+                    ).execute()
                 except Exception as ps_err:
-                    print(f"  [!] Note on provider_settings for {role}: {ps_err}")
+                    print(f"  [ERROR] Failed to hide master persona in provider_settings for {role} ({user_id}): {ps_err}")
+                    hide_failures.append(f"{role}:{user_id}:{ps_err}")
 
         except Exception as e:
             print(f"  [!] Note on profile {role}: {e}")
@@ -584,6 +593,11 @@ def provision_all(master_email: str, master_password: str):
     for r in summary_rows:
         print(f"{r['role']:16} | {r['persona'][:32]:32} | {r['path']:22}")
     print("-" * 78)
+    if hide_failures:
+        print(f"\n[ERROR] Failed to hide {len(hide_failures)} master persona(s) in provider_settings:")
+        for hf in hide_failures:
+            print(f"  - {hf}")
+        sys.exit(1)
     print("\n[SUCCESS] All 12 role profiles are active and verification-bypassed!")
     print(f"[*] Master Email: {master_email}")
     print(f"[*] Master Password: {master_password}")

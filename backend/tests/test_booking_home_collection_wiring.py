@@ -267,6 +267,13 @@ async def test_a_plain_provider_selected_booking_is_untouched(fake_db):
     already supplied provider_id/provider_type directly never enters the
     allocation branch at all, so it must be a complete no-op for this task."""
     provider_id = str(uuid.uuid4())
+    # Phase 1 enforces server-side fee resolution for doctor bookings (no blind trust of client total_price).
+    fake_db.db.setdefault("doctors", []).append({
+        "id": str(uuid.uuid4()),
+        "user_id": provider_id,
+        "consultation_fee": 500.0,
+        "verification_status": "verified",
+    })
     booking = BookingCreate(
         provider_id=provider_id, provider_type="doctor",
         service_type=ServiceType.DOCTOR_APPOINTMENT,

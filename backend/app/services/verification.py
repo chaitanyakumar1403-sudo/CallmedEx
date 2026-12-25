@@ -288,6 +288,7 @@ class VerificationService:
             "phlebotomist": VerificationService._structural_verify_phlebotomist,
             "organization": VerificationService._structural_verify_organization,
             "nurse": VerificationService._structural_verify_nurse,
+            "physiotherapist": VerificationService._structural_verify_physiotherapist,
         }.get(role)
 
         if not verify_fn:
@@ -298,7 +299,13 @@ class VerificationService:
 
         # Update the role table
         rules = VerificationService.VERIFICATION_RULES[role]
-        db_status = "verified" if new_status == "verified" else ("flagged" if new_status.startswith("flagged") else ("pending" if new_status == "pending" else "rejected"))
+        existing_status = str(profile.get("verification_status") or "").lower()
+        if role == "physiotherapist" and existing_status == "verified" and new_status == "pending":
+            # Never downgrade an already-verified physiotherapist during a structural pre-check.
+            db_status = "verified"
+            new_status = "verified"
+        else:
+            db_status = "verified" if new_status == "verified" else ("flagged" if new_status.startswith("flagged") else ("pending" if new_status == "pending" else "rejected"))
         if supabase:
             now = datetime.now(timezone.utc).isoformat()
             try:
@@ -315,13 +322,6 @@ class VerificationService:
                 }).eq("id", user_id).execute()
             except Exception as e:
                 logger.debug(f"[VERIFY] Failed to update users table: {e}")
-
-            try:
-                supabase.table("provider_directory").update({
-                    "verification_status": db_status,
-                }).eq("user_id", user_id).execute()
-            except Exception as e:
-                logger.debug(f"[VERIFY] Failed to update provider_directory table: {e}")
 
             audit_report = {
                 "role": role,
@@ -552,13 +552,6 @@ class VerificationService:
                 except Exception as e:
                     logger.debug(f"[VERIFY] Failed to update users table: {e}")
 
-                try:
-                    supabase.table("provider_directory").update(
-                        {"verification_status": db_status}
-                    ).eq("user_id", user_id).execute()
-                except Exception as e:
-                    logger.debug(f"[VERIFY] Failed to update provider_directory table: {e}")
-
         # In-memory local users sync
         try:
             from app.routers.auth import _local_users
@@ -691,6 +684,29 @@ class VerificationService:
             result["checks"].append({"check": "qualification", "passed": False, "detail": "Qualification not provided"})
         all_passed = all(c["passed"] for c in result["checks"])
         result["status"] = "verified" if all_passed else "flagged"
+        return result
+
+    @staticmethod
+    async def _structural_verify_physiotherapist(profile: dict) -> dict:
+        """Structural credential pre-check for physiotherapists.
+
+        Physiotherapists enter patients' homes and are NOT auto-verified from
+        self-reported fields alone — passing structural checks keeps the status
+        'pending' until document verification or admin approval completes.
+        """
+        result = {"checks": [], "status": "pending", "source": "Structural Validation"}
+        license_no = str(profile.get("physio_license_number") or "").strip()
+        if license_no and len(license_no) >= 4:
+            result["checks"].append({"check": "physio_license", "passed": True, "detail": f"License: {license_no}"})
+        else:
+            result["checks"].append({"check": "physio_license", "passed": False, "detail": "Physiotherapy license/registration number missing or too short (min 4 chars)"})
+        qualification = str(profile.get("qualification") or "").strip()
+        if qualification:
+            result["checks"].append({"check": "qualification", "passed": True, "detail": f"Qualification: {qualification}"})
+        else:
+            result["checks"].append({"check": "qualification", "passed": False, "detail": "Qualification not provided"})
+        all_passed = all(c["passed"] for c in result["checks"])
+        result["status"] = "pending" if all_passed else "flagged"
         return result
 
     # ═══════════════════════════════════════════════════════════════════════

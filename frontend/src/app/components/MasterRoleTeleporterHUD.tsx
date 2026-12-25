@@ -62,8 +62,8 @@ const ALL_MASTER_ROLES: MasterPersona[] = [
     role: "physiotherapist",
     slug: "physiotherapist",
     label: "Physiotherapy Console",
-    personaName: "Dr. Vikram Reddy",
-    badge: "BPT, MPT Neuro & Ortho",
+    personaName: "Dr. Vikram Reddy (Preview)",
+    badge: "Owner-only preview persona · Hidden from live",
     iconName: "physio",
   },
   {

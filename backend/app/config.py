@@ -62,6 +62,7 @@ class Settings:
     OPENROUTER_ANALYSIS_MODEL: str = os.getenv("OPENROUTER_ANALYSIS_MODEL", "deepseek/deepseek-v4-flash-0731")
     OPENROUTER_FALLBACK_MODEL: str = os.getenv("OPENROUTER_FALLBACK_MODEL", "deepseek/deepseek-v4-pro")
     RAZORPAY_KEY_SECRET: str = os.getenv("RAZORPAY_KEY_SECRET", "")
+    RAZORPAY_WEBHOOK_SECRET: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
     # Cashfree / PhonePe — off until keys are set AND the admin enables them.
     CASHFREE_APP_ID: str = os.getenv("CASHFREE_APP_ID", "")
     CASHFREE_SECRET_KEY: str = os.getenv("CASHFREE_SECRET_KEY", "")

@@ -1269,6 +1269,15 @@ async def get_me(current_user: dict = Depends(get_current_user)):
                             .execute()
                         )
                         user["is_online"] = bool(nurse_res.data[0].get("is_online")) if nurse_res.data else False
+                    elif user.get("role") == "physiotherapist":
+                        physio_res = (
+                            supabase.table("physiotherapists")
+                            .select("is_online")
+                            .eq("user_id", current_user["sub"])
+                            .limit(1)
+                            .execute()
+                        )
+                        user["is_online"] = bool(physio_res.data[0].get("is_online")) if physio_res.data else False
                     else:
                         user["is_online"] = False
             except Exception:
@@ -1323,10 +1332,6 @@ async def get_me(current_user: dict = Depends(get_current_user)):
                                     }).eq("user_id", current_user["sub"]).execute()
                                     try:
                                         supabase.table("users").update({"verification_status": "verified"}).eq("id", current_user["sub"]).execute()
-                                    except Exception:
-                                        pass
-                                    try:
-                                        supabase.table("provider_directory").update({"verification_status": "verified"}).eq("user_id", current_user["sub"]).execute()
                                     except Exception:
                                         pass
                                 except Exception as a_err:
@@ -2500,19 +2505,64 @@ def _execute_user_cascade_deletion(
     email: Optional[str] = None,
     role: Optional[str] = None,
     reason: Optional[str] = None,
-):
+) -> dict:
     """
-    Forensic multi-table atomic cascading deletion for CallMedex users.
-    Purges records across all dependent clinical, operational, and auth tables
-    before deleting from public.users and Supabase Auth admin.
+    DPDP-safe multi-table account deletion / retention anonymization.
+
+    1. Checks ON DELETE RESTRICT clinical & financial tables FIRST, before
+       deleting any row or revoking Supabase Auth login.
+    2. If any protected record exists, anonymizes PII in `public.users`, hides
+       provider listings, keeps clinical/financial/audit rows intact, and only
+       then revokes Auth login.
+    3. Otherwise deletes child records and `public.users` FIRST, verifies it
+       did not fail, and ONLY THEN deletes from Supabase Auth admin.
     """
+    from app.utils.account_deletion import (
+        anonymize_user_for_retention,
+        check_protected_retention_records,
+    )
+
     logger.info(
         f"[ACCOUNT DELETION INITIATED] User ID: {user_id} | Email: {email} | Role: {role} | Reason: {reason}"
     )
 
-    # 1. Audit trail record before foreign keys are severed
-    try:
-        if supabase:
+    def _clear_local_caches() -> None:
+        if email and email in _local_users:
+            _local_users.pop(email, None)
+        for k, v in list(_local_users.items()):
+            if v.get("id") == user_id:
+                _local_users.pop(k, None)
+        for tbl in _local_profiles:
+            _local_profiles[tbl] = [p for p in _local_profiles[tbl] if p.get("user_id") != user_id]
+        _deletion_otps.pop(user_id, None)
+
+    result = {
+        "success": True,
+        "mode": "deleted",
+        "message": "Account and all associated records have been permanently deleted.",
+    }
+
+    if supabase:
+        # 0. Pre-flight retention check BEFORE touching a single row or Auth login
+        retained_tables = check_protected_retention_records(supabase, user_id)
+        if retained_tables:
+            result = anonymize_user_for_retention(
+                supabase,
+                user_id,
+                retained_tables,
+                role=role,
+                reason=reason,
+                actor_id=user_id,
+                action="user.anonymized_dpdp_retention",
+            )
+            _clear_local_caches()
+            logger.info(
+                f"[ACCOUNT ANONYMIZED FOR RETENTION] User ID: {user_id} | Tables: {result['retained_tables']}"
+            )
+            return result
+
+        # 1. Audit trail record before foreign keys are severed
+        try:
             supabase.table("audit_log").insert({
                 "actor_id": user_id,
                 "action": "user.self_delete_account",
@@ -2525,10 +2575,9 @@ def _execute_user_cascade_deletion(
                     "deleted_at": datetime.now(timezone.utc).isoformat(),
                 },
             }).execute()
-    except Exception as e:
-        logger.warning(f"Audit log write during account deletion: {e}")
+        except Exception as e:
+            logger.warning(f"Audit log write during account deletion: {e}")
 
-    if supabase:
         # 2. Dispatch offers & requests
         try:
             dr_res = (
@@ -2694,6 +2743,14 @@ def _execute_user_cascade_deletion(
         except Exception:
             pass
         try:
+            supabase.table("provider_settings").delete().eq("provider_user_id", user_id).execute()
+        except Exception:
+            pass
+        try:
+            supabase.table("physio_roster").delete().eq("physio_user_id", user_id).execute()
+        except Exception:
+            pass
+        try:
             supabase.table("organization_doctors").delete().eq("doctor_user_id", user_id).execute()
         except Exception:
             pass
@@ -2702,30 +2759,23 @@ def _execute_user_cascade_deletion(
         except Exception:
             pass
 
-        # 9. Supabase Auth Admin Purge
+        # 9. Delete from public.users FIRST (must succeed before revoking Auth login!)
+        try:
+            supabase.table("users").delete().eq("id", user_id).execute()
+        except Exception as e:
+            logger.error(f"Error deleting user {user_id} from public.users: {e}")
+            raise RuntimeError(f"Failed to delete account record from database: {e}") from e
+
+        # 10. Supabase Auth Admin Purge (only after public.users deletion succeeded)
         try:
             supabase.auth.admin.delete_user(user_id)
         except Exception as e:
             logger.info(f"Supabase Auth admin deletion for {user_id}: {e}")
 
-        # 10. Delete from public.users table
-        try:
-            supabase.table("users").delete().eq("id", user_id).execute()
-        except Exception as e:
-            logger.warning(f"Error deleting user from users table: {e}")
-
     # 11. In-memory cleanup for local dev & cache eviction
-    if email and email in _local_users:
-        _local_users.pop(email, None)
-    for k, v in list(_local_users.items()):
-        if v.get("id") == user_id:
-            _local_users.pop(k, None)
-
-    for tbl in _local_profiles:
-        _local_profiles[tbl] = [p for p in _local_profiles[tbl] if p.get("user_id") != user_id]
-
-    _deletion_otps.pop(user_id, None)
+    _clear_local_caches()
     logger.info(f"[ACCOUNT DELETION COMPLETED] User ID: {user_id} purged successfully.")
+    return result
 
 
 @router.post("/delete-account/verify")
@@ -2769,17 +2819,16 @@ async def verify_account_deletion(
             detail=f"Invalid verification code. {remaining} {'attempt' if remaining == 1 else 'attempts'} remaining.",
         )
 
-    # Valid OTP verified! Execute atomic cascading deletion
+    # Valid OTP verified! Execute DPDP-safe deletion or retention anonymization
     email = otp_record.get("email") or current_user.get("email")
     role = current_user.get("role")
-    _execute_user_cascade_deletion(
-        user_id=user_id, email=email, role=role, reason=payload.reason
-    )
-
-    return {
-        "success": True,
-        "message": "Account and all associated records have been permanently deleted.",
-    }
+    try:
+        return _execute_user_cascade_deletion(
+            user_id=user_id, email=email, role=role, reason=payload.reason
+        )
+    except RuntimeError as exc:
+        status_code = 503 if "retention check" in str(exc).lower() else 500
+        raise HTTPException(status_code=status_code, detail=str(exc))
 
 
 

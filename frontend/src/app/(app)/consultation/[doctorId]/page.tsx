@@ -27,7 +27,12 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/lib/useAuth';
-import { telemedAPI } from '@/lib/api';
+import {
+  physioAPI,
+  telemedAPI,
+  type PhysioAssessmentRecord,
+  type PhysioExercisePlanRecord,
+} from '@/lib/api';
 import ConsentModal from '../components/ConsentModal';
 import VideoRoom from '../components/VideoRoom';
 import ConsultationIntakePanel, {
@@ -35,6 +40,7 @@ import ConsultationIntakePanel, {
   ConsultationIntakeData,
 } from '../components/ConsultationIntakePanel';
 import PrescriptionView, { PrescriptionData } from '../components/PrescriptionView';
+import RehabProtocolView from '../components/RehabProtocolView';
 
 type CallPhase = 'loading' | 'needs_booking' | 'waiting_window' | 'consent' | 'connecting' | 'in_call' | 'ended';
 
@@ -75,6 +81,12 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
   const [doctorName, setDoctorName] = useState(paramDocName);
   const [specialization, setSpecialization] = useState(paramSpec);
   const [fee, setFee] = useState(paramFee);
+  const [providerRole, setProviderRole] = useState<'doctor' | 'physiotherapist' | 'dietitian'>('doctor');
+  const [providerQualification, setProviderQualification] = useState('');
+  const [providerRegNumber, setProviderRegNumber] = useState('');
+  const [clinicCenterName, setClinicCenterName] = useState('');
+  const [physioAssessment, setPhysioAssessment] = useState<PhysioAssessmentRecord | null>(null);
+  const [physioExercisePlan, setPhysioExercisePlan] = useState<PhysioExercisePlanRecord | null>(null);
 
   const [phase, setPhase] = useState<CallPhase>(bookingId ? 'loading' : 'needs_booking');
   const [consultationId, setConsultationId] = useState('');
@@ -158,8 +170,26 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
     setError('');
     try {
       const ctx = await telemedAPI.getBookingContext(bookingId);
+      const roleVal = String(ctx?.provider_role || ctx?.doctor?.provider_role || 'doctor').toLowerCase();
+      if (roleVal === 'physiotherapist' || roleVal === 'dietitian') {
+        setProviderRole(roleVal);
+      } else {
+        setProviderRole('doctor');
+      }
       if (ctx?.doctor?.name) setDoctorName(ctx.doctor.name);
+      else if (roleVal === 'physiotherapist') setDoctorName('Physiotherapist');
       if (ctx?.doctor?.specialization) setSpecialization(ctx.doctor.specialization);
+      if (ctx?.qualification || ctx?.doctor?.qualification) {
+        setProviderQualification(String(ctx.qualification || ctx.doctor.qualification));
+      }
+      if (ctx?.physio_license_number || ctx?.doctor?.physio_license_number || ctx?.doctor?.reg_number) {
+        setProviderRegNumber(String(ctx.physio_license_number || ctx.doctor.physio_license_number || ctx.doctor.reg_number));
+      }
+      if (ctx?.clinic_center_name || ctx?.doctor?.clinic_center_name) {
+        setClinicCenterName(String(ctx.clinic_center_name || ctx.doctor.clinic_center_name));
+      }
+      if (ctx?.physio_assessment) setPhysioAssessment(ctx.physio_assessment);
+      if (ctx?.physio_exercise_plan) setPhysioExercisePlan(ctx.physio_exercise_plan);
       if (ctx?.booking?.total_price) setFee(String(ctx.booking.total_price));
       if (ctx?.intake) setIntakeData(ctx.intake);
       if (Array.isArray(ctx?.attachments)) setAttachments(ctx.attachments);
@@ -226,10 +256,24 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
       .catch(() => setMediaStatus('warn'));
   }, []);
 
+  const isPhysio = providerRole === 'physiotherapist';
+
   const checkFinalPrescription = useCallback(async () => {
     if (!consultationId) return;
     setCheckingRx(true);
     try {
+      if (isPhysio) {
+        const [aRes, pRes, roomRes] = await Promise.all([
+          physioAPI.listAssessments(bookingId ? { booking_id: bookingId } : { consultation_id: consultationId }).catch(() => null),
+          physioAPI.listExercisePlans(bookingId ? { booking_id: bookingId } : { consultation_id: consultationId }).catch(() => null),
+          telemedAPI.getRoomDetails(consultationId).catch(() => null),
+        ]);
+        const nextAssess = aRes?.assessments?.[0] || roomRes?.physio_assessment || null;
+        const nextPlan = pRes?.exercise_plans?.[0] || roomRes?.physio_exercise_plan || null;
+        if (nextAssess) setPhysioAssessment(nextAssess);
+        if (nextPlan) setPhysioExercisePlan(nextPlan);
+        return;
+      }
       const res = await telemedAPI.getPrescription(consultationId).catch(() => null);
       if (res?.prescription) {
         setFinalPrescription(res.prescription);
@@ -242,10 +286,11 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
     } finally {
       setCheckingRx(false);
     }
-  }, [consultationId]);
+  }, [consultationId, isPhysio, bookingId]);
 
   useEffect(() => {
-    if (phase !== 'ended' || !consultationId || finalPrescription) return;
+    if (phase !== 'ended' || !consultationId) return;
+    if (isPhysio ? physioExercisePlan : finalPrescription) return;
     checkFinalPrescription();
     let attempts = 0;
     const pollRx = setInterval(() => {
@@ -257,7 +302,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
       checkFinalPrescription();
     }, 6000);
     return () => clearInterval(pollRx);
-  }, [phase, consultationId, finalPrescription, checkFinalPrescription]);
+  }, [phase, consultationId, isPhysio, physioExercisePlan, finalPrescription, checkFinalPrescription]);
 
   const handleConsent = async () => {
     stopCameraPreview();
@@ -274,6 +319,9 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
       setRoomName(result.room_name);
       setMeetingToken(result.meeting_token || null);
       setVideoProvider(result.provider || (result.video_url?.includes('daily.co') ? 'daily' : 'jitsi'));
+      if (result.provider_role === 'physiotherapist' || result.provider_role === 'dietitian') {
+        setProviderRole(result.provider_role);
+      }
       setShowConsentModal(false);
       setPhase('connecting');
 
@@ -414,7 +462,10 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
                   Check Room Status
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={handlePingDoctor} disabled={pingSent}>
-                  <Bell size={15} /> {pingSent ? 'Doctor Notified' : 'Notify Doctor I Am Ready'}
+                  <Bell size={15} />{' '}
+                  {pingSent
+                    ? `${isPhysio ? 'Physiotherapist' : 'Doctor'} Notified`
+                    : `Notify ${isPhysio ? 'Physiotherapist' : 'Doctor'} I Am Ready`}
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={() => router.push('/dashboard/patient')}>
                   Back to Dashboard
@@ -459,7 +510,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
                       {doctorName}
                     </h3>
                     <p style={{ fontSize: '0.85rem', color: 'var(--color-gray-500)', margin: 0 }}>
-                      {specialization || 'Teleconsultation'}{Number(fee) > 0 ? ` · ₹${fee}` : ''}
+                      {specialization || (isPhysio ? 'Tele-Rehab Session' : 'Teleconsultation')}{Number(fee) > 0 ? ` · ₹${fee}` : ''}
                       {timing?.slot_display_ist ? ` · ${timing.slot_display_ist}` : ''}
                     </p>
                   </div>
@@ -491,7 +542,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
               <div className="card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
                   <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 8 }}>
-                    <ShieldCheck size={13} /> Encrypted Telehealth Room
+                    <ShieldCheck size={13} /> {isPhysio ? 'Encrypted Tele-Rehab Session' : 'Encrypted Telehealth Room'}
                   </span>
                   <h2 style={{ margin: '0 0 6px', fontSize: '1.3rem', color: '#0f172a' }}>
                     Ready to Meet {doctorName}
@@ -530,7 +581,7 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
                     className="btn btn-primary"
                     style={{ flex: '2 1 200px', minHeight: 46, justifyContent: 'center', fontWeight: 700, opacity: bookingBlocked ? 0.55 : 1 }}
                   >
-                    <Video size={16} /> Join Video Consultation
+                    <Video size={16} /> {isPhysio ? 'Join Tele-Rehab Session' : 'Join Video Consultation'}
                   </button>
                 </div>
 
@@ -542,7 +593,10 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
                     className="btn btn-secondary btn-sm"
                     style={{ justifyContent: 'center', minHeight: 40 }}
                   >
-                    <Bell size={14} /> {pingSent ? 'Doctor Notified You Are Ready' : 'Notify Doctor I Am Waiting'}
+                    <Bell size={14} />{' '}
+                    {pingSent
+                      ? `${isPhysio ? 'Physiotherapist' : 'Doctor'} Notified You Are Ready`
+                      : `Notify ${isPhysio ? 'Physiotherapist' : 'Doctor'} I Am Waiting`}
                   </button>
                 )}
 
@@ -625,9 +679,11 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
               <div style={{ color: '#059669', marginBottom: 12, display: 'flex', justifyContent: 'center' }}>
                 <CheckCircle2 size={44} />
               </div>
-              <h2 style={{ marginBottom: 8 }}>You left the consultation</h2>
+              <h2 style={{ marginBottom: 8 }}>You left the {isPhysio ? 'tele-rehab session' : 'consultation'}</h2>
               <p style={{ color: 'var(--color-gray-500)', marginBottom: 20, lineHeight: 1.6 }}>
-                If you left by mistake, tap Rejoin Call while your doctor is still in the room. Once {doctorName} finalizes your digital e-Prescription, it will appear below, on your Patient Dashboard, and in your email.
+                {isPhysio
+                  ? `If you left by mistake, tap Rejoin Call while ${doctorName} is still in the room. Once ${doctorName} issues your Rehabilitation & Exercise Protocol, it will appear below, on your Patient Dashboard, and in your email.`
+                  : `If you left by mistake, tap Rejoin Call while your doctor is still in the room. Once ${doctorName} finalizes your digital e-Prescription, it will appear below, on your Patient Dashboard, and in your email.`}
               </p>
 
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -646,7 +702,14 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
                   onClick={checkFinalPrescription}
                   disabled={checkingRx}
                 >
-                  <RefreshCw size={15} /> {checkingRx ? 'Checking e-Rx...' : 'Check e-Prescription Status'}
+                  <RefreshCw size={15} />{' '}
+                  {checkingRx
+                    ? isPhysio
+                      ? 'Checking Rehab Protocol...'
+                      : 'Checking e-Rx...'
+                    : isPhysio
+                    ? 'Check Rehab Protocol'
+                    : 'Check e-Prescription Status'}
                 </button>
                 <button
                   type="button"
@@ -658,7 +721,18 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
               </div>
             </div>
 
-            {finalPrescription && (
+            {isPhysio && (physioAssessment || physioExercisePlan) && (
+              <RehabProtocolView
+                assessment={physioAssessment}
+                exercisePlan={physioExercisePlan}
+                providerName={doctorName}
+                providerQualification={providerQualification}
+                providerRegNumber={providerRegNumber}
+                clinicName={clinicCenterName}
+              />
+            )}
+
+            {!isPhysio && finalPrescription && (
               <PrescriptionView
                 prescription={finalPrescription}
                 doctorName={finalPrescription.doctor_name || doctorName}

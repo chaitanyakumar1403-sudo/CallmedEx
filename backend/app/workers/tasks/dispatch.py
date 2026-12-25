@@ -43,11 +43,11 @@ def expire_stale_dispatches(self):
         ist_today = (now + timedelta(hours=5, minutes=30)).date().isoformat()
 
         # Fetch stale candidate dispatches first instead of blindly cancelling advance
-        # nursing visits scheduled for future dates/later today whose 30-min offer
-        # window or scheduled fallback hasn't fired yet.
+        # scheduled visits (nurse, physiotherapist, etc.) whose offer window or
+        # scheduled fallback hasn't fired yet.
         stale_candidates = _rows(
             supabase.table("dispatch_requests")
-            .select("id, booking_id, patient_id, provider_type, assignment_mode, scheduled_for, updated_at")
+            .select("id, booking_id, patient_id, provider_type, assignment_mode, is_direct, scheduled_for, slot_time, updated_at")
             .in_("status", ["searching", "provider_notified"])
             .lte("updated_at", cutoff)
             .execute()
@@ -127,12 +127,25 @@ def _alert_no_provider(dispatch: dict) -> None:
     # the patient's dashboard still showed a confirmed, paid appointment that
     # no one was ever coming to, and no refund path was triggered.
     booking_id = dispatch.get("booking_id")
+    refund_required = False
+    refund_eligible_amount = 0.0
     if booking_id and supabase:
         try:
-            supabase.table("bookings").update({
-                "status": "cancelled",
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            }).eq("id", booking_id).execute()
+            b_rows = _rows(
+                supabase.table("bookings")
+                .select("id, payment_status, total_price, final_amount, notes")
+                .eq("id", booking_id).limit(1).execute()
+            )
+            now_iso = datetime.now(timezone.utc).isoformat()
+            upd_payload = {"status": "cancelled", "updated_at": now_iso}
+            if b_rows and (b_rows[0].get("payment_status") or "").lower() == "paid":
+                refund_required = True
+                refund_eligible_amount = float(b_rows[0].get("final_amount") or b_rows[0].get("total_price") or 0)
+                upd_payload["notes"] = (
+                    (b_rows[0].get("notes") or "")
+                    + f"\n[Auto-Cancelled] No provider available. Refund eligible: ₹{refund_eligible_amount:.2f} (requires refund processing)."
+                ).strip()
+            supabase.table("bookings").update(upd_payload).eq("id", booking_id).execute()
         except Exception as e:
             logger.error(
                 f"Could not cancel booking {booking_id} after dispatch "
@@ -151,6 +164,8 @@ def _alert_no_provider(dispatch: dict) -> None:
                 "booking_id": dispatch.get("booking_id"),
                 "provider_type": dispatch.get("provider_type"),
                 "reason": "expired without any provider accepting",
+                "refund_required": refund_required,
+                "refund_eligible_amount": refund_eligible_amount,
             },
         )
     except Exception as e:
@@ -380,6 +395,12 @@ def _try_re_fan_out(dispatch_id: str):
 
         dispatch = dispatch_rows[0]
 
+        # Explicit named-provider (`is_direct=True`) bookings must NEVER be
+        # re-fanned to strangers — cancel cleanly and alert the patient.
+        if dispatch.get("is_direct") is True:
+            _cancel_direct(dispatch_id)
+            return
+
         # Advance-mode nursing offers cascade through the nurse roster/city pool
         # before widening to an unscheduled live radar.
         if dispatch.get("provider_type") == "nurse" and dispatch.get("assignment_mode") == "advance":
@@ -389,6 +410,18 @@ def _try_re_fan_out(dispatch_id: str):
             asyncio.set_event_loop(loop)
             try:
                 loop.run_until_complete(NurseDispatchService.reassign_nurse_dispatch(dispatch_id))
+            finally:
+                loop.close()
+            return
+
+        # Advance-mode auto-assigned physiotherapy offers cascade via PhysioDispatchService.
+        if dispatch.get("provider_type") == "physiotherapist" and dispatch.get("assignment_mode") == "advance":
+            import asyncio
+            from app.services.physio_dispatch import PhysioDispatchService
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(PhysioDispatchService.reassign_physio_dispatch(dispatch_id))
             finally:
                 loop.close()
             return
@@ -432,7 +465,7 @@ def _try_re_fan_out(dispatch_id: str):
         # booking handed to whoever else was nearby, at a rate that patient
         # never agreed to and from a provider they never picked. Close it and
         # tell the patient instead, exactly as the decline path does.
-        if previous_offers and all(
+        if dispatch.get("is_direct") is None and previous_offers and all(
             o.get("distance_km") is None for o in previous_offers
         ):
             _cancel_direct(dispatch_id)

@@ -19,9 +19,17 @@ from app.database import supabase
 
 logger = logging.getLogger(__name__)
 
+def is_production_env() -> bool:
+    return (settings.APP_ENV or "").strip().lower() == "production"
+
+
+def is_testing_bypass_default_allowed() -> bool:
+    return (settings.APP_ENV or "").strip().lower() in ("development", "staging")
+
+
 DEFAULT_PAYMENT_CONTROLS: Dict[str, Any] = {
     "payments_enabled": True,
-    "testing_bypass_enabled": True,
+    "testing_bypass_enabled": is_testing_bypass_default_allowed(),
     "online_razorpay_enabled": True,
     # New gateways ship OFF; the owner turns them on from the admin switchboard.
     "cashfree_enabled": False,
@@ -45,7 +53,10 @@ _memory_controls: Dict[str, Any] = copy.deepcopy(DEFAULT_PAYMENT_CONTROLS)
 
 def _normalize_controls(raw: Any) -> Dict[str, Any]:
     merged = copy.deepcopy(DEFAULT_PAYMENT_CONTROLS)
+    merged["testing_bypass_enabled"] = is_testing_bypass_default_allowed()
     if not isinstance(raw, dict):
+        if is_production_env():
+            merged["testing_bypass_enabled"] = False
         return merged
 
     for bool_key in (
@@ -60,6 +71,10 @@ def _normalize_controls(raw: Any) -> Dict[str, Any]:
     ):
         if bool_key in raw and isinstance(raw[bool_key], bool):
             merged[bool_key] = raw[bool_key]
+
+    # Hard-lock testing bypass OFF in production regardless of stale DB settings.
+    if is_production_env():
+        merged["testing_bypass_enabled"] = False
 
     if "platform_fee_percent" in raw:
         try:
@@ -103,11 +118,16 @@ class PaymentControlsService:
                 logger.debug(f"platform_settings payment_controls read fallback: {exc}")
 
         with _lock:
-            return copy.deepcopy(_memory_controls)
+            out = copy.deepcopy(_memory_controls)
+        if is_production_env():
+            out["testing_bypass_enabled"] = False
+        return out
 
     @staticmethod
     def update_controls(updates: Dict[str, Any], admin_id: Optional[str] = None) -> Dict[str, Any]:
         global _memory_controls
+        if is_production_env() and updates.get("testing_bypass_enabled") is True:
+            raise PermissionError("testing_bypass_enabled cannot be enabled when APP_ENV=production.")
         current = PaymentControlsService.get_controls()
 
         merged = copy.deepcopy(current)

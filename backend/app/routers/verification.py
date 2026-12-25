@@ -187,7 +187,7 @@ async def get_verification_status(
 
 # ─── Aadhaar Verification ────────────────────────────────────────────────────
 
-AADHAAR_REQUIRED_ROLES = {"doctor", "nurse", "phlebotomist"}
+AADHAAR_REQUIRED_ROLES = {"doctor", "nurse", "phlebotomist", "physiotherapist"}
 
 
 @router.post("/verify-aadhaar", response_model=APIResponse)

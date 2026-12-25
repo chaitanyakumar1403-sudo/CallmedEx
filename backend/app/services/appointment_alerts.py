@@ -152,7 +152,10 @@ class AppointmentAlertService:
                     else None
                 )
                 is_home_col = (b.get("booking_kind") == "home_collection") or (b.get("service_type") in ("lab_test", "home_collection"))
-                is_video = (b.get("service_type") == "video_consult") or (b.get("consultation_mode") == "video")
+                is_video = (
+                    (b.get("service_type") == "video_consult")
+                    or (b.get("consultation_mode") in ("video", "online"))
+                )
                 needs_day_of = not bool(b.get("reminder_sent"))
 
                 stage_60m = (
@@ -171,7 +174,9 @@ class AppointmentAlertService:
                     continue
 
                 display_time = f"{slot_time} IST" if slot_time else "today"
-                service_title = (b.get("service_type") or "consultation").replace("_", " ").title()
+                svc_raw = (b.get("service_type") or "consultation").lower()
+                c_mode = (b.get("consultation_mode") or "").lower()
+                service_title = svc_raw.replace("_", " ").title()
 
                 patient_id = b.get("patient_id")
                 provider_id = b.get("provider_id")
@@ -188,35 +193,87 @@ class AppointmentAlertService:
                     except Exception as p_err:
                         logger.debug(f"Patient lookup error: {p_err}")
 
-                # 2. Resolve Doctor / Provider Info
-                doctor_name = "Dr. CallMedex Consultant"
+                # 2. Resolve Provider Info (role-aware across users, doctors, physiotherapists, dietitians)
+                provider_role = (
+                    "physiotherapist"
+                    if svc_raw == "physiotherapy" or (b.get("provider_type") or "").lower() == "physiotherapist"
+                    else (b.get("provider_type") or "doctor").lower()
+                )
+                provider_name = ""
                 doctor_user_id = provider_id
                 doctor_email = None
                 if provider_id:
                     try:
                         d_res = supabase.table("users").select("id, full_name, email, role").eq("id", provider_id).limit(1).execute()
                         if d_res.data:
-                            doctor_name = d_res.data[0].get("full_name") or doctor_name
+                            provider_name = d_res.data[0].get("full_name") or ""
                             doctor_email = d_res.data[0].get("email")
+                            u_role = (d_res.data[0].get("role") or "").lower()
+                            if u_role in ("doctor", "physiotherapist", "dietitian", "nurse", "phlebotomist"):
+                                provider_role = u_role
                         else:
-                            # Could be doctors table id
-                            doc_entry = supabase.table("doctors").select("id, user_id, name").eq("id", provider_id).limit(1).execute()
-                            if doc_entry.data and doc_entry.data[0].get("user_id"):
-                                doctor_user_id = doc_entry.data[0]["user_id"]
-                                u_entry = supabase.table("users").select("id, full_name, email").eq("id", doctor_user_id).limit(1).execute()
-                                if u_entry.data:
-                                    doctor_name = u_entry.data[0].get("full_name") or doc_entry.data[0].get("name") or doctor_name
-                                    doctor_email = u_entry.data[0].get("email")
+                            lookup_tables = (
+                                (("physiotherapists", "physiotherapist"), ("doctors", "doctor"), ("dietitians", "dietitian"))
+                                if provider_role == "physiotherapist"
+                                else (("doctors", "doctor"), ("physiotherapists", "physiotherapist"), ("dietitians", "dietitian"))
+                            )
+                            for tbl, tbl_role in lookup_tables:
+                                try:
+                                    prof_entry = supabase.table(tbl).select("id, user_id").eq("id", provider_id).limit(1).execute()
+                                    if prof_entry.data and prof_entry.data[0].get("user_id"):
+                                        doctor_user_id = prof_entry.data[0]["user_id"]
+                                        provider_role = tbl_role
+                                        u_entry = supabase.table("users").select("id, full_name, email, role").eq("id", doctor_user_id).limit(1).execute()
+                                        if u_entry.data:
+                                            provider_name = u_entry.data[0].get("full_name") or ""
+                                            doctor_email = u_entry.data[0].get("email")
+                                        break
+                                except Exception:
+                                    pass
                     except Exception as d_err:
-                        logger.debug(f"Doctor lookup error: {d_err}")
+                        logger.debug(f"Provider lookup error: {d_err}")
 
-                if not doctor_name.lower().startswith("dr.") and not doctor_name.lower().startswith("dr "):
-                    display_doc_name = f"Dr. {doctor_name}"
+                is_physio = (provider_role == "physiotherapist") or (svc_raw == "physiotherapy")
+                if not provider_name:
+                    provider_name = (
+                        "CallMedex Physiotherapist"
+                        if is_physio
+                        else ("CallMedex Dietitian" if provider_role == "dietitian" else "Dr. CallMedex Consultant")
+                    )
+
+                if is_physio:
+                    display_provider_name = provider_name
+                    for pfx in ("dr. ", "dr "):
+                        if display_provider_name.lower().startswith(pfx):
+                            display_provider_name = display_provider_name[len(pfx):].strip()
+                    provider_role_label = "Physiotherapist"
+                    session_label = (
+                        "Tele-Rehab Video Session"
+                        if is_video
+                        else ("Physiotherapy Home Visit" if c_mode == "home_visit" else "Physiotherapy Clinic Session")
+                    )
+                    patient_action = (
+                        f"/consultation/{doctor_user_id or provider_id}?booking_id={b_id}&name={display_provider_name}"
+                        if is_video
+                        else "/dashboard/patient"
+                    )
+                    doctor_action = f"/dashboard/physiotherapist/consult/{b_id}" if is_video else "/dashboard/physiotherapist"
+                elif provider_role == "dietitian":
+                    display_provider_name = provider_name
+                    provider_role_label = "Dietitian"
+                    session_label = "Nutrition Video Consult" if is_video else service_title
+                    patient_action = "/dashboard/patient" if is_home_col else f"/consultation/{doctor_user_id or provider_id}?booking_id={b_id}&name={display_provider_name}"
+                    doctor_action = "/dashboard/phlebotomist" if is_home_col else f"/dashboard/dietitian/consult/{b_id}"
                 else:
-                    display_doc_name = doctor_name
+                    if not provider_name.lower().startswith("dr.") and not provider_name.lower().startswith("dr "):
+                        display_provider_name = f"Dr. {provider_name}"
+                    else:
+                        display_provider_name = provider_name
+                    provider_role_label = "Doctor"
+                    session_label = "Video Consult" if is_video else "Appointment"
+                    patient_action = "/dashboard/patient" if is_home_col else f"/consultation/{doctor_user_id or provider_id}?booking_id={b_id}&name={provider_name}"
+                    doctor_action = "/dashboard/phlebotomist" if is_home_col else f"/dashboard/doctor/consult/{b_id}"
 
-                patient_action = "/dashboard/patient" if is_home_col else f"/consultation/{doctor_user_id or provider_id}?booking_id={b_id}&name={doctor_name}"
-                doctor_action = "/dashboard/phlebotomist" if is_home_col else f"/dashboard/doctor/consult/{b_id}"
                 booking_alerted = False
 
                 # 3 & 4. Day-Of Alert (fires once per appointment day)
@@ -228,11 +285,17 @@ class AppointmentAlertService:
                                 f"Your home sample collection is scheduled for today at {display_time}. "
                                 f"Our certified phlebotomist will arrive at your registered address. Please fast as instructed."
                             )
-                        else:
-                            p_title = f"{'Video Consult' if is_video else 'Appointment'} Today: {display_doc_name} at {display_time}"
+                        elif is_physio and not is_video:
+                            p_title = f"{session_label} Today at {display_time}"
                             p_body = (
-                                f"Your {service_title} with {display_doc_name} is scheduled for today at {display_time}. "
-                                f"Open your consultation room up to 15 minutes before the slot."
+                                f"Your {session_label} with {display_provider_name} is scheduled for today at {display_time}. "
+                                f"{'Please keep your arrival OTP ready when the physiotherapist arrives.' if c_mode == 'home_visit' else 'Please arrive 10 minutes early at the clinic.'}"
+                            )
+                        else:
+                            p_title = f"{session_label} Today: {display_provider_name} at {display_time}"
+                            p_body = (
+                                f"Your {session_label if is_physio else service_title} with {display_provider_name} is scheduled for today at {display_time}. "
+                                f"Open your {'tele-rehab video' if is_physio else 'consultation'} room up to 15 minutes before the slot."
                             )
                         try:
                             await NotificationEngine.send_multi(
@@ -245,7 +308,8 @@ class AppointmentAlertService:
                                     "type": "appointment_day_alert",
                                     "reminder_stage": "day_of",
                                     "provider_id": doctor_user_id or provider_id,
-                                    "doctor_name": display_doc_name,
+                                    "provider_role": provider_role,
+                                    "doctor_name": display_provider_name,
                                     "slot_time": slot_time,
                                     "action_url": patient_action,
                                 }
@@ -261,8 +325,14 @@ class AppointmentAlertService:
                                 f"Home sample collection scheduled for {patient_name} today at {display_time}. "
                                 f"Check your advance collection schedule for sample requirements."
                             )
+                        elif is_physio:
+                            d_title = f"{session_label} Today: {patient_name} at {display_time}"
+                            d_body = (
+                                f"{session_label} scheduled with {patient_name} today at {display_time}. "
+                                f"{'Open your tele-rehab video room when ready.' if is_video else 'Check your Physiotherapy Console for patient details.'}"
+                            )
                         else:
-                            d_title = f"{'Video Consult' if is_video else 'Appointment'} Today: {patient_name} at {display_time}"
+                            d_title = f"{session_label} Today: {patient_name} at {display_time}"
                             d_body = (
                                 f"{service_title} scheduled with {patient_name} today at {display_time}. "
                                 f"Open your video exam room and e-Prescription cockpit when ready."
@@ -279,6 +349,7 @@ class AppointmentAlertService:
                                     "reminder_stage": "day_of",
                                     "patient_id": patient_id,
                                     "patient_name": patient_name,
+                                    "provider_role": provider_role,
                                     "slot_time": slot_time,
                                     "action_url": doctor_action,
                                 }
@@ -310,12 +381,20 @@ class AppointmentAlertService:
                             await NotificationEngine.send_multi(
                                 user_id=patient_id,
                                 channels=channels,
-                                title=f"Reminder: Consultation {mins_label} ({display_time})",
-                                body=f"Your {'video consultation' if is_video else service_title} with {display_doc_name} is {mins_label}. Keep your mic & camera ready.",
+                                title=(
+                                    f"Tele-Rehab Reminder: Session {mins_label} ({display_time})"
+                                    if is_physio
+                                    else f"Reminder: Consultation {mins_label} ({display_time})"
+                                ),
+                                body=(
+                                    f"Your {'tele-rehab video session' if is_physio else ('video consultation' if is_video else service_title)} "
+                                    f"with {display_provider_name} is {mins_label}. Keep your mic & camera ready."
+                                ),
                                 data={
                                     "booking_id": b_id,
                                     "type": f"telemed_reminder_{stage_name}",
                                     "reminder_stage": stage_name,
+                                    "provider_role": provider_role,
                                     "slot_time": slot_time,
                                     "action_url": patient_action,
                                 },
@@ -329,21 +408,26 @@ class AppointmentAlertService:
                             await NotificationEngine.send_multi(
                                 user_id=doctor_user_id,
                                 channels=channels,
-                                title=f"Doctor Reminder: {patient_name} {mins_label} ({display_time})",
-                                body=f"Your scheduled {'video consultation' if is_video else service_title} with {patient_name} at {display_time} is {mins_label}. Open exam room to connect.",
+                                title=f"{provider_role_label} Reminder: {patient_name} {mins_label} ({display_time})",
+                                body=(
+                                    f"Your scheduled {'tele-rehab video session' if is_physio else ('video consultation' if is_video else service_title)} "
+                                    f"with {patient_name} at {display_time} is {mins_label}. "
+                                    f"{'Open your tele-rehab room to connect.' if is_physio else 'Open exam room to connect.'}"
+                                ),
                                 data={
                                     "booking_id": b_id,
                                     "type": f"provider_reminder_{stage_name}",
                                     "reminder_stage": stage_name,
                                     "patient_id": patient_id,
                                     "patient_name": patient_name,
+                                    "provider_role": provider_role,
                                     "slot_time": slot_time,
                                     "action_url": doctor_action,
                                 },
                             )
                             booking_alerted = True
                         except Exception as r_err:
-                            logger.warning(f"Doctor {stage_name} reminder failed for {b_id}: {r_err}")
+                            logger.warning(f"{provider_role_label} {stage_name} reminder failed for {b_id}: {r_err}")
 
                 if booking_alerted:
                     sent_count += 1
@@ -373,42 +457,62 @@ class AppointmentAlertService:
             patient_id = b.get("patient_id")
             provider_id = b.get("provider_id")
 
-            # Resolve doctor user id if provider_id is from doctors table
+            # Resolve provider user id if provider_id is from a role profile table
+            is_physio = (b.get("service_type") or "").lower() == "physiotherapy" or (b.get("provider_type") or "").lower() == "physiotherapist"
             doctor_user_id = provider_id
             if provider_id:
                 try:
-                    u_chk = supabase.table("users").select("id").eq("id", provider_id).limit(1).execute()
-                    if not u_chk.data:
-                        d_chk = supabase.table("doctors").select("user_id").eq("id", provider_id).limit(1).execute()
-                        if d_chk.data and d_chk.data[0].get("user_id"):
-                            doctor_user_id = d_chk.data[0]["user_id"]
+                    u_chk = supabase.table("users").select("id, role").eq("id", provider_id).limit(1).execute()
+                    if u_chk.data:
+                        if (u_chk.data[0].get("role") or "").lower() == "physiotherapist":
+                            is_physio = True
+                    else:
+                        for tbl in (("physiotherapists", "doctors") if is_physio else ("doctors", "physiotherapists")):
+                            try:
+                                d_chk = supabase.table(tbl).select("user_id").eq("id", provider_id).limit(1).execute()
+                                if d_chk.data and d_chk.data[0].get("user_id"):
+                                    doctor_user_id = d_chk.data[0]["user_id"]
+                                    if tbl == "physiotherapists":
+                                        is_physio = True
+                                    break
+                            except Exception:
+                                pass
                 except Exception:
                     pass
 
             now_iso = datetime.now(timezone.utc).isoformat()
 
-            if sender_role in ("doctor", "provider"):
-                # Doctor pings Patient: "Doctor is in exam room"
-                doc_name = "Your Doctor"
+            if sender_role in ("doctor", "provider", "physiotherapist", "dietitian"):
                 d_user = supabase.table("users").select("full_name").eq("id", sender_user_id).limit(1).execute()
-                if d_user.data and d_user.data[0].get("full_name"):
-                    doc_name = f"Dr. {d_user.data[0]['full_name']}"
-
-                title = f"🔔 {doc_name} is Waiting in Exam Room"
-                body = f"{doc_name} is online and ready for your consultation. Tap here to join now!"
+                raw_name = d_user.data[0].get("full_name") if (d_user.data and d_user.data[0].get("full_name")) else ""
+                if is_physio or sender_role == "physiotherapist":
+                    prov_name = raw_name or "Your Physiotherapist"
+                    title = f"🔔 {prov_name} is Waiting in Tele-Rehab Room"
+                    body = f"{prov_name} is online and ready for your physiotherapy session. Tap here to join now!"
+                else:
+                    prov_name = f"Dr. {raw_name}" if raw_name else "Your Doctor"
+                    title = f"🔔 {prov_name} is Waiting in Exam Room"
+                    body = f"{prov_name} is online and ready for your consultation. Tap here to join now!"
                 target_user = patient_id
-                action_url = f"/consultation/{provider_id}?booking_id={booking_id}"
+                action_url = f"/consultation/{doctor_user_id or provider_id}?booking_id={booking_id}"
             else:
-                # Patient pings Doctor: "Patient has joined waiting lobby"
                 pat_name = "Patient"
                 p_user = supabase.table("users").select("full_name").eq("id", sender_user_id).limit(1).execute()
                 if p_user.data and p_user.data[0].get("full_name"):
                     pat_name = p_user.data[0]["full_name"]
 
                 title = f"🔔 {pat_name} has Joined the Consultation Room"
-                body = f"{pat_name} is online and ready in the teleconsultation waiting lobby."
+                body = (
+                    f"{pat_name} is online and ready in the tele-rehab waiting room."
+                    if is_physio
+                    else f"{pat_name} is online and ready in the teleconsultation waiting lobby."
+                )
                 target_user = doctor_user_id
-                action_url = f"/dashboard/doctor/consult/{booking_id}"
+                action_url = (
+                    f"/dashboard/physiotherapist/consult/{booking_id}"
+                    if is_physio
+                    else f"/dashboard/doctor/consult/{booking_id}"
+                )
 
             if target_user:
                 await NotificationEngine.send_multi(

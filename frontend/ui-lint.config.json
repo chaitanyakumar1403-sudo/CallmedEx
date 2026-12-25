@@ -20,6 +20,11 @@
     "src/app/(app)/dashboard/nurse/page.tsx",
     "src/app/(app)/dashboard/supervisor/page.tsx",
     "src/app/(app)/dashboard/components/dispatch/serviceLabel.ts",
+    "src/app/(app)/dashboard/components/dispatch/PhysioSessionModal.tsx",
+    "src/app/(app)/dashboard/components/PhysioVerificationCards.tsx",
+    "src/app/(app)/dashboard/physiotherapist/page.tsx",
+    "src/app/(app)/dashboard/physiotherapist/consult/[id]/page.tsx",
+    "src/app/(app)/booking/therapy/page.tsx",
     "src/app/(app)/dashboard/pharmacy/page.tsx"
   ]
 }

@@ -11,14 +11,17 @@ import { TaskListPanel } from "./dispatch/TaskListPanel";
 import { SelfieModal } from "./dispatch/SelfieModal";
 import { LabHandoverModal } from "./dispatch/LabHandoverModal";
 import { VitalsModal, type Vitals } from "./dispatch/VitalsModal";
+import { PhysioSessionModal, type PhysioSessionForm } from "./dispatch/PhysioSessionModal";
 import { serviceLabel } from "./dispatch/serviceLabel";
 import CollectionKitWidget from "./CollectionKitWidget";
+import { physioAPI } from "@/lib/api";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const getToken = () => typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
 export interface DispatchTask {
   id: string;
+  patient_id?: string;
   patient_address: string;
   patient_lat: number;
   patient_lng: number;
@@ -36,6 +39,10 @@ export interface DispatchTask {
   booking_id?: string;
   /** Scheduled visit timestamp (ISO) on advance dispatches */
   scheduled_for?: string;
+  /** Booking payment metadata attached by _attach_booking_payment_meta */
+  payment_method?: string;
+  payment_status?: string;
+  payable_amount?: number | null;
 }
 
 /** Format a slot_start ISO string into a compact human-readable form for the dashboard. */
@@ -68,11 +75,42 @@ interface ProviderDispatchTrackerProps {
    */
   embedded?: boolean;
   providerType: string;
+  /** Optional controlled duty state so parent dashboards never disagree with the tracker. */
+  onDuty?: boolean;
+  onDutyChange?: (next: boolean) => void;
 }
 
-export default function ProviderDispatchTracker({ title, providerType, embedded = false }: ProviderDispatchTrackerProps) {
+const EMPTY_PHYSIO_SESSION: PhysioSessionForm = {
+  affectedRegion: "",
+  side: "unspecified",
+  romMeasuredDeg: "",
+  romNormalDeg: "",
+  vasPainScore: "",
+  mmtGrade: "",
+  modalitiesUsed: [],
+  exerciseNotes: "",
+  procedureNotes: "",
+  cashCollected: false,
+};
+
+export default function ProviderDispatchTracker({
+  title,
+  providerType,
+  embedded = false,
+  onDuty: controlledOnDuty,
+  onDutyChange,
+}: ProviderDispatchTrackerProps) {
   const router = useRouter();
-  const [onDuty, setOnDuty] = useState(false);
+  const [internalOnDuty, setInternalOnDuty] = useState(false);
+  const isControlledDuty = typeof controlledOnDuty === "boolean";
+  const onDuty = isControlledDuty ? controlledOnDuty : internalOnDuty;
+  const setOnDuty = useCallback(
+    (next: boolean) => {
+      if (!isControlledDuty) setInternalOnDuty(next);
+      if (onDutyChange) onDutyChange(next);
+    },
+    [isControlledDuty, onDutyChange]
+  );
   const [tasks, setTasks] = useState<DispatchTask[]>([]);
   // Separate state for pending offers (dispatch_offers, not yet accepted)
   const [offers, setOffers] = useState<any[]>([]);
@@ -109,6 +147,10 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
   const [showVitalsModal, setShowVitalsModal] = useState(false);
   const [vitals, setVitals] = useState<Vitals>({ bp: "120/80", pulse: "72", temp: "98.6", spo2: "99" });
   const [procedureNotes, setProcedureNotes] = useState("");
+
+  // Physiotherapist Session Notes & ROM/VAS State
+  const [showPhysioModal, setShowPhysioModal] = useState(false);
+  const [physioForm, setPhysioForm] = useState<PhysioSessionForm>(EMPTY_PHYSIO_SESSION);
 
   const locationIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const taskIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -174,7 +216,9 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
       });
       const data = await res.json();
       if (data.success) {
-        setOnDuty(data.data.is_online || false);
+        if (!isControlledDuty) {
+          setInternalOnDuty(data.data.is_online || false);
+        }
         if (providerType === "phlebotomist") {
           setSalaried((data.data.phleb_type || "full_time") === "full_time");
         }
@@ -182,7 +226,7 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
         router.push("/auth/login");
       }
     } catch (e) { console.error(e); } finally { setLoading(false); }
-  }, [router, providerType]);
+  }, [router, providerType, isControlledDuty]);
 
   const fetchTasks = useCallback(async () => {
     const token = getToken();
@@ -224,6 +268,9 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
           .filter((t: DispatchTask) => t.status in STAGE)
           .sort((a: DispatchTask, b: DispatchTask) => STAGE[a.status] - STAGE[b.status] || when(a) - when(b))[0];
         setActiveTask(active || null);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setStatusMsg({ tone: "urgent", text: err.detail || `Could not refresh tasks (${res.status}).` });
       }
     } catch (e) { console.error(e); }
   }, []);
@@ -436,10 +483,16 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
     const newStatus = !onDuty;
 
     try {
-      const res = await fetch(`${apiBase}/api/dispatch/toggle-duty`, {
+      const endpoint = providerType === "physiotherapist"
+        ? `${apiBase}/api/dispatch/toggle-online`
+        : `${apiBase}/api/dispatch/toggle-duty`;
+      const payload = providerType === "physiotherapist"
+        ? { provider_type: "physiotherapist", is_online: newStatus }
+        : { is_online: newStatus };
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ is_online: newStatus }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         setOnDuty(newStatus);
@@ -664,6 +717,158 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
     }
   };
 
+  // Guard against duplicate assessment creation if a completion retry fires after
+  // assessment save already succeeded for this active dispatch task.
+  const physioAssessmentSavedRef = useRef<Record<string, string>>({});
+
+  const isActiveCashOnVisit =
+    (activeTask?.payment_method || "").toLowerCase() === "cash_on_visit" ||
+    (activeTask?.payment_status || "").toLowerCase() === "pay_on_visit";
+
+  useEffect(() => {
+    setPhysioForm((prev) => (prev.cashCollected ? { ...prev, cashCollected: false } : prev));
+  }, [activeTask?.id]);
+
+  // ─── Physiotherapist Session Notes & ROM/VAS Submit ─────────────────────
+  const handlePhysioSessionSubmit = async () => {
+    if (!activeTask) return;
+    if (!physioForm.affectedRegion.trim()) {
+      setStatusMsg({ tone: "urgent", text: "Enter the affected region before saving session notes." });
+      return;
+    }
+    if (!physioForm.procedureNotes.trim()) {
+      setStatusMsg({ tone: "urgent", text: "Enter session notes and precautions before completing." });
+      return;
+    }
+    const romVal = physioForm.romMeasuredDeg.trim() === "" ? null : Number(physioForm.romMeasuredDeg);
+    const romNormVal = physioForm.romNormalDeg.trim() === "" ? null : Number(physioForm.romNormalDeg);
+    const vasVal = physioForm.vasPainScore.trim() === "" ? null : Number(physioForm.vasPainScore);
+    if (vasVal !== null && (Number.isNaN(vasVal) || vasVal < 0 || vasVal > 10)) {
+      setStatusMsg({ tone: "urgent", text: "VAS pain score must be between 0 and 10." });
+      return;
+    }
+
+    setActionLoading("physio_notes");
+    const token = getToken();
+    try {
+      // 1. Persist structured rehabilitation assessment once per task (skip on retry if already saved)
+      let savedAssessmentId: string | undefined = physioAssessmentSavedRef.current[activeTask.id];
+      if (activeTask.patient_id && !savedAssessmentId) {
+        const assessRes = await fetch(`${apiBase}/api/physio/assessments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            patient_id: activeTask.patient_id,
+            booking_id: activeTask.booking_id || null,
+            dispatch_request_id: activeTask.id,
+            affected_region: physioForm.affectedRegion.trim(),
+            side: physioForm.side,
+            rom_measured_deg: romVal,
+            rom_normal_deg: romNormVal,
+            vas_pain_score: vasVal,
+            mmt_grade: physioForm.mmtGrade,
+            modalities_used: physioForm.modalitiesUsed,
+            functional_notes: physioForm.procedureNotes.trim(),
+            assessment_type: "home_session",
+            session_log: {
+              post_vas: vasVal,
+              rom_deg: romVal,
+              session_notes: physioForm.procedureNotes.trim(),
+              patient_adherence_note: physioForm.exerciseNotes.trim(),
+            },
+          }),
+        });
+        const assessData = await assessRes.json().catch(() => ({}));
+        if (!assessRes.ok || !assessData.success) {
+          setStatusMsg({
+            tone: "urgent",
+            text: assessData.detail || assessData.message || "Could not persist rehabilitation assessment.",
+          });
+          return;
+        }
+        if (assessData.assessment?.id) {
+          savedAssessmentId = String(assessData.assessment.id);
+          physioAssessmentSavedRef.current[activeTask.id] = savedAssessmentId;
+        }
+      }
+
+      // 2. Append structured doorstep clinical note to the dispatch record
+      const notesRes = await fetch(`${apiBase}/api/dispatch/${activeTask.id}/clinical-notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          affected_region: physioForm.affectedRegion.trim(),
+          rom_measured_deg: romVal,
+          vas_pain_score: vasVal,
+          modalities_used: physioForm.modalitiesUsed,
+          exercise_notes: physioForm.exerciseNotes.trim(),
+          procedure_notes: physioForm.procedureNotes.trim(),
+        }),
+      });
+      const notesData = await notesRes.json().catch(() => ({}));
+      if (!notesRes.ok || !notesData.success) {
+        setStatusMsg({
+          tone: "urgent",
+          text: notesData.detail || "Could not save doorstep session notes.",
+        });
+        return;
+      }
+
+      // 3. Complete via unified physio session completion so 80% wallet credit,
+      //    cash_on_visit receivable logging, and patient rating notifications always fire.
+      if (activeTask.booking_id) {
+        const completeRes = await physioAPI.completeSession(activeTask.booking_id, {
+          post_vas: vasVal ?? undefined,
+          rom_deg: romVal ?? undefined,
+          session_notes: physioForm.procedureNotes.trim(),
+          patient_adherence_note: physioForm.exerciseNotes.trim(),
+          assessment_id: savedAssessmentId,
+          ...(isActiveCashOnVisit ? { cash_collected: Boolean(physioForm.cashCollected) } : {}),
+        });
+        if (!completeRes.success) {
+          setStatusMsg({
+            tone: "urgent",
+            text: "Assessment saved, but session completion failed. Please retry.",
+          });
+          return;
+        }
+        const completionText =
+          completeRes.payout?.mode === "cash_on_visit"
+            ? physioForm.cashCollected
+              ? completeRes.already_completed
+                ? "Session already completed — cash collection & platform commission receivable recorded."
+                : "Cash collection & platform commission receivable recorded."
+              : completeRes.already_completed
+                ? "Session already completed — cash payment marked pending."
+                : "Visit completed — cash payment marked pending."
+            : completeRes.already_completed
+              ? "Session notes saved (booking was already completed)."
+              : "Physiotherapy home visit completed — assessment, payout & patient alert recorded.";
+        setStatusMsg({
+          tone: "done",
+          text: completionText,
+        });
+        setShowPhysioModal(false);
+        setPhysioForm(EMPTY_PHYSIO_SESSION);
+        delete physioAssessmentSavedRef.current[activeTask.id];
+        setActiveTask(null);
+        await fetchTasks();
+      } else {
+        setStatusMsg({ tone: "done", text: "Physiotherapy assessment & doorstep session notes saved." });
+        setShowPhysioModal(false);
+        setPhysioForm(EMPTY_PHYSIO_SESSION);
+        handleUpdateStatus(activeTask.id, "completed");
+      }
+    } catch (err) {
+      setStatusMsg({
+        tone: "urgent",
+        text: err instanceof Error ? err.message : "Network error saving physiotherapy session notes.",
+      });
+    } finally {
+      setActionLoading("");
+    }
+  };
+
   if (loading) {
     return (
       <div className={embedded ? "cm-tracker__loading" : "cm-tracker__loading--standalone"}>
@@ -760,10 +965,7 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
             onVerifyOtp={handleVerifyOtp}
             onOpenVitals={() => setShowVitalsModal(true)}
             onOpenLab={() => setShowLabModal(true)}
-            // ActiveTaskPanel's handover branch only ever fires for these two
-            // — doctor/pharmacy_delivery dispatch through this same tracker
-            // but never hit that branch, so this narrows without changing
-            // what actually renders.
+            onOpenPhysioNotes={() => setShowPhysioModal(true)}
             providerType={providerType as ActiveTaskProviderType}
           />
         )}
@@ -897,6 +1099,18 @@ export default function ProviderDispatchTracker({ title, providerType, embedded 
           onNotesChange={setProcedureNotes}
           onSubmit={handleClinicalNotesSubmit}
           loading={actionLoading === "clinical_notes"}
+        />
+
+        {/* ─── PHYSIO SESSION NOTES & ROM/VAS MODAL (Physiotherapist) ─── */}
+        <PhysioSessionModal
+          open={showPhysioModal}
+          onClose={() => setShowPhysioModal(false)}
+          form={physioForm}
+          onChange={setPhysioForm}
+          onSubmit={handlePhysioSessionSubmit}
+          loading={actionLoading === "physio_notes"}
+          isCashOnVisit={isActiveCashOnVisit}
+          payableAmount={activeTask?.payable_amount ?? null}
         />
       </div>
     </div>

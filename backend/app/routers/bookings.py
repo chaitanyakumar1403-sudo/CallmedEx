@@ -218,6 +218,7 @@ def _resolve_provider_fee(
     provider_user_id: Optional[str],
     provider_type: Optional[str],
     consultation_mode: Optional[str],
+    selected_tests: Optional[list] = None,
 ) -> Optional[float]:
     """The fee this provider published for this kind of visit.
 
@@ -227,31 +228,21 @@ def _resolve_provider_fee(
     price could still be dictated from outside. The provider's own published
     rate is a number no patient ever touches, so where one exists it wins.
 
-    Mirrors the frontend's own mapping (booking/therapy/page.tsx): a home visit
-    is charged at home_visit_fee, every other mode at consultation_fee.
+    For physiotherapists (and doctors), checks:
+      1. Matching active procedure tariffs in `scope_of_services` (when selected_tests provided)
+      2. `consultation_fees` rows matching the normalized visit mode
+      3. `home_visit_fee` (home_visit), `walkin_fee` (in_person), or `consultation_fee`
 
     Returns None when this provider type publishes no rate, leaving the
     caller's existing behaviour exactly as it was.
     """
-    norm_mode = "online" if consultation_mode in ("online", "video", "teleconsultation") else consultation_mode
-    table = PROVIDER_FEE_TABLE.get((provider_type or "").lower())
+    norm_mode = _normalised_mode(consultation_mode)
+    p_type = (provider_type or "").lower()
+    table = PROVIDER_FEE_TABLE.get(p_type)
     if not table or not supabase or not provider_user_id:
         return None
-    if table == "doctors" and norm_mode in ("online", "in_person", "home_visit"):
-        try:
-            cf_rows = _rows(
-                supabase.table("consultation_fees")
-                .select("fee_type, amount")
-                .eq("doctor_id", provider_user_id)
-                .eq("is_active", True)
-                .execute()
-            )
-            wanted_types = ("online", "teleconsultation") if norm_mode == "online" else (norm_mode,)
-            for cf in cf_rows:
-                if cf.get("fee_type") in wanted_types and float(cf.get("amount") or 0) > 0:
-                    return float(cf["amount"])
-        except Exception:
-            pass
+
+    profile_row = None
     try:
         rows = _rows(
             supabase.table(table)
@@ -259,21 +250,94 @@ def _resolve_provider_fee(
             .or_(f"user_id.eq.{provider_user_id},id.eq.{provider_user_id}")
             .limit(1).execute()
         )
+        if rows:
+            profile_row = rows[0]
     except Exception as e:
         logger.warning(
             f"Could not read the published fee from {table} for "
             f"{provider_user_id}: {e}"
         )
-        return None
-    if not rows:
+
+    # 1. Check scope_of_services agreed procedure tariffs when specific items were chosen
+    if selected_tests and profile_row and isinstance(profile_row.get("scope_of_services"), list):
+        scope_items = profile_row["scope_of_services"]
+        matched_sum = 0.0
+        matched_count = 0
+        for req_item in selected_tests:
+            q = str(req_item or "").strip().lower()
+            if not q:
+                continue
+            found = None
+            for s in scope_items:
+                if not isinstance(s, dict):
+                    continue
+                if s.get("is_active", s.get("enabled", True)) is False:
+                    continue
+                sid = str(s.get("id") or s.get("code") or "").strip().lower()
+                sname = str(s.get("service_name") or s.get("name") or "").strip().lower()
+                if q == sid or (sname and (q == sname or q in sname)):
+                    found = s
+                    break
+            if found:
+                raw_p = (
+                    found.get("custom_price")
+                    if found.get("custom_price") is not None
+                    else found.get("price")
+                    if found.get("price") is not None
+                    else found.get("benchmark_price")
+                )
+                try:
+                    p_val = float(raw_p or 0)
+                except (TypeError, ValueError):
+                    p_val = 0.0
+                if p_val > 0:
+                    matched_sum += p_val
+                    matched_count += 1
+        if matched_count > 0 and matched_count == len([x for x in selected_tests if str(x or "").strip()]):
+            return round(matched_sum, 2)
+
+    # 2. Check consultation_fees for doctors AND physiotherapists
+    if table in ("doctors", "physiotherapists") and norm_mode in ("online", "in_person", "home_visit"):
+        fee_lookup_ids = [provider_user_id]
+        if profile_row and profile_row.get("user_id") and profile_row["user_id"] not in fee_lookup_ids:
+            fee_lookup_ids.append(profile_row["user_id"])
+        for fid in fee_lookup_ids:
+            try:
+                cf_rows = _rows(
+                    supabase.table("consultation_fees")
+                    .select("fee_type, amount, is_active")
+                    .eq("doctor_id", fid)
+                    .eq("is_active", True)
+                    .execute()
+                )
+                wanted_types = ("online", "teleconsultation") if norm_mode == "online" else (norm_mode,)
+                for cf in cf_rows:
+                    if cf.get("is_active", True) is False:
+                        continue
+                    if cf.get("fee_type") in wanted_types and float(cf.get("amount") or 0) > 0:
+                        return float(cf["amount"])
+            except Exception:
+                pass
+
+    if not profile_row:
         return None
 
-    column = "home_visit_fee" if norm_mode == "home_visit" else "consultation_fee"
-    try:
-        fee = float(rows[0].get(column) or 0)
-    except (TypeError, ValueError):
-        return None
-    return fee if fee > 0 else None
+    # 3. Profile fallback: home_visit_fee / walkin_fee (in_person) / consultation_fee
+    if norm_mode == "home_visit":
+        column_order = ("home_visit_fee",)
+    elif norm_mode == "in_person" and table == "physiotherapists":
+        column_order = ("walkin_fee", "consultation_fee")
+    else:
+        column_order = ("consultation_fee",)
+
+    for col in column_order:
+        try:
+            fee = float(profile_row.get(col) or 0)
+        except (TypeError, ValueError):
+            fee = 0.0
+        if fee > 0:
+            return fee
+    return None
 
 
 # The three values bookings_consultation_mode_check allows (see
@@ -423,7 +487,15 @@ def _slot_needs_immediate_dispatch(slot_start_str: str) -> bool:
 
 
 async def _dispatch_home_visit(
-    *, booking, booking_id: str, patient_id: str, provider_user_id: str,
+    *,
+    booking,
+    booking_id: str,
+    patient_id: str,
+    provider_user_id: str,
+    slot_date: Optional[str] = None,
+    slot_time: Optional[str] = None,
+    slot_start: Optional[str] = None,
+    duration_minutes: int = 45,
 ) -> dict:
     """Raise a direct dispatch to the provider the patient chose for a home visit.
 
@@ -491,6 +563,21 @@ async def _dispatch_home_visit(
             ),
         }
 
+    resolved_sched_date = (slot_date or booking.preferred_date or None)
+    assignment_mode = "realtime"
+    if slot_start:
+        try:
+            s_dt = datetime.fromisoformat(slot_start.replace("Z", "+00:00"))
+            if s_dt.tzinfo is None:
+                s_dt = s_dt.replace(tzinfo=_IST)
+            mins_away = (s_dt.astimezone(_IST) - datetime.now(_IST)).total_seconds() / 60.0
+            if mins_away > 90:
+                assignment_mode = "advance"
+        except Exception:
+            pass
+    elif resolved_sched_date and resolved_sched_date > datetime.now(_IST).strftime("%Y-%m-%d"):
+        assignment_mode = "advance"
+
     try:
         return await UniversalDispatchEngine.create_direct_dispatch(
             patient_id=patient_id,
@@ -502,7 +589,11 @@ async def _dispatch_home_visit(
             booking_id=booking_id,
             service_subtype=booking.service_type.value,
             notes=booking.notes or "",
-            scheduled_for=(booking.preferred_date or None),
+            scheduled_for=resolved_sched_date,
+            slot_time=slot_time,
+            duration_minutes=duration_minutes,
+            assignment_mode=assignment_mode,
+            is_direct=True,
         )
     except Exception as e:
         logger.error(f"Home visit dispatch failed for booking {booking_id}: {e}")
@@ -673,14 +764,15 @@ async def get_booked_slots(
 
         if provider_id:
             target_ids = [provider_id]
-            try:
-                doc_res = _rows(
-                    supabase.table("doctors").select("id, user_id").or_(f"id.eq.{provider_id},user_id.eq.{provider_id}").limit(1).execute()
-                )
-                if doc_res:
-                    target_ids.extend([doc_res[0]["id"], doc_res[0]["user_id"]])
-            except Exception:
-                pass
+            for tbl in ("doctors", "physiotherapists"):
+                try:
+                    p_res = _rows(
+                        supabase.table(tbl).select("id, user_id").or_(f"id.eq.{provider_id},user_id.eq.{provider_id}").limit(1).execute()
+                    )
+                    if p_res:
+                        target_ids.extend([p_res[0]["id"], p_res[0]["user_id"]])
+                except Exception:
+                    pass
 
             active_bookings = _rows(
                 supabase.table("bookings")
@@ -793,6 +885,14 @@ async def create_booking(
         and ":" in slot_parts[2]
     )
 
+    # Reject placeholder "pending" slots for physiotherapy up front (422) —
+    # before fee/quote comparison so callers always get the real validation error.
+    if booking.service_type == ServiceType.PHYSIOTHERAPY and not slot_has_time:
+        raise HTTPException(
+            status_code=422,
+            detail="Please select a concrete time slot for physiotherapy bookings.",
+        )
+
     # Partner-blind diagnostics: the lab/diagnostics flow no longer lets the
     # patient choose a centre, so provider_id arrives empty. Resolve the
     # allocation here, server-side, from the marketplace layer — the patient
@@ -842,7 +942,7 @@ async def create_booking(
             except Exception as e:
                 logger.warning(f"organization lookup for allocation failed: {e}")
 
-    # Doctor resolution: if patient booked via doctors.id, resolve to doctors.user_id
+    # Doctor / Physiotherapist profile resolution: if patient booked via profile.id, resolve to user_id
     if supabase and resolved_provider_id:
         try:
             doc_lookup = _rows(
@@ -857,11 +957,70 @@ async def create_booking(
         except Exception as d_err:
             logger.warning(f"Doctor profile lookup for booking failed: {d_err}")
 
+        if not resolved_provider_type or resolved_provider_type == "physiotherapist":
+            try:
+                pt_lookup = _rows(
+                    supabase.table("physiotherapists")
+                    .select("id, user_id")
+                    .eq("id", resolved_provider_id)
+                    .limit(1).execute()
+                )
+                if pt_lookup and pt_lookup[0].get("user_id"):
+                    resolved_provider_id = pt_lookup[0]["user_id"]
+                    resolved_provider_type = "physiotherapist"
+            except Exception as p_err:
+                logger.warning(f"Physiotherapist profile lookup for booking failed: {p_err}")
+
+    # Infer provider_type from DB when omitted on provider-backed service bookings
+    # so server-side fee resolution is never bypassed to trust client total_price.
+    _PROVIDER_SERVICE_TYPES = {
+        ServiceType.PHYSIOTHERAPY,
+        ServiceType.DOCTOR_APPOINTMENT,
+        ServiceType.VIDEO_CONSULT,
+        ServiceType.CONSULTATION,
+        ServiceType.HOME_VISIT,
+        ServiceType.NURSE_VISIT,
+    }
+    if supabase and resolved_provider_id and not resolved_provider_type and booking.service_type in _PROVIDER_SERVICE_TYPES:
+        try:
+            u_role_rows = _rows(
+                supabase.table("users")
+                .select("id, role")
+                .eq("id", resolved_provider_id)
+                .limit(1).execute()
+            )
+            if u_role_rows and u_role_rows[0].get("role"):
+                inferred = str(u_role_rows[0]["role"]).lower()
+                if inferred in PROVIDER_FEE_TABLE:
+                    resolved_provider_type = inferred
+        except Exception as u_err:
+            logger.warning(f"User role lookup for booking fee inference failed: {u_err}")
+
+        if not resolved_provider_type:
+            for p_type, tbl in PROVIDER_FEE_TABLE.items():
+                try:
+                    t_rows = _rows(
+                        supabase.table(tbl)
+                        .select("id, user_id")
+                        .or_(f"id.eq.{resolved_provider_id},user_id.eq.{resolved_provider_id}")
+                        .limit(1).execute()
+                    )
+                    if t_rows:
+                        if t_rows[0].get("user_id"):
+                            resolved_provider_id = t_rows[0]["user_id"]
+                        resolved_provider_type = p_type
+                        break
+                except Exception:
+                    pass
+
     # The price is the provider's published rate, never the browser's claim.
     # Where no rate is published (organisations, which price through the
     # slot-allotment workflow) the caller's figure stands, exactly as before.
     resolved_price = _resolve_provider_fee(
-        resolved_provider_id, resolved_provider_type, booking.consultation_mode
+        resolved_provider_id,
+        resolved_provider_type,
+        booking.consultation_mode,
+        selected_tests=booking.selected_tests,
     )
     lab_priced = None
     if booking.service_type in LAB_SERVICE_TYPES:
@@ -883,6 +1042,14 @@ async def create_booking(
             )
         resolved_price = server_total
     elif resolved_price is None:
+        if resolved_provider_id and (
+            (resolved_provider_type or "").lower() in PROVIDER_FEE_TABLE
+            or booking.service_type in _PROVIDER_SERVICE_TYPES
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="This provider has not published a fee for the selected visit mode.",
+            )
         resolved_price = booking.total_price or 0
     elif booking.total_price is not None and float(booking.total_price) + 0.01 < resolved_price:
         # The client was quoting less than the provider charges. Confirming it
@@ -897,6 +1064,106 @@ async def create_booking(
                 f"This provider's fee is now Rs {resolved_price:.2f}. "
                 "Please refresh and book again."
             ),
+        )
+
+    # Enforce service_radius_km for physiotherapy home visits when coords exist
+    norm_consult_mode = _normalised_mode(booking.consultation_mode)
+    if (
+        supabase
+        and norm_consult_mode == "home_visit"
+        and (resolved_provider_type == "physiotherapist" or booking.service_type == ServiceType.PHYSIOTHERAPY)
+        and resolved_provider_id
+    ):
+        try:
+            pt_rows = _rows(
+                supabase.table("physiotherapists")
+                .select("user_id, base_lat, base_lng, current_lat, current_lng, service_radius_km")
+                .or_(f"user_id.eq.{resolved_provider_id},id.eq.{resolved_provider_id}")
+                .limit(1)
+                .execute()
+            )
+            if pt_rows:
+                pt_r = pt_rows[0]
+                p_lat = pt_r.get("base_lat") if pt_r.get("base_lat") is not None else pt_r.get("current_lat")
+                p_lng = pt_r.get("base_lng") if pt_r.get("base_lng") is not None else pt_r.get("current_lng")
+                radius = float(pt_r.get("service_radius_km") or 15.0)
+                c_lat, c_lng = booking.collection_lat, booking.collection_lng
+                if (
+                    p_lat is not None and p_lng is not None
+                    and c_lat is not None and c_lng is not None
+                    and not (c_lat == 0 and c_lng == 0)
+                ):
+                    dist_km = UniversalDispatchEngine.haversine_km(float(c_lat), float(c_lng), float(p_lat), float(p_lng))
+                    if dist_km > radius:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"Your location is {dist_km:.1f} km away, outside this physiotherapist's {radius:.0f} km service radius.",
+                        )
+        except HTTPException:
+            raise
+        except Exception as rad_err:
+            logger.warning(f"Physio service_radius_km check skipped: {rad_err}")
+
+    # Delegate physiotherapy bookings through PhysioDispatchService so legacy
+    # callers cannot bypass require_upfront_payment["therapy"], radius checks,
+    # seat capacity, or payment-gated dispatch.
+    if booking.service_type == ServiceType.PHYSIOTHERAPY:
+        from app.services.payment_controls import PaymentControlsService, is_production_env
+        from app.services.physio_dispatch import PhysioDispatchService, PhysioServiceError
+
+        p_controls = PaymentControlsService.get_controls()
+        payments_on = bool(p_controls.get("payments_enabled", True))
+        bypass_on = (not is_production_env()) and bool(p_controls.get("testing_bypass_enabled", False))
+        upfront_on = bool((p_controls.get("require_upfront_payment") or {}).get("therapy", False))
+        cash_on = bool(p_controls.get("cash_on_visit_enabled", True))
+        online_on = bool(p_controls.get("online_razorpay_enabled", True))
+
+        if payments_on and upfront_on and not bypass_on:
+            delegated_pm = "online"
+        elif payments_on and not cash_on and online_on:
+            delegated_pm = "online"
+        elif not payments_on and not is_production_env():
+            delegated_pm = "test_bypass"
+        else:
+            delegated_pm = "cash_on_visit"
+
+        if not resolved_provider_id and norm_consult_mode != "home_visit":
+            raise HTTPException(status_code=422, detail="Please choose a physiotherapist for this booking.")
+
+        b_date = slot_parts[1] if len(slot_parts) >= 2 else (booking.preferred_date or "")
+        b_time = _to_24h(slot_parts[2]) or slot_parts[2]
+        try:
+            physio_res = await PhysioDispatchService.create_physio_booking(
+                patient_id=current_user["sub"],
+                mode=norm_consult_mode,
+                booking_date=b_date,
+                slot_time=b_time,
+                provider_id=resolved_provider_id,
+                service_ids=list(booking.selected_tests or []),
+                patient_lat=booking.collection_lat,
+                patient_lng=booking.collection_lng,
+                patient_address=booking.collection_address or "",
+                city=booking.city or "",
+                district="",
+                payment_method=delegated_pm,
+                notes=booking.notes or "",
+                quoted_total=booking.total_price,
+            )
+        except PhysioServiceError as pe:
+            raise HTTPException(status_code=pe.status_code, detail=pe.message)
+
+        return APIResponse(
+            success=True,
+            message=physio_res.get("message") or "Physiotherapy booking created.",
+            data={
+                **physio_res,
+                "id": physio_res.get("booking_id"),
+                "provider_id": resolved_provider_id,
+                "provider_type": "physiotherapist",
+                "service_type": "physiotherapy",
+                "total_price": physio_res.get("total_amount"),
+                "final_amount": physio_res.get("total_amount"),
+            },
         )
 
     # Home-collection signal: the patient asked for home collection AND at
@@ -1141,38 +1408,117 @@ async def create_booking(
         except Exception as dup_err:
             logger.warning(f"Duplicate-booking check failed: {dup_err}")
 
-        # A doctor's slot holds one patient. The slot picker hides taken slots,
-        # but two patients submitting together (or a stale page) both reached
-        # the insert. database/doctor_slot_unique_guard.sql closes the race.
+        # A doctor/physiotherapist/dietitian slot enforces max_patients_per_slot
+        # (default 1). The slot picker hides taken slots, but two patients
+        # submitting together (or a stale page) both reached the insert.
         if (
-            resolved_provider_type == "doctor"
+            resolved_provider_type in ("doctor", "physiotherapist", "dietitian")
             and slot_has_time
             and not needs_org_review
             and booking_data.get("slot_start")
         ):
             clash_ids = {resolved_provider_id}
+            role_tbl = {"doctor": "doctors", "physiotherapist": "physiotherapists", "dietitian": "dietitians"}[resolved_provider_type]
             try:
-                d_row = _rows(
-                    supabase.table("doctors").select("id")
-                    .eq("user_id", resolved_provider_id).limit(1).execute()
-                )
-                if d_row:
-                    clash_ids.add(d_row[0]["id"])
-                taken = _rows(
-                    supabase.table("bookings").select("id")
-                    .in_("provider_id", [i for i in clash_ids if i])
-                    .eq("slot_start", booking_data["slot_start"])
-                    .not_.in_("status", ["cancelled", "slot_rejected", "expired"])
+                p_row = _rows(
+                    supabase.table(role_tbl).select("id, user_id")
+                    .or_(f"user_id.eq.{resolved_provider_id},id.eq.{resolved_provider_id}")
                     .limit(1).execute()
                 )
-            except Exception as clash_err:
-                logger.warning(f"Doctor slot clash check failed: {clash_err}")
-                taken = []
-            if taken:
-                raise HTTPException(
-                    status_code=409,
-                    detail="This slot was just booked by another patient. Please pick another time.",
+                if p_row:
+                    if p_row[0].get("id"):
+                        clash_ids.add(p_row[0]["id"])
+                    if p_row[0].get("user_id"):
+                        clash_ids.add(p_row[0]["user_id"])
+
+                max_capacity = 1
+                cand_start_min = None
+                cand_end_min = None
+                cand_date_ist = None
+                try:
+                    slot_dt_obj = datetime.fromisoformat(booking_data["slot_start"].replace("Z", "+00:00"))
+                    if slot_dt_obj.tzinfo is None:
+                        slot_dt_obj = slot_dt_obj.replace(tzinfo=_IST)
+                    slot_ist = slot_dt_obj.astimezone(_IST)
+                    cand_date_ist = slot_ist.date().isoformat()
+                    cand_start_min = slot_ist.hour * 60 + slot_ist.minute
+                    cand_dur = 30
+                    if booking_data.get("slot_end"):
+                        end_dt_obj = datetime.fromisoformat(booking_data["slot_end"].replace("Z", "+00:00"))
+                        if end_dt_obj.tzinfo is None:
+                            end_dt_obj = end_dt_obj.replace(tzinfo=_IST)
+                        end_ist = end_dt_obj.astimezone(_IST)
+                        cand_dur = max(10, int((end_ist - slot_ist).total_seconds() // 60))
+                    cand_end_min = cand_start_min + cand_dur
+                    db_day = (slot_ist.weekday() + 1) % 7
+                    slot_hhmm_val = slot_ist.strftime("%H:%M")
+                    av_rows = _rows(
+                        supabase.table("doctor_availability")
+                        .select("start_time, end_time, max_patients_per_slot, consultation_mode, day_of_week, is_active")
+                        .in_("doctor_id", [i for i in clash_ids if i])
+                        .eq("day_of_week", db_day)
+                        .eq("is_active", True)
+                        .execute()
+                    )
+                    for av in av_rows:
+                        st_s = str(av.get("start_time") or "")[:5]
+                        en_s = str(av.get("end_time") or "")[:5]
+                        if st_s and en_s and st_s <= slot_hhmm_val < en_s:
+                            max_capacity = max(max_capacity, int(av.get("max_patients_per_slot") or 1))
+                except Exception:
+                    pass
+
+                taken_rows = _rows(
+                    supabase.table("bookings").select("id, slot_start, slot_end, slot_seat_index")
+                    .in_("provider_id", [i for i in clash_ids if i])
+                    .not_.in_("status", ["cancelled", "slot_rejected", "expired", "no_show"])
+                    .execute()
                 )
+                overlapping_rows = []
+                for tr in taken_rows:
+                    ts_raw = tr.get("slot_start")
+                    if not ts_raw:
+                        continue
+                    if cand_start_min is None or cand_date_ist is None:
+                        if ts_raw == booking_data["slot_start"]:
+                            overlapping_rows.append(tr)
+                        continue
+                    try:
+                        t_dt = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
+                        if t_dt.tzinfo is None:
+                            t_dt = t_dt.replace(tzinfo=_IST)
+                        t_ist = t_dt.astimezone(_IST)
+                        if t_ist.date().isoformat() != cand_date_ist:
+                            continue
+                        t_start_min = t_ist.hour * 60 + t_ist.minute
+                        t_dur = 30
+                        if tr.get("slot_end"):
+                            te_dt = datetime.fromisoformat(str(tr["slot_end"]).replace("Z", "+00:00"))
+                            if te_dt.tzinfo is None:
+                                te_dt = te_dt.replace(tzinfo=_IST)
+                            t_dur = max(10, int((te_dt.astimezone(_IST) - t_ist).total_seconds() // 60))
+                        t_end_min = t_start_min + t_dur
+                        if cand_start_min < t_end_min and t_start_min < cand_end_min:
+                            overlapping_rows.append(tr)
+                    except Exception:
+                        if ts_raw == booking_data["slot_start"]:
+                            overlapping_rows.append(tr)
+
+                if len(overlapping_rows) >= max_capacity:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This slot was just booked by another patient. Please pick another time.",
+                    )
+                if resolved_provider_type == "physiotherapist" and max_capacity > 1:
+                    used_seats = {int(r.get("slot_seat_index") or 1) for r in overlapping_rows}
+                    for seat_num in range(1, max_capacity + 1):
+                        if seat_num not in used_seats:
+                            booking_data["slot_seat_index"] = seat_num
+                            break
+            except HTTPException:
+                raise
+            except Exception as clash_err:
+                logger.warning(f"{resolved_provider_type} slot clash check failed: {clash_err}")
 
         # Capacity check for home collection: a slot in a city is full once it
         # holds as many live bookings as there are collectors available there.
@@ -1497,15 +1843,20 @@ async def create_booking(
         raise HTTPException(status_code=503, detail="Database connection unavailable")
 
     # Home visit booked against a provider the patient chose by name
-    # (physiotherapist, dietitian, doctor, nurse). Only the home-COLLECTION
-    # path above ever raised a dispatch, so these bookings were written as
-    # CONFIRMED and then sat there: no offer, no notification, nobody coming.
-    if booking.consultation_mode == "home_visit" and resolved_provider_id:
+    # (physiotherapist, dietitian, doctor, nurse). Use normalized consultation_mode
+    # and forward resolved slot_date / slot_time / slot_start so future visits get
+    # assignment_mode="advance" rather than a 10-min immediate expiry.
+    if booking_data.get("consultation_mode") == "home_visit" and resolved_provider_id:
+        _resolved_slot_date = slot_date_ist(booking_data) or booking.preferred_date or None
+        _resolved_slot_time = slot_hhmm_ist(booking_data) if slot_has_time else None
         booking_data["dispatch"] = await _dispatch_home_visit(
             booking=booking,
             booking_id=booking_id,
             patient_id=current_user["sub"],
             provider_user_id=resolved_provider_id,
+            slot_date=_resolved_slot_date,
+            slot_time=_resolved_slot_time,
+            slot_start=booking_data.get("slot_start") if slot_has_time else None,
         )
 
     # Walk-in lab booking: the patient must now learn where to go. Reveal the
@@ -1640,25 +1991,46 @@ async def create_booking(
                                 .eq("id", org_user[0]["user_id"]).limit(1).execute()
                             )
                     if not prov_row:
-                        # Check doctors table
-                        doc_user = _rows(
-                            supabase.table("doctors").select("user_id")
-                            .eq("id", target_prov_id).limit(1).execute()
-                        )
-                        if doc_user and doc_user[0].get("user_id"):
-                            prov_row = _rows(
-                                supabase.table("users").select("id, full_name, email, role")
-                                .eq("id", doc_user[0]["user_id"]).limit(1).execute()
+                        # Check doctors and physiotherapists tables
+                        for _tbl in ("doctors", "physiotherapists"):
+                            p_user = _rows(
+                                supabase.table(_tbl).select("user_id")
+                                .eq("id", target_prov_id).limit(1).execute()
                             )
+                            if p_user and p_user[0].get("user_id"):
+                                prov_row = _rows(
+                                    supabase.table("users").select("id, full_name, email, role")
+                                    .eq("id", p_user[0]["user_id"]).limit(1).execute()
+                                )
+                                break
+                    _prov_role_val = (
+                        (prov_row[0].get("role") if prov_row else None)
+                        or resolved_provider_type
+                        or ("physiotherapist" if booking_data.get("service_type") == "physiotherapy" else "doctor")
+                    ).lower()
+                    _is_physio = (
+                        _prov_role_val == "physiotherapist"
+                        or booking_data.get("service_type") == "physiotherapy"
+                    )
+                    _svc_type = booking_data.get("service_type", "")
+                    _cmode = booking_data.get("consultation_mode", "in_person")
+                    _is_video = _svc_type == "video_consult" or (_is_physio and _cmode == "online")
+                    _is_home_visit = _cmode == "home_visit"
+                    _role_dash_path = "physiotherapist" if _is_physio else (_prov_role_val if _prov_role_val in ("doctor", "dentist", "nurse", "dietitian", "organization", "pharmacy", "phlebotomist") else "doctor")
+                    _prov_action_url = (
+                        f"/dashboard/{_role_dash_path}/consult/{booking_id}"
+                        if _is_video
+                        else f"/dashboard/{_role_dash_path}"
+                    )
                     if prov_row and prov_row[0].get("email"):
                         EmailService.send_booking_alert_email(
                             to_email=prov_row[0]["email"],
                             recipient_role="provider",
-                            recipient_name=prov_row[0].get("full_name") or "Doctor / Healthcare Partner",
+                            recipient_name=prov_row[0].get("full_name") or ("Physiotherapist" if _is_physio else "Healthcare Partner"),
                             booking_details={
                                 "booking_id": booking_id,
                                 "patient_name": p_name,
-                                "service_type": booking_data.get("service_type", ""),
+                                "service_type": _svc_type,
                                 "slot_time": booking_data.get("slot_start", ""),
                                 "notes": (
                                     "ACTION REQUIRED — the patient chose a date "
@@ -1668,12 +2040,8 @@ async def create_booking(
                                     or "Appointment booked via CallMedex"
                                 ),
                                 "amount": booking_data.get("total_price") or booking_data.get("final_amount") or 0,
-                                "provider_role": prov_row[0].get("role") or "doctor",
-                                "action_url": (
-                                    f"/dashboard/doctor/consult/{booking_id}"
-                                    if booking_data.get("service_type") == "video_consult"
-                                    else ""
-                                ),
+                                "provider_role": _role_dash_path,
+                                "action_url": _prov_action_url,
                             }
                         )
 
@@ -1687,25 +2055,35 @@ async def create_booking(
                         from app.services.push import CHANNEL_APPOINTMENTS
 
                         slot_when = booking_data.get("slot_start", "")
-                        _svc_type = booking_data.get("service_type", "")
-                        _cmode = booking_data.get("consultation_mode", "in_person")
-                        _is_video = _svc_type == "video_consult"
-                        _is_home_visit = _cmode == "home_visit"
+                        if _awaiting_review:
+                            _notif_title = "New booking awaiting your slot"
+                            _visit_desc = (_svc_type or "an appointment").replace("_", " ")
+                        elif _is_physio:
+                            if _is_video:
+                                _notif_title = "New Physiotherapy Video Session"
+                                _visit_desc = "physiotherapy video session"
+                            elif _is_home_visit:
+                                _notif_title = "New Physiotherapy Home Visit"
+                                _visit_desc = "physiotherapy home visit"
+                            else:
+                                _notif_title = "New Walk-In Physiotherapy Booking"
+                                _visit_desc = "walk-in physiotherapy session"
+                        elif _is_video:
+                            _notif_title = "New Video Consultation Booked"
+                            _visit_desc = (_svc_type or "video consultation").replace("_", " ")
+                        elif _is_home_visit:
+                            _notif_title = "New Doctor Home Visit Booked"
+                            _visit_desc = "doctor home visit"
+                        else:
+                            _notif_title = "New booking assigned to you"
+                            _visit_desc = (_svc_type or "an appointment").replace("_", " ")
+
                         await NotificationEngine.send_multi(
                             user_id=prov_user_id,
                             channels=["in_app", "push"],
-                            title=(
-                                "New booking awaiting your slot"
-                                if _awaiting_review
-                                else "New Video Consultation Booked"
-                                if _is_video
-                                else "New Doctor Home Visit Booked"
-                                if _is_home_visit
-                                else "New booking assigned to you"
-                            ),
+                            title=_notif_title,
                             body=(
-                                f"{p_name} booked "
-                                f"{('doctor home visit' if _is_home_visit else (_svc_type or 'an appointment').replace('_', ' '))}"
+                                f"{p_name} booked {_visit_desc}"
                                 + (
                                     " and is waiting for you to allot a time slot."
                                     if _awaiting_review
@@ -1723,11 +2101,7 @@ async def create_booking(
                                 "consultation_mode": _cmode,
                                 "patient_name": p_name,
                                 "slot_time": slot_when,
-                                "action_url": (
-                                    f"/dashboard/doctor/consult/{booking_id}"
-                                    if _is_video
-                                    else "/dashboard/doctor"
-                                ),
+                                "action_url": _prov_action_url,
                                 "channel_id": CHANNEL_APPOINTMENTS,
                             },
                         )
@@ -1823,8 +2197,9 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
             # provider_accepted / in_progress are included: a collector who
             # accepted and never turned up used to leave the booking "upcoming"
             # forever. Condition B below keeps anything actually serviced.
-            .in_("status", ["pending_review", "slot_allotted", "requested", "searching",
-                            "provider_notified", "confirmed", "provider_accepted", "in_progress"])
+            .in_("status", ["pending", "pending_payment", "pending_review", "slot_allotted",
+                            "requested", "searching", "provider_notified", "confirmed",
+                            "provider_accepted", "in_progress"])
         )
         if patient_id:
             query = query.eq("patient_id", patient_id)
@@ -1841,14 +2216,35 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                 continue
 
             status = b.get("status")
+            svc_type = (b.get("service_type") or "").lower()
+            c_mode = (b.get("consultation_mode") or "").lower()
             slot_date = _resolve_booking_ist_date(b)
 
             is_past_due = False
+            is_unpaid_hold_expired = False
+
+            # Condition 0: Payment-gated holds expire after 15 minutes so locked slots free immediately
+            if status == "pending_payment" or (
+                status == "pending"
+                and svc_type == "physiotherapy"
+                and (b.get("payment_status") or "").lower() == "pending"
+            ):
+                created_at_str = b.get("created_at") or ""
+                if created_at_str:
+                    try:
+                        c_dt = datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
+                        if c_dt.tzinfo is None:
+                            c_dt = c_dt.replace(tzinfo=timezone.utc)
+                        if (now_utc - c_dt).total_seconds() >= 900:
+                            is_past_due = True
+                            is_unpaid_hold_expired = True
+                    except Exception:
+                        pass
 
             # Condition A: Scheduled date strictly in the past (yesterday or older in IST)
-            if slot_date and slot_date < today_ist_str:
+            if not is_past_due and slot_date and slot_date < today_ist_str:
                 is_past_due = True
-            elif not slot_date:
+            elif not is_past_due and not slot_date:
                 # If no scheduled date exists (e.g., on-demand dispatch), expire
                 # home-visit/field services after 12h (or prior IST day > 4h),
                 # and other unscheduled bookings after 24h.
@@ -1860,8 +2256,9 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                             c_dt = c_dt.replace(tzinfo=timezone.utc)
                         age_sec = (now_utc - c_dt).total_seconds()
                         c_ist_date = c_dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
-                        svc_type = (b.get("service_type") or "").lower()
-                        is_field = svc_type in ("home_collection", "home_visit", "phlebotomy", "nurse_care", "nursing")
+                        is_field = svc_type in ("home_collection", "home_visit", "phlebotomy", "nurse_care", "nursing") or (
+                            svc_type in ("physiotherapy", "therapy_visit") and c_mode == "home_visit"
+                        )
                         if is_field and (age_sec > 43200 or (c_ist_date < today_ist_str and age_sec > 14400)):
                             is_past_due = True
                         elif age_sec > 86400:
@@ -1873,11 +2270,10 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                 continue
 
             # Condition B: never cancel a booking that was actually serviced —
-            # a tube left the patient (canonical `samples` table) or the
-            # dispatch completed. A collector who merely accepted / marked
-            # en_route / arrived / in_progress on a past date without drawing
-            # any sample must still expire so it cannot stay "ongoing" forever.
-            if status in ("confirmed", "provider_accepted", "in_progress"):
+            # a tube left the patient (`samples`), the dispatch completed, an
+            # online consultation is active/ended/completed (`consultations`), or
+            # a physio assessment was recorded (`physio_assessments`).
+            if not is_unpaid_hold_expired and status in ("confirmed", "provider_accepted", "in_progress"):
                 try:
                     serviced_samples = _rows(
                         supabase.table("samples").select("id")
@@ -1891,22 +2287,100 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                         .in_("status", ["completed", "samples_delivered_to_lab"])
                         .limit(1).execute()
                     )
-                    serviced = bool(serviced_samples or serviced_dispatches)
+                    serviced_consults = []
+                    try:
+                        serviced_consults = _rows(
+                            supabase.table("consultations").select("id")
+                            .eq("booking_id", b_id)
+                            .in_("status", ["in_progress", "ended", "completed"])
+                            .limit(1).execute()
+                        )
+                    except Exception:
+                        pass
+                    serviced_assessments = []
+                    if svc_type in ("physiotherapy", "therapy_visit"):
+                        try:
+                            serviced_assessments = _rows(
+                                supabase.table("physio_assessments").select("id")
+                                .eq("booking_id", b_id)
+                                .limit(1).execute()
+                            )
+                        except Exception:
+                            pass
+                    serviced = bool(serviced_samples or serviced_dispatches or serviced_consults or serviced_assessments)
                 except Exception as s_chk_err:
                     logger.warning(f"Could not verify serviced status for stale booking {b_id}: {s_chk_err}")
                     continue
                 if serviced:
                     continue
 
-            # Auto-refute and cancel this stale booking
-            reason = "Automatically cancelled: Scheduled appointment date passed without provider fulfillment/acceptance."
+            # Auto-refute / expire this stale booking (or unpaid payment hold)
+            is_paid = (b.get("payment_status") or "").lower() == "paid"
+            if is_unpaid_hold_expired:
+                reason = "Automatically expired: Payment was not completed within 15 minutes; slot released."
+                target_status = "expired"
+            else:
+                reason = "Automatically cancelled: Scheduled appointment date passed without provider fulfillment/acceptance."
+                if is_paid:
+                    reason += f" Refund eligible: ₹{float(b.get('final_amount') or b.get('total_price') or 0):.2f} (requires refund processing)."
+                target_status = "cancelled"
             notes = ((b.get("notes") or "").strip() + f"\n[Auto-Refuted] {reason}").strip()
 
-            supabase.table("bookings").update({
-                "status": "cancelled",
-                "notes": notes,
-                "updated_at": now_iso,
-            }).eq("id", b_id).execute()
+            try:
+                supabase.table("bookings").update({
+                    "status": target_status,
+                    "notes": notes,
+                    "updated_at": now_iso,
+                }).eq("id", b_id).execute()
+            except Exception as upd_err:
+                if target_status == "expired" and "bookings_status_check" in str(upd_err):
+                    target_status = "cancelled"
+                    supabase.table("bookings").update({
+                        "status": "cancelled",
+                        "notes": notes,
+                        "updated_at": now_iso,
+                    }).eq("id", b_id).execute()
+                else:
+                    raise
+
+            # Close associated waiting/scheduled consultations
+            try:
+                supabase.table("consultations").update({
+                    "status": "cancelled",
+                }).eq("booking_id", b_id).in_("status", ["scheduled", "waiting"]).execute()
+            except Exception:
+                pass
+
+            # Trigger automatic idempotent refund (and keep ops alert if gateway fails/manual needed)
+            if is_paid:
+                refund_result = None
+                try:
+                    from app.services.payment import PaymentService
+                    refund_result = PaymentService.initiate_refund(
+                        booking_id=b_id,
+                        reason="Auto-expired: Scheduled appointment passed without fulfillment",
+                        actor_role="system",
+                        cancel_fee_override=0.0,
+                    )
+                except Exception as rf_err:
+                    logger.warning(f"Auto-expire refund failed for {b_id}: {rf_err}")
+                if not refund_result or not refund_result.get("success"):
+                    try:
+                        from app.services.ops_alerts import OpsAlertService
+                        OpsAlertService.create_alert(
+                            alert_type="paid_booking_expired_refund_needed",
+                            entity_type="booking",
+                            entity_id=b_id,
+                            severity="critical",
+                            details={
+                                "patient_id": b.get("patient_id"),
+                                "service_type": svc_type,
+                                "refund_eligible_amount": float(b.get('final_amount') or b.get('total_price') or 0),
+                                "refund_error": (refund_result or {}).get("error", ""),
+                            },
+                        )
+                    except Exception as al_err:
+                        logger.warning(f"Paid-booking expiry ops alert failed for {b_id}: {al_err}")
 
             # Close the dispatch too (including arrived / in_progress when zero
             # tubes were drawn so stale field runs cannot stay "ongoing").
@@ -2134,35 +2608,126 @@ async def get_my_bookings(
     )
 
 
+_TERMINAL_BOOKING_STATUSES = {"completed", "cancelled", "no_show", "slot_rejected", "expired"}
+
+_ALLOWED_BOOKING_TRANSITIONS = {
+    "pending": {"pending_review", "slot_allotted", "searching", "provider_notified", "provider_accepted", "confirmed", "cancelled"},
+    "pending_payment": {"confirmed", "cancelled", "expired"},
+    "pending_review": {"slot_allotted", "confirmed", "cancelled", "slot_rejected"},
+    "slot_allotted": {"slot_accepted", "slot_rejected", "confirmed", "cancelled"},
+    "slot_accepted": {"confirmed", "checked_in", "in_progress", "cancelled"},
+    "searching": {"provider_notified", "provider_accepted", "confirmed", "cancelled"},
+    "provider_notified": {"provider_accepted", "searching", "confirmed", "cancelled"},
+    "provider_accepted": {"in_progress", "confirmed", "cancelled", "no_show"},
+    "confirmed": {"provider_accepted", "checked_in", "in_progress", "completed", "cancelled", "no_show"},
+    "checked_in": {"in_progress", "completed", "cancelled", "no_show"},
+    "in_progress": {"completed", "cancelled", "no_show"},
+}
+
+
+def _active_dispatch_for_booking(booking_id: str) -> Optional[dict]:
+    """Return the active (non-cancelled/non-expired) dispatch_requests row for booking_id, if any."""
+    if not supabase or not booking_id:
+        return None
+    try:
+        rows = _rows(
+            supabase.table("dispatch_requests")
+            .select("id, status")
+            .eq("booking_id", booking_id)
+            .execute()
+        )
+        for r in rows:
+            if (r.get("status") or "").lower() not in ("cancelled", "expired"):
+                return r
+    except Exception as e:
+        logger.error(f"Active dispatch lookup failed for booking {booking_id}: {e}")
+        raise HTTPException(status_code=503, detail="Unable to verify doorstep dispatch status")
+    return None
+
+
 @router.patch("/{booking_id}/status", response_model=APIResponse)
 async def update_booking_status(
     booking_id: str,
     status: BookingStatus,
     current_user: dict = Depends(get_current_user),
 ):
-    """Update booking status (confirm, cancel, complete)."""
-    # Get old status for history
-    old_status = "unknown"
+    """Update booking status with strict authorization and state-transition guards."""
     if not supabase:
         raise HTTPException(status_code=503, detail="Database connection unavailable")
     try:
-        old_result = supabase.table("bookings").select("status").eq("id", booking_id).execute()
-        if old_result.data:
-            old_status = old_result.data[0].get("status", "unknown")
+        old_result = supabase.table("bookings").select("*").eq("id", booking_id).limit(1).execute()
     except Exception as e:
-        logger.error(f"Failed to fetch old status: {e}")
+        logger.error(f"Failed to fetch booking {booking_id} for status update: {e}")
+        raise HTTPException(status_code=503, detail="Failed to load booking")
+
+    old_rows = _rows(old_result)
+    if not old_rows:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    booking_row = old_rows[0]
+    old_status = (booking_row.get("status") or "unknown").lower()
+    target_status = status.value.lower()
+
+    uid = current_user.get("sub")
+    role = (current_user.get("role") or "").lower()
+    if role == "patient":
+        if booking_row.get("patient_id") != uid or target_status != "cancelled":
+            raise HTTPException(status_code=403, detail="Patients may only cancel their own bookings")
+    elif not _is_booking_owner(booking_row, current_user):
+        raise HTTPException(status_code=403, detail="Not authorized to update this booking's status")
+
+    # Enforce valid transitions (allow idempotent same-status writes).
+    if old_status != target_status:
+        if old_status in _TERMINAL_BOOKING_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot transition booking from terminal status '{old_status}' to '{target_status}'",
+            )
+        allowed = _ALLOWED_BOOKING_TRANSITIONS.get(old_status)
+        if allowed is not None and target_status not in allowed:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Invalid booking status transition: '{old_status}' -> '{target_status}'",
+            )
+        if old_status == "pending_payment" and target_status == "confirmed" and role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Only verified payment capture or platform admin may confirm a pending_payment booking.",
+            )
+
+    # Prevent bypassing doorstep arrival OTP via booking status patching.
+    if target_status in ("in_progress", "completed"):
+        active_dispatch = _active_dispatch_for_booking(booking_id)
+        if active_dispatch:
+            d_id = active_dispatch.get("id")
+            d_status = (active_dispatch.get("status") or "").lower()
+            if target_status == "in_progress":
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Arrival OTP verification is required to start this doorstep visit. "
+                        f"Use /api/dispatch/{d_id}/verify-otp."
+                    ),
+                )
+            if target_status == "completed" and d_status not in ("in_progress", "completed"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Cannot complete doorstep visit before OTP verification. "
+                        f"Use /api/dispatch/{d_id}/verify-otp first."
+                    ),
+                )
 
     try:
         result = (
             supabase.table("bookings")
-            .update({"status": status.value, "updated_at": datetime.now(timezone.utc).isoformat()})
+            .update({"status": target_status, "updated_at": datetime.now(timezone.utc).isoformat()})
             .eq("id", booking_id)
             .execute()
         )
         if not result.data:
             raise HTTPException(status_code=404, detail="Booking not found")
-        _record_booking_history(booking_id, old_status, status.value, current_user.get("sub"))
-        return APIResponse(success=True, message=f"Booking {status.value}", data=result.data[0])
+        _record_booking_history(booking_id, old_status, target_status, uid)
+        return APIResponse(success=True, message=f"Booking {target_status}", data=result.data[0])
     except HTTPException:
         raise
     except Exception as e:
@@ -2407,21 +2972,66 @@ class HomeVisitUpdateRequest(BaseModel):
 
 
 def _is_booking_owner(booking_row: dict, current_user: dict) -> bool:
-    role = current_user.get("role")
-    if role in ("staff", "organization", "admin"):
-        return True
+    role = (current_user.get("role") or "").lower()
     uid = current_user.get("sub")
     prov_id = booking_row.get("provider_id")
+    if role == "admin":
+        return True
+    if not uid or not prov_id:
+        return False
     if prov_id == uid:
         return True
-    if supabase and prov_id:
-        try:
-            d_res = _rows(supabase.table("doctors").select("id, user_id").eq("user_id", uid).limit(1).execute())
-            if d_res and d_res[0].get("id") == prov_id:
-                return True
-        except Exception:
-            pass
+
+    if role == "organization":
+        org_profile = _get_org_profile(uid)
+        if org_profile and org_profile.get("id") == prov_id:
+            return True
+        return False
+
+    if role == "staff":
+        staff_profile = _get_staff_profile(uid)
+        linked_org_id = staff_profile.get("linked_organization_id") if staff_profile else None
+        if not linked_org_id:
+            return False
+        if linked_org_id == prov_id:
+            return True
+        if supabase:
+            try:
+                org_rows = _rows(
+                    supabase.table("organizations")
+                    .select("id, user_id")
+                    .or_(f"id.eq.{linked_org_id},user_id.eq.{linked_org_id}")
+                    .limit(1)
+                    .execute()
+                )
+                if org_rows and prov_id in (org_rows[0].get("id"), org_rows[0].get("user_id")):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    if supabase:
+        for tbl in ("doctors", "physiotherapists"):
+            try:
+                p_res = _rows(
+                    supabase.table(tbl)
+                    .select("id, user_id")
+                    .eq("user_id", uid)
+                    .limit(1)
+                    .execute()
+                )
+                if p_res and p_res[0].get("id") == prov_id:
+                    return True
+            except Exception:
+                pass
     return False
+
+
+def _can_view_booking(booking_row: dict, current_user: dict) -> bool:
+    uid = current_user.get("sub")
+    if uid and booking_row.get("patient_id") == uid:
+        return True
+    return _is_booking_owner(booking_row, current_user)
 
 
 @router.patch("/{booking_id}/complete", response_model=APIResponse)
@@ -2446,6 +3056,31 @@ async def complete_booking(
     if not _is_booking_owner(existing_bk, current_user):
         raise HTTPException(status_code=403, detail="You are not the assigned provider for this booking")
 
+    # Enforce same doorstep arrival OTP guard as PATCH /status.
+    active_dispatch = _active_dispatch_for_booking(booking_id)
+    if active_dispatch:
+        d_id = active_dispatch.get("id")
+        d_status = (active_dispatch.get("status") or "").lower()
+        if d_status not in ("in_progress", "completed"):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Cannot complete doorstep visit before OTP verification. "
+                    f"Use /api/dispatch/{d_id}/verify-otp first."
+                ),
+            )
+
+    # Delegate physiotherapy completion so 80% wallet credit, cash_on_visit
+    # receivable logging, session logs, and notifications stay consistent.
+    if (existing_bk.get("service_type") or "").lower() == "physiotherapy":
+        from app.routers.physio import complete_physio_session
+        physio_out = await complete_physio_session(
+            booking_id=booking_id,
+            body=None,
+            current_user=current_user,
+        )
+        return APIResponse(success=True, message="Physiotherapy session completed", data=physio_out)
+
     try:
         result = (
             supabase.table("bookings")
@@ -2461,8 +3096,12 @@ async def complete_booking(
                     await NotificationEngine.send_multi(
                         user_id=existing_bk["patient_id"],
                         channels=["in_app", "push"],
-                        title="Consultation Completed",
-                        body="Your appointment has been marked completed by your doctor. Check Health Records for your summary.",
+                        title="Session Completed" if role == "physiotherapist" else "Consultation Completed",
+                        body=(
+                            f"Your session has been marked completed by your {role}."
+                            if role in ("physiotherapist", "dietitian", "nurse")
+                            else "Your appointment has been marked completed by your doctor. Check Health Records for your summary."
+                        ),
                         data={"booking_id": booking_id, "type": "booking_completed", "action_url": "/dashboard/patient"},
                     )
                 except Exception:
@@ -2495,22 +3134,56 @@ async def update_home_visit_progress(
     if stage not in ("en_route", "arrived", "completed"):
         raise HTTPException(status_code=400, detail="stage must be 'en_route', 'arrived', or 'completed'")
 
+    # Close OTP bypass: if this booking is backed by an active dispatch_requests row,
+    # require using the dispatch lifecycle & OTP endpoints instead of bypassing OTP here.
+    active_dispatch = _active_dispatch_for_booking(booking_id)
+    if active_dispatch:
+        d_id = active_dispatch.get("id")
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This doorstep visit is managed by dispatch {d_id}. "
+                f"Use /api/dispatch/{d_id}/update-status for en_route/arrived and "
+                f"/api/dispatch/{d_id}/verify-otp before completing the visit."
+            ),
+        )
+
     new_status = "completed" if stage == "completed" else "in_progress"
     now = datetime.now(timezone.utc).isoformat()
     supabase.table("bookings").update({"status": new_status, "updated_at": now}).eq("id", booking_id).execute()
     _record_booking_history(booking_id, bk.get("status", "confirmed"), new_status, current_user.get("sub"))
 
-    doc_name = current_user.get("name") or "Your Doctor"
+    prov_role = (
+        bk.get("provider_type")
+        or ("physiotherapist" if bk.get("service_type") == "physiotherapy" else "")
+        or current_user.get("role")
+        or "doctor"
+    ).lower()
+    role_label_map = {
+        "physiotherapist": "Physiotherapist",
+        "dietitian": "Dietitian",
+        "nurse": "Nurse",
+        "phlebotomist": "Phlebotomist",
+        "dentist": "Dentist",
+        "doctor": "Doctor",
+    }
+    role_label = role_label_map.get(prov_role, "Care Provider")
+    raw_name = (current_user.get("name") or f"Your {role_label}").strip()
+    if prov_role in ("doctor", "dentist"):
+        display_name = raw_name if raw_name.startswith("Dr.") or raw_name.startswith("Your ") else f"Dr. {raw_name}"
+    else:
+        display_name = raw_name
+
     if stage == "en_route":
         eta_label = f"{req.eta_minutes} mins" if req.eta_minutes else "soon"
-        p_title = f"Doctor En Route — ETA {eta_label}"
-        p_body = f"Dr. {doc_name.replace('Dr. ', '')} is on the way for your doorstep home visit (ETA {eta_label})."
+        p_title = f"{role_label} En Route — ETA {eta_label}"
+        p_body = f"{display_name} is on the way for your doorstep home visit (ETA {eta_label})."
     elif stage == "arrived":
-        p_title = "Doctor Has Arrived"
-        p_body = f"Dr. {doc_name.replace('Dr. ', '')} has arrived at your doorstep for your home visit."
+        p_title = f"{role_label} Has Arrived"
+        p_body = f"{display_name} has arrived at your doorstep for your home visit."
     else:
         p_title = "Home Visit Completed"
-        p_body = f"Your home visit with Dr. {doc_name.replace('Dr. ', '')} is complete."
+        p_body = f"Your home visit with {display_name} is complete."
 
     if bk.get("patient_id"):
         try:
@@ -2552,13 +3225,15 @@ async def get_booking_details(
         if not rows:
             raise HTTPException(status_code=404, detail="Booking not found")
         b = rows[0]
+        if not _can_view_booking(b, current_user):
+            raise HTTPException(status_code=403, detail="Access denied to this booking")
 
-        # Attach patient details
+        # Attach patient details using real users columns (mobile, date_of_birth)
         patient_id = b.get("patient_id")
         if patient_id:
             u_res = (
                 supabase.table("users")
-                .select("id, full_name, email, phone, age, gender")
+                .select("id, full_name, email, mobile, gender, date_of_birth")
                 .eq("id", patient_id)
                 .limit(1)
                 .execute()
@@ -2568,8 +3243,17 @@ async def get_booking_details(
                 u = u_rows[0]
                 b["patient_name"] = u.get("full_name") or b.get("patient_name") or "Patient"
                 b["patient_email"] = u.get("email") or ""
-                b["patient_mobile"] = u.get("phone") or ""
-                b["patient_age"] = u.get("age")
+                b["patient_mobile"] = u.get("mobile") or u.get("phone") or ""
+                age_val = u.get("age")
+                if age_val is None and u.get("date_of_birth"):
+                    try:
+                        from datetime import date as _date
+                        dob = _date.fromisoformat(str(u["date_of_birth"])[:10])
+                        ist_today = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date()
+                        age_val = ist_today.year - dob.year - ((ist_today.month, ist_today.day) < (dob.month, dob.day))
+                    except Exception:
+                        age_val = None
+                b["patient_age"] = age_val
                 b["patient_gender"] = u.get("gender")
 
         return APIResponse(success=True, message="Booking details retrieved", data=b)
@@ -2587,9 +3271,16 @@ async def get_booking_history(
     booking_id: str,
     current_user: dict = Depends(get_current_user),
 ):
-    """Get the complete status change history for a booking."""
+    """Get the complete status change history for a booking (ownership-gated)."""
     if not supabase:
-        return APIResponse(success=True, message="Booking history", data={"history": []})
+        raise HTTPException(status_code=503, detail="Database connection unavailable")
+
+    b_res = supabase.table("bookings").select("id, patient_id, provider_id").eq("id", booking_id).limit(1).execute()
+    b_rows = _rows(b_res)
+    if not b_rows:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if not _can_view_booking(b_rows[0], current_user):
+        raise HTTPException(status_code=403, detail="Access denied to this booking history")
 
     try:
         result = (
@@ -2604,8 +3295,9 @@ async def get_booking_history(
             message="Booking history",
             data={"history": result.data or [], "booking_id": booking_id},
         )
-    except Exception:
-        return APIResponse(success=True, message="Booking history", data={"history": []})
+    except Exception as e:
+        logger.error(f"Failed to fetch booking history for {booking_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to fetch booking history")
 
 
 # ─── Public Endpoint for Booking Page ──────────────────────────────────────
@@ -2878,15 +3570,16 @@ async def get_provider_today_bookings(
     try:
         doc_profile_id = None
         org_linked_provider_ids = []
-        if role == "doctor":
+        if role in ("doctor", "physiotherapist"):
+            _tbl = "doctors" if role == "doctor" else "physiotherapists"
             try:
-                doc_rows = _rows(
-                    supabase.table("doctors").select("id").eq("user_id", current_user["sub"]).execute()
+                p_rows = _rows(
+                    supabase.table(_tbl).select("id").eq("user_id", current_user["sub"]).execute()
                 )
-                if doc_rows and "slot_start" not in doc_rows[0]:
-                    doc_id = doc_rows[0].get("id")
-                    if doc_id and doc_id != current_user["sub"]:
-                        doc_profile_id = doc_id
+                if p_rows and "slot_start" not in p_rows[0]:
+                    p_id = p_rows[0].get("id")
+                    if p_id and p_id != current_user["sub"]:
+                        doc_profile_id = p_id
             except Exception:
                 pass
         elif role == "organization":
@@ -2919,16 +3612,29 @@ async def get_provider_today_bookings(
         else:
             b_query = b_query.eq("provider_id", current_user["sub"])
 
-        if range_start and range_end:
-            b_query = b_query.gte("slot_start", range_start).lte("slot_start", range_end)
-        elif range_start:
-            b_query = b_query.gte("slot_start", range_start)
+        all_provider_bookings = _rows(b_query.order("slot_start").execute())
 
-        bookings = _rows(
-            b_query
-            .order("slot_start")
-            .execute()
-        )
+        # Filter in Python so on-demand physio bookings whose slot_start IS NULL
+        # are included (matching created_at IST date or active status).
+        bookings = []
+        for bk in all_provider_bookings:
+            s_start = bk.get("slot_start")
+            if s_start:
+                if range_start and s_start < range_start:
+                    continue
+                if range_end and s_start > range_end:
+                    continue
+                bookings.append(bk)
+            else:
+                if not range_start and not range_end:
+                    bookings.append(bk)
+                    continue
+                c_ist = _extract_ist_date_str(bk.get("created_at"))
+                target_d_str = date or (ist_today.isoformat() if timeframe == "today" else None)
+                if target_d_str and c_ist == target_d_str:
+                    bookings.append(bk)
+                elif timeframe == "upcoming" and (bk.get("status") or "").lower() not in ("cancelled", "completed", "expired"):
+                    bookings.append(bk)
     except Exception as e:
         logger.error(f"Failed to load today's bookings for {current_user['sub']}: {e}")
         raise HTTPException(status_code=503, detail="Could not load today's bookings")
@@ -3170,7 +3876,27 @@ async def cancel_booking(booking_id: str, current_user: dict = Depends(get_curre
         
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    
+
+    # Delegate physiotherapy cancellations to the unified IST appointment-time-relative
+    # policy (cascades dispatch + consultations + role-accurate provider alerts).
+    if (booking.get("service_type") or "").lower() == "physiotherapy":
+        from app.services.physio_dispatch import PhysioDispatchService, PhysioServiceError
+        try:
+            res = await PhysioDispatchService.cancel_physio_booking(
+                booking_id=booking_id,
+                actor_user_id=user_id,
+                actor_role=(current_user.get("role") or "patient").lower(),
+                cancel_series=False,
+                reason="Cancelled via booking endpoint",
+            )
+            return APIResponse(
+                success=True,
+                message=res.get("message", "Physiotherapy booking cancelled."),
+                data=res,
+            )
+        except PhysioServiceError as pe:
+            raise HTTPException(status_code=pe.status_code, detail=pe.message)
+
     if booking.get("patient_id") != user_id:
         raise HTTPException(status_code=403, detail="Not authorized to cancel this booking")
         
@@ -3221,7 +3947,7 @@ async def cancel_booking(booking_id: str, current_user: dict = Depends(get_curre
     notes = "Cancelled by patient."
     if fee_applied:
         notes += f" Cancellation fee applied (Late Cancellation / En Route). Penalty: ₹{penalty_amount}."
-        update_data["notes"] = booking.get("notes", "") + f"\n[{datetime.now().isoformat()}] {notes}"
+        update_data["notes"] = booking.get("notes", "") + f"\n[{datetime.now(_IST).isoformat()}] {notes}"
         
         # Deduct penalty directly from total_price for accounting purposes (or we could store it separately if a cancellation_fee column existed)
         # We will keep total_price intact for history, and just add it to notes.
@@ -3324,11 +4050,31 @@ async def cancel_booking(booking_id: str, current_user: dict = Depends(get_curre
             logger.error(f"Failed to cancel samples for booking {booking_id}: {e}")
 
         _record_booking_history(booking_id, current_status, "cancelled", changed_by=user_id, notes=notes)
-        
+
+        refund_result = None
+        if (booking.get("payment_status") or "").lower() == "paid":
+            try:
+                from app.services.payment import PaymentService
+                refund_result = PaymentService.initiate_refund(
+                    booking_id=booking_id,
+                    reason=notes,
+                    actor_id=user_id,
+                    actor_role=(current_user.get("role") or "patient").lower(),
+                    cancel_fee_override=float(penalty_amount or 0),
+                )
+            except Exception as rf_err:
+                logger.warning(f"Refund initiation failed for cancelled booking {booking_id}: {rf_err}")
+                refund_result = {"success": False, "status": "failed", "error": str(rf_err)}
+
         return APIResponse(
-            success=True, 
+            success=True,
             message=f"Booking cancelled successfully. {'A cancellation fee will be applied.' if fee_applied else 'No fee applied.'}",
-            data={"status": "cancelled", "fee_applied": fee_applied}
+            data={
+                "status": "cancelled",
+                "fee_applied": fee_applied,
+                "fee_amount": penalty_amount,
+                "refund": refund_result,
+            },
         )
     except Exception as e:
         logger.error(f"Failed to cancel booking: {e}")

@@ -15,7 +15,7 @@
 
 import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { telemedAPI, discoveryAPI } from '@/lib/api';
+import { telemedAPI, discoveryAPI, providerScopeAPI, type ScopedProviderSearchResult } from '@/lib/api';
 import { useAuth } from '@/lib/useAuth';
 import StateDistrictPicker from '@/components/StateDistrictPicker';
 import DoctorPresentationModal from '@/app/components/DoctorPresentationModal';
@@ -318,8 +318,13 @@ function matchesLocation(
   return true;
 }
 
+interface PhysioCardProvider extends ScopedProviderSearchResult {
+  profile_photo_url?: string;
+}
+
 function ConsultationContent() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [physios, setPhysios] = useState<PhysioCardProvider[]>([]);
   const [orgs, setOrgs] = useState<OrgCard[]>([]);
   const [selectedSpec, setSelectedSpec] = useState('All');
   const [presentationDoctor, setPresentationDoctor] = useState<Doctor | null>(null);
@@ -337,7 +342,7 @@ function ConsultationContent() {
   const searchParams = useSearchParams();
 
   // Per-mode result cache — switching tabs doesn't refetch.
-  const cache = useRef<Partial<Record<ConsultMode, { doctors: Doctor[]; orgs: OrgCard[] }>>>({});
+  const cache = useRef<Partial<Record<ConsultMode, { doctors: Doctor[]; orgs: OrgCard[]; physios?: PhysioCardProvider[] }>>>({});
 
   // Default the location to the patient's own district. Walk-in and home
   // visits are scoped to it, so making them pick it every time (and showing
@@ -358,12 +363,15 @@ function ConsultationContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Read mode from URL params (from body map navigation)
+  // Read mode from URL params (from body map navigation & deep links)
   useEffect(() => {
-    const modeParam = searchParams.get('mode');
+    const modeParam = (searchParams.get('mode') || '').toLowerCase();
     if (modeParam === 'online' || modeParam === 'teleconsultation') setConsultMode('teleconsultation');
     else if (modeParam === 'walkin' || modeParam === 'offline' || modeParam === 'in_person') setConsultMode('walkin');
     else if (modeParam === 'home') setConsultMode('home');
+    else if (modeParam === 'physiotherapy' || modeParam === 'physio') setConsultMode('physiotherapy');
+    else if (modeParam === 'dietitian' || modeParam === 'dietetics') setConsultMode('dietitian');
+    else if (modeParam === 'dental') setConsultMode('dental');
 
     const specParam = searchParams.get('spec');
     if (specParam) {
@@ -378,6 +386,7 @@ function ConsultationContent() {
     if (cached) {
       setDoctors(cached.doctors);
       setOrgs(cached.orgs);
+      setPhysios(cached.physios || []);
       setError('');
       setIsLoading(false);
       return;
@@ -459,34 +468,37 @@ function ConsultationContent() {
         setDoctors(docs);
         setOrgs(homeOrgs);
       } else if (mode === 'physiotherapy') {
-        const [physioDocs, physioResult] = await Promise.all([
-          discoveryAPI.searchDoctors({ specialization: 'Physiotherapy' }).catch(() => ({ doctors: [] })),
-          discoveryAPI.searchProviders({ type: 'physiotherapy_center' }).catch(() => ({ providers: [] })),
+        const [physioRes, physioCenterRes] = await Promise.all([
+          providerScopeAPI.search({ role: 'physiotherapist' }).catch(() => ({ data: { providers: [] as ScopedProviderSearchResult[], count: 0 } })),
+          discoveryAPI.searchProviders({ type: 'physiotherapy_center' }).catch(() => ({ providers: [] as Array<Record<string, unknown>> })),
         ]);
-        const docs = (physioDocs.doctors || [])
-          .filter((d: any) => !isInternalTestDoctor(d))
-          .map(normalizeSearchDoctor);
-        const physioOrgs: OrgCard[] = (physioResult.providers || [])
-          .filter((p: any) => !isInternalTestOrg(p))
-          .map((p: any) => ({
-            id: p.provider_user_id || p.id,
-            name: p.display_name || p.name || 'Physiotherapy Centre',
+        const verifiedPhysios: PhysioCardProvider[] = (physioRes.data?.providers || []).filter(
+          (p) => !isInternalTestDoctor(p)
+        );
+        const physioOrgs: OrgCard[] = ((physioCenterRes.providers || []) as Array<Record<string, unknown>>)
+          .filter((p) => !isInternalTestOrg(p))
+          .map((p) => ({
+            id: String(p.provider_user_id || p.id || ''),
+            name: String(p.display_name || p.name || 'Physiotherapy Centre'),
             organization_type: 'physiotherapy_center',
-            city: p.city || '',
-            state: p.state || '',
-            min_price: p.min_price || 600,
-            home_service_enabled: true,
+            city: String(p.city || ''),
+            district: String(p.district || ''),
+            state: String(p.state || ''),
+            min_price: typeof p.min_price === 'number' && p.min_price > 0 ? p.min_price : null,
+            home_service_enabled: Boolean(p.home_service_enabled),
           }));
-        cache.current[mode] = { doctors: docs, orgs: physioOrgs };
-        setDoctors(docs);
+        cache.current[mode] = { doctors: [], orgs: physioOrgs, physios: verifiedPhysios };
+        setDoctors([]);
+        setPhysios(verifiedPhysios);
         setOrgs(physioOrgs);
       } else if (mode === 'dietitian') {
         const dietDocs = await discoveryAPI.searchDoctors({ specialization: 'Dietetics' }).catch(() => ({ doctors: [] }));
         const docs = (dietDocs.doctors || [])
           .filter((d: any) => !isInternalTestDoctor(d))
           .map(normalizeSearchDoctor);
-        cache.current[mode] = { doctors: docs, orgs: [] };
+        cache.current[mode] = { doctors: docs, orgs: [], physios: [] };
         setDoctors(docs);
+        setPhysios([]);
         setOrgs([]);
       }
     } catch (err: any) {
@@ -498,9 +510,10 @@ function ConsultationContent() {
 
   const needsLocation = consultMode !== 'teleconsultation' && consultMode !== 'dietitian';
 
-  const { filteredDoctors, filteredOrgs } = useMemo(() => {
+  const { filteredDoctors, filteredOrgs, filteredPhysios } = useMemo(() => {
     let docs = doctors;
     let facilities = orgs;
+    let ptList = consultMode === 'physiotherapy' ? physios : [];
 
     if (consultMode === 'walkin') {
       // In walk-in consultation, ONLY verified facilities appear in the root grid; doctors are accessed through the facility cards
@@ -509,6 +522,9 @@ function ConsultationContent() {
 
     if (selectedSpec !== 'All') {
       docs = docs.filter((d) => matchesSpecialization(d.specialization, selectedSpec));
+      ptList = ptList.filter((p) =>
+        selectedSpec === 'Physiotherapy' ? true : matchesSpecialization(p.specialization, selectedSpec)
+      );
       facilities = facilities.filter(
         (o) =>
           matchesSpecialization(o.organization_type, selectedSpec) ||
@@ -525,6 +541,14 @@ function ConsultationContent() {
           d.specialization.toLowerCase().includes(q) ||
           d.languages.some((l) => l.toLowerCase().includes(q))
       );
+      ptList = ptList.filter(
+        (p) =>
+          p.full_name.toLowerCase().includes(q) ||
+          p.specialization.toLowerCase().includes(q) ||
+          p.qualification.toLowerCase().includes(q) ||
+          p.district.toLowerCase().includes(q) ||
+          p.city.toLowerCase().includes(q)
+      );
       facilities = facilities.filter(
         (o) =>
           o.name.toLowerCase().includes(q) ||
@@ -538,13 +562,15 @@ function ConsultationContent() {
     if (needsLocation && (locState || district)) {
       // Walk-in and home visits are physical: a doctor in another district
       // cannot see this patient, so once a location is chosen the filter is
-      // STRICT.
+      // STRICT. For physiotherapy, keep online-only providers visible even when
+      // a district is selected so patients can always book tele-rehab.
       docs = docs.filter((d) => matchesLocation(d, locState, district));
+      ptList = ptList.filter((p) => p.available_for_online || matchesLocation(p, locState, district));
       facilities = facilities.filter((o) => matchesLocation(o, locState, district));
     }
 
-    return { filteredDoctors: docs, filteredOrgs: facilities };
-  }, [doctors, orgs, selectedSpec, searchQuery, needsLocation, locState, district, consultMode]);
+    return { filteredDoctors: docs, filteredOrgs: facilities, filteredPhysios: ptList };
+  }, [doctors, orgs, physios, selectedSpec, searchQuery, needsLocation, locState, district, consultMode]);
 
   const requireAuth = () => {
     if (!isAuthenticated) {
@@ -569,7 +595,7 @@ function ConsultationContent() {
       const fee = doctor.home_visit_fee ?? doctor.fees?.home_visit ?? 1000;
       router.push(`/booking?type=home_doctor&doctor=${doctor.doctor_id}&name=${encodeURIComponent(doctor.name)}&spec=${encodeURIComponent(doctor.specialization)}&fee=${fee}`);
     } else if (consultMode === 'physiotherapy') {
-      router.push(`/booking/therapy?role=physiotherapist&doctor=${doctor.doctor_id}&name=${encodeURIComponent(doctor.name)}`);
+      router.push(`/booking/therapy?role=physiotherapist&provider=${encodeURIComponent(doctor.doctor_id)}&mode=online`);
     } else if (consultMode === 'dietitian') {
       router.push(`/booking/therapy?role=dietitian&doctor=${doctor.doctor_id}&name=${encodeURIComponent(doctor.name)}`);
     } else {
@@ -1203,7 +1229,7 @@ function ConsultationContent() {
               />
             </div>
           )}
-          {needsLocation && (locState || district) && filteredDoctors.length === 0 && filteredOrgs.length === 0 && !isLoading && (
+          {needsLocation && (locState || district) && filteredDoctors.length === 0 && filteredOrgs.length === 0 && filteredPhysios.length === 0 && !isLoading && (
             <p style={{ margin: '8px 0 0', fontSize: '0.8rem', color: '#b45309', fontWeight: 600 }}>
               No {consultMode === 'walkin' ? 'walk-in' : 'home-visit'} providers registered in {district || locState}{district && locState ? `, ${locState}` : ''} yet.
               Video consultation is available from doctors anywhere in India.
@@ -1280,10 +1306,10 @@ function ConsultationContent() {
           </div>
         )}
 
-        {/* Doctor + Facility Cards */}
+        {/* Doctor + Physiotherapist + Facility Cards */}
         {!isLoading && !error && (
           <>
-            {filteredDoctors.length === 0 && filteredOrgs.length === 0 ? (
+            {filteredDoctors.length === 0 && filteredOrgs.length === 0 && filteredPhysios.length === 0 ? (
               <div>
                 {consultMode === 'physiotherapy' ? (
                   <div style={{
@@ -1382,6 +1408,129 @@ function ConsultationContent() {
               </div>
             ) : (
               <div className="grid-2">
+                {consultMode === 'physiotherapy' && filteredPhysios.map((pt) => {
+                  const initials = pt.full_name
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .map((w) => w[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase() || 'PT';
+                  const preferredMode = pt.available_for_online
+                    ? 'online'
+                    : pt.available_for_home_visit
+                    ? 'home_visit'
+                    : 'in_person';
+                  const hasValidConsultFee = pt.consultation_fee != null && pt.consultation_fee > 0;
+                  const hasValidHomeFee = pt.home_visit_fee != null && pt.home_visit_fee > 0;
+                  return (
+                    <div
+                      key={pt.user_id}
+                      className="card doctor-card"
+                      style={{
+                        padding: 20,
+                        display: 'flex',
+                        gap: 16,
+                        alignItems: 'flex-start',
+                        background: 'var(--cm-surface)',
+                        border: '1px solid var(--cm-line)',
+                        borderRadius: 'var(--cm-radius-lg)',
+                      }}
+                    >
+                      {pt.profile_photo_url ? (
+                        <img
+                          src={pt.profile_photo_url}
+                          alt={pt.full_name}
+                          style={{
+                            width: 60,
+                            height: 60,
+                            borderRadius: 16,
+                            objectFit: 'cover',
+                            flexShrink: 0,
+                            border: '1px solid var(--cm-line)',
+                          }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 60,
+                            height: 60,
+                            borderRadius: 16,
+                            background: 'var(--cm-active-bg)',
+                            color: 'var(--cm-active)',
+                            display: 'grid',
+                            placeItems: 'center',
+                            fontWeight: 800,
+                            fontSize: '1.1rem',
+                            flexShrink: 0,
+                            border: '1px solid var(--cm-active-line)',
+                          }}
+                        >
+                          {initials}
+                        </div>
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <h4 style={{ fontSize: '1.04rem', fontWeight: 800, color: 'var(--cm-navy)', margin: 0 }}>
+                              {pt.full_name}
+                            </h4>
+                            <div style={{ fontSize: '0.82rem', color: 'var(--cm-ink-2)', marginTop: 2 }}>
+                              {pt.qualification || 'BPT / MPT'}
+                              {pt.years_of_experience > 0 ? ` · ${pt.years_of_experience} yrs exp` : ''}
+                            </div>
+                            <div style={{ fontSize: '0.8rem', color: 'var(--cm-ink-3)', marginTop: 2 }}>
+                              {pt.specialization}
+                            </div>
+                          </div>
+                          <span className="cm-pill cm-pill--done">
+                            <ShieldCheck size={12} /> Verified IAP / State Council
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                          {pt.available_for_online && (
+                            <span className="cm-pill cm-pill--active">
+                              <Video size={11} /> Online {hasValidConsultFee ? `₹${pt.consultation_fee}` : 'Price varies'}
+                            </span>
+                          )}
+                          <span className="cm-pill cm-pill--neutral">
+                            <Building2 size={11} /> Clinic {hasValidConsultFee ? `₹${pt.consultation_fee}` : 'Price varies'}
+                          </span>
+                          {pt.available_for_home_visit && (
+                            <span className="cm-pill cm-pill--done">
+                              <Home size={11} /> Home {hasValidHomeFee ? `₹${pt.home_visit_fee}` : 'Price varies'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, gap: 10, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.78rem', color: 'var(--cm-ink-3)', flexWrap: 'wrap' }}>
+                            {(pt.district || pt.city) && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <MapPin size={12} /> {[pt.city, pt.district].filter(Boolean).join(', ')}
+                              </span>
+                            )}
+                            {pt.rating != null && pt.rating > 0 && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--cm-waiting)', fontWeight: 700 }}>
+                                <Star size={12} fill="currentColor" /> {pt.rating.toFixed(1)}
+                                {pt.total_reviews > 0 ? ` (${pt.total_reviews})` : ''}
+                              </span>
+                            )}
+                          </div>
+                          <a
+                            href={`/booking/therapy?role=physiotherapist&provider=${encodeURIComponent(pt.user_id)}&mode=${preferredMode}`}
+                            className="cm-btn cm-btn--primary cm-btn--sm"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            Book Session <ArrowRight size={14} />
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
                 {filteredOrgs.map((org) => (
                   <div
                     key={org.id}
@@ -1576,9 +1725,9 @@ function ConsultationContent() {
                           <MapPin size={13} /> View on Map
                         </a>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          {(!org.linked_doctors || org.linked_doctors.length === 0) && org.min_price != null && (
-                            <span style={{ fontWeight: 800, fontSize: '1.02rem', color: 'var(--color-navy)' }}>
-                              from ₹{org.min_price}
+                          {(!org.linked_doctors || org.linked_doctors.length === 0) && (
+                            <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--cm-navy)' }}>
+                              {org.min_price != null && org.min_price > 0 ? `from ₹${org.min_price}` : 'Price varies'}
                             </span>
                           )}
                           <button
