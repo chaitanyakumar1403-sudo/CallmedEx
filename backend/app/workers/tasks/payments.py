@@ -71,7 +71,7 @@ def _compute_eligible_payout(payment: dict, fee_pct: float) -> float:
             supabase.table("payment_refunds")
             .select("booking_id, amount, status")
             .eq("payment_id", payment_id)
-            .in_("status", ["initiated", "processing", "completed"])
+            .in_("status", ["initiated", "processing", "completed", "manual_pending"])
             .execute()
         ).data or []
     except Exception as re_err:
@@ -184,7 +184,7 @@ def process_pending_settlements(self):
             result = (
                 supabase.table("payments")
                 .select(
-                    "id, provider_id, booking_id, amount, provider_payout, "
+                    "id, provider_id, booking_id, amount, provider_payout, status, "
                     "razorpay_order_id, razorpay_payment_id, gateway, payment_method, wallet_credited"
                 )
                 .eq("status", "captured")
@@ -194,7 +194,7 @@ def process_pending_settlements(self):
             result = (
                 supabase.table("payments")
                 .select(
-                    "id, provider_id, booking_id, amount, provider_payout, "
+                    "id, provider_id, booking_id, amount, provider_payout, status, "
                     "razorpay_order_id, razorpay_payment_id, payment_method"
                 )
                 .eq("status", "captured")
@@ -214,6 +214,13 @@ def process_pending_settlements(self):
 
         for payment in payments:
             try:
+                # Hard guard: unverified/rejected Merchant UPI QR payments (or any
+                # non-captured status) must NEVER be queued for provider payout!
+                pay_status = str(payment.get("status") or "").strip().lower()
+                if pay_status != "captured":
+                    skipped_count += 1
+                    continue
+
                 if _is_non_settlable_payment(payment):
                     skipped_count += 1
                     continue
@@ -289,3 +296,224 @@ def send_payment_receipt(patient_mobile: str, patient_name: str, amount: float, 
         ))
     except MediAssistError as e:
         logger.error(f"Payment receipt notification failed: {e}")
+
+
+@celery_app.task(name="app.workers.tasks.payments.check_pending_merchant_qr_sla")
+def check_pending_merchant_qr_sla():
+    """Periodic SLA escalation sweep for unverified static Merchant UPI QR payments.
+
+    - Warning threshold (default 2h): deduped `merchant_qr_sla_warning` ops alert
+      + in-app/email reminder to `accounts` and `admin`.
+    - Critical threshold (default 24h): deduped `merchant_qr_sla_breached` ops alert
+      + escalation to `accounts` and `admin` + truthful patient reassurance update.
+    - NEVER mutates `payments.status`, NEVER auto-approves, NEVER auto-rejects!
+    """
+    if not supabase:
+        return {"checked": 0, "warned": 0, "escalated": 0}
+
+    from app.config import settings as _cfg
+    from app.services.notification_engine import NotificationEngine
+    from app.services.ops_alerts import OpsAlertService
+
+    warn_hours = float(getattr(_cfg, "MERCHANT_QR_SLA_WARNING_HOURS", 2.0))
+    crit_hours = float(getattr(_cfg, "MERCHANT_QR_SLA_CRITICAL_HOURS", 24.0))
+    now_utc = datetime.now(timezone.utc)
+    now_iso = now_utc.isoformat()
+
+    try:
+        try:
+            rows = (
+                supabase.table("payments")
+                .select("*")
+                .eq("gateway", "merchant_upi_qr")
+                .eq("status", "verification_pending")
+                .execute()
+            ).data or []
+        except Exception as exc:
+            if "gateway" in str(exc).lower():
+                rows = (
+                    supabase.table("payments")
+                    .select("*")
+                    .eq("payment_method", "merchant_upi_qr")
+                    .eq("status", "verification_pending")
+                    .execute()
+                ).data or []
+            else:
+                raise
+    except Exception as e:
+        logger.error(f"check_pending_merchant_qr_sla fetch failed: {e}")
+        return {"checked": 0, "warned": 0, "escalated": 0, "error": str(e)}
+
+    if not rows:
+        return {"checked": 0, "warned": 0, "escalated": 0}
+
+    try:
+        finance_users = (
+            supabase.table("users")
+            .select("id")
+            .in_("role", ["admin", "accounts"])
+            .limit(50)
+            .execute()
+        ).data or []
+        finance_ids = [str(u["id"]) for u in finance_users if u.get("id")]
+    except Exception:
+        finance_ids = []
+
+    def _has_open_alert(pid: str, alert_type: str) -> bool:
+        try:
+            existing = (
+                supabase.table("ops_alerts")
+                .select("id")
+                .eq("entity_type", "payment")
+                .eq("entity_id", pid)
+                .eq("alert_type", alert_type)
+                .limit(1)
+                .execute()
+            ).data or []
+            return bool(existing)
+        except Exception:
+            return False
+
+    def _stamp_payment_sla(pid: str, col: str) -> None:
+        try:
+            supabase.table("payments").update({
+                col: now_iso,
+                "updated_at": now_iso,
+            }).eq("id", pid).execute()
+        except Exception:
+            # Pre-task25 fallback — ops_alerts dedupe above still prevents spamming.
+            pass
+
+    warned = 0
+    escalated = 0
+    for p in rows:
+        pid = str(p.get("id") or "")
+        if not pid:
+            continue
+        submitted_raw = p.get("submitted_at") or p.get("created_at") or ""
+        if not submitted_raw:
+            continue
+        try:
+            sub_dt = datetime.fromisoformat(str(submitted_raw).replace("Z", "+00:00"))
+            if sub_dt.tzinfo is None:
+                sub_dt = sub_dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+
+        age_hours = (now_utc - sub_dt).total_seconds() / 3600.0
+        booking_id = str(p.get("booking_id") or "")
+        utr = str(p.get("utr_number") or "—")
+        amount = float(p.get("amount") or 0)
+        patient_id = str(p.get("patient_id") or "")
+        cancelled_flag = bool(p.get("cancelled_while_pending"))
+
+        if age_hours >= crit_hours:
+            already_escalated = bool(p.get("sla_breached_sent_at")) or _has_open_alert(
+                pid, "merchant_qr_sla_breached"
+            )
+            if not already_escalated:
+                OpsAlertService.create_alert(
+                    alert_type="merchant_qr_sla_breached",
+                    entity_type="payment",
+                    entity_id=pid,
+                    severity="critical",
+                    details={
+                        "booking_id": booking_id,
+                        "utr_number": utr,
+                        "amount": amount,
+                        "age_hours": round(age_hours, 2),
+                        "cancelled_while_pending": cancelled_flag,
+                    },
+                )
+                for fuid in finance_ids:
+                    try:
+                        _run_async(NotificationEngine.send_multi(
+                            user_id=fuid,
+                            channels=["in_app", "email"],
+                            title="CRITICAL: UPI QR Verification SLA Breached (>24h)",
+                            body=(
+                                f"UTR {utr} for ₹{amount:.2f} (booking {booking_id[:8]}) has been pending "
+                                f"bank verification for {age_hours:.1f} hours. Please reconcile immediately."
+                            ),
+                            data={
+                                "type": "merchant_qr_sla_breached",
+                                "payment_id": pid,
+                                "booking_id": booking_id,
+                                "utr_number": utr,
+                                "age_hours": round(age_hours, 2),
+                            },
+                        ))
+                    except Exception as fn_err:
+                        logger.warning(f"SLA critical staff notify failed for {pid}: {fn_err}")
+
+                if patient_id and not cancelled_flag:
+                    try:
+                        _run_async(NotificationEngine.send_multi(
+                            user_id=patient_id,
+                            channels=["in_app", "email"],
+                            title="Payment Verification Still In Progress",
+                            body=(
+                                f"We are still verifying your UPI payment of ₹{amount:.2f} "
+                                f"(UTR: {utr}, booking ref: {booking_id[:8]}) with our bank statement. "
+                                "Our accounts team has been alerted to prioritize this check. "
+                                "If you need immediate assistance, please contact CallMedex Support."
+                            ),
+                            data={
+                                "type": "payment_verification_delayed",
+                                "payment_id": pid,
+                                "booking_id": booking_id,
+                                "utr_number": utr,
+                            },
+                        ))
+                    except Exception as pn_err:
+                        logger.warning(f"SLA critical patient notify failed for {pid}: {pn_err}")
+
+                _stamp_payment_sla(pid, "sla_breached_sent_at")
+                escalated += 1
+
+        elif age_hours >= warn_hours:
+            already_warned = bool(p.get("sla_warning_sent_at")) or _has_open_alert(
+                pid, "merchant_qr_sla_warning"
+            )
+            if not already_warned:
+                OpsAlertService.create_alert(
+                    alert_type="merchant_qr_sla_warning",
+                    entity_type="payment",
+                    entity_id=pid,
+                    severity="warning",
+                    details={
+                        "booking_id": booking_id,
+                        "utr_number": utr,
+                        "amount": amount,
+                        "age_hours": round(age_hours, 2),
+                        "cancelled_while_pending": cancelled_flag,
+                    },
+                )
+                for fuid in finance_ids:
+                    try:
+                        _run_async(NotificationEngine.send_multi(
+                            user_id=fuid,
+                            channels=["in_app", "email"],
+                            title="Reminder: UPI QR Payment Pending Verification",
+                            body=(
+                                f"UTR {utr} for ₹{amount:.2f} (booking {booking_id[:8]}) has been waiting "
+                                f"{age_hours:.1f} hours in the verification queue."
+                            ),
+                            data={
+                                "type": "merchant_qr_sla_warning",
+                                "payment_id": pid,
+                                "booking_id": booking_id,
+                                "utr_number": utr,
+                                "age_hours": round(age_hours, 2),
+                            },
+                        ))
+                    except Exception as fn_err:
+                        logger.warning(f"SLA warning staff notify failed for {pid}: {fn_err}")
+
+                _stamp_payment_sla(pid, "sla_warning_sent_at")
+                warned += 1
+
+    logger.info(
+        f"check_pending_merchant_qr_sla checked={len(rows)} warned={warned} escalated={escalated}"
+    )
+    return {"checked": len(rows), "warned": warned, "escalated": escalated}

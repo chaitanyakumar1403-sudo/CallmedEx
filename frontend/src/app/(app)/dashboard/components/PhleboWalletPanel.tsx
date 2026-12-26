@@ -35,6 +35,7 @@ const REASON_LABEL: Record<string, string> = {
   adjustment: "Adjustment",
   settlement: "Settled to bank",
   reversal: "Reversal",
+  refund_clawback: "Refund clawback",
 };
 
 function inr(n: number) {

@@ -503,7 +503,15 @@ async def signup(user: UserSignup):
     Universal registration endpoint.
     - Patients: Immediate account creation (no MOU required).
     - All other roles: MOU email workflow (account created only after acceptance).
+    - Internal privileged roles ('accounts'): Admin-provisioned only (403).
     """
+    # Block self-signup for dedicated Finance / Accounts staff role.
+    if user.role == UserRole.ACCOUNTS:
+        raise HTTPException(
+            status_code=403,
+            detail="Accounts staff accounts cannot self-register. Contact a Platform Admin.",
+        )
+
     # Validate passwords match
     if user.password != user.confirm_password:
         raise HTTPException(status_code=400, detail="Passwords do not match")

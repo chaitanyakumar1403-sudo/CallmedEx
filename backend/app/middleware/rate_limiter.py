@@ -21,6 +21,10 @@ ENDPOINT_LIMITS = {
     "POST /api/auth/register": (3, 60),          # 3 registrations per minute
     "POST /api/reports/analyze": (10, 60),        # 10 AI report analyses per minute
     "POST /api/payments/create-order": (10, 60),  # 10 payment orders per minute
+    "POST /api/payments/merchant-qr/create-intent": (10, 60),  # Prevent QR intent spam
+    "POST /api/payments/merchant-qr/upload-proof": (10, 60),   # Prevent proof storage flooding
+    "POST /api/payments/merchant-qr/submit-utr": (5, 60),      # Prevent UTR brute-force probing
+    "GET /api/payments/merchant-qr/proof-url": (30, 60),       # Proof preview signed URLs
     "POST /api/verification": (5, 60),            # 5 verification attempts per minute
     "POST /api/telemed/start": (5, 60),           # 5 consultation starts per minute
     "POST /api/telemed/finalize": (5, 60),        # 5 finalization calls per minute

@@ -356,28 +356,38 @@ async def test_post_consult_order_refuses_rather_than_guessing_a_location(monkey
 
 def test_holding_the_nurse_role_is_not_authorisation_for_a_given_visit():
     """Every nurse on the platform holds role 'nurse'. Membership has to be
-    checked per booking, or one nurse can write vitals onto any patient."""
+    checked per booking, and patients must never write clinical vitals."""
     from fastapi import HTTPException
-    from app.routers.nurse_visits import _require_visit_party
+    from app.routers.nurse_visits import _require_visit_reader, _require_visit_writer
 
     booking = {
         "id": "book-1", "patient_id": "pat-1",
         "assigned_nurse_id": "nurse-1", "assigned_provider_id": None,
     }
 
-    # Assigned nurse, the patient, and admin are fine.
-    _require_visit_party(booking, "nurse-1", "nurse", "log vitals for")
-    _require_visit_party(booking, "pat-1", "patient", "log vitals for")
-    _require_visit_party(booking, "whoever", "admin", "log vitals for")
+    # Readers: assigned nurse, the patient, and admin are allowed.
+    _require_visit_reader(booking, "nurse-1", "nurse", "view clinical logs for")
+    _require_visit_reader(booking, "pat-1", "patient", "view clinical logs for")
+    _require_visit_reader(booking, "whoever", "admin", "view clinical logs for")
 
-    # An unrelated nurse is not.
+    # Writers: assigned nurse and admin only; patient MUST be rejected (403).
+    _require_visit_writer(booking, "nurse-1", "nurse", "log vitals for")
+    _require_visit_writer(booking, "whoever", "admin", "log vitals for")
     with pytest.raises(HTTPException) as exc:
-        _require_visit_party(booking, "nurse-2", "nurse", "log vitals for")
+        _require_visit_writer(booking, "pat-1", "patient", "log vitals for")
+    assert exc.value.status_code == 403
+
+    # An unrelated nurse is rejected for both reading and writing.
+    with pytest.raises(HTTPException) as exc:
+        _require_visit_writer(booking, "nurse-2", "nurse", "log vitals for")
+    assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        _require_visit_reader(booking, "nurse-2", "nurse", "view clinical logs for")
     assert exc.value.status_code == 403
 
     # Neither is a random authenticated account.
     with pytest.raises(HTTPException):
-        _require_visit_party(booking, "stranger", "patient", "view clinical logs for")
+        _require_visit_reader(booking, "stranger", "patient", "view clinical logs for")
 
 
 # ── Verified-provider gate is shared by both candidate sources ─────────────

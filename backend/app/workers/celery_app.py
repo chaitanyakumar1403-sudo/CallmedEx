@@ -139,5 +139,12 @@ celery_app.conf.update(
             "task": "app.workers.tasks.report_retry.retry_due_report_jobs",
             "schedule": crontab(minute="*/5"),  # Every 5 minutes
         },
+        # Escalates stale verification_pending static Merchant UPI QR payments
+        # (2h warning reminder, 24h critical escalation + patient reassurance).
+        # Read-only with respect to payments.status — never auto-approves/rejects.
+        "check-pending-merchant-qr-sla": {
+            "task": "app.workers.tasks.payments.check_pending_merchant_qr_sla",
+            "schedule": crontab(minute="*/15"),  # Every 15 minutes
+        },
     },
 )

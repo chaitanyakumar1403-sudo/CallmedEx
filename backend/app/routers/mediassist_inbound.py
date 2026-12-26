@@ -280,6 +280,12 @@ async def _close_out_sample(job: dict, report_url: str, corrected: bool) -> None
                     "actor_role": "system", "created_at": _now_iso(),
                     "notes": "Report delivered to patient via MediAssist (WhatsApp)",
                 }).execute()
+            if job.get("booking_id"):
+                try:
+                    from app.services.wallet_accrual import accrue_lab_booking_completion
+                    accrue_lab_booking_completion(job.get("booking_id"), actor_id=None)
+                except Exception as acc_err:
+                    logger.error(f"Diagnostic org wallet accrual failed on MediAssist delivery for job {job.get('id')}: {acc_err}")
         if job.get("patient_id"):
             from app.services.notification_engine import NotificationEngine
             await NotificationEngine.send(

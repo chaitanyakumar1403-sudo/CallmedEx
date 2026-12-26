@@ -2,8 +2,8 @@
 Admin Router — Hierarchy support for Super Admins and City Supervisors.
 Provides aggregated stats, user management, and verification queues.
 """
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from pydantic import BaseModel, EmailStr
 from typing import Optional
 from datetime import datetime, timezone
 import json
@@ -173,7 +173,7 @@ async def get_users(role: Optional[str] = None, q: Optional[str] = None, current
         for u in users_data:
             uid = u.get("id")
             r = u.get("role")
-            if r in ("patient", "admin", "supervisor", "staff"):
+            if r in ("patient", "admin", "supervisor", "staff", "accounts"):
                 u["verification_status"] = "verified"
             else:
                 u["verification_status"] = user_verifications.get(uid, "pending")
@@ -252,6 +252,101 @@ async def create_supervisor(data: SupervisorCreate, current_user: dict = Depends
     supabase.table("users").insert(new_user).execute()
 
     return {"success": True, "message": f"Supervisor created for {data.managed_city}"}
+
+
+class AccountsStaffCreate(BaseModel):
+    full_name: str
+    email: EmailStr
+    mobile: str
+    password: str
+
+
+@router.post("/create-accounts-staff")
+async def create_accounts_staff(
+    data: AccountsStaffCreate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Super Admin only: Create a dedicated Finance / Accounts Staff user."""
+    admin_data = check_admin_access(current_user)
+    if admin_data.get("managed_city") is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Super Admins can create Accounts Staff users.",
+        )
+
+    from app.routers.auth import validate_password_strength
+    from app.services.audit import AuditActions, AuditService
+    from app.utils.security import hash_password
+    import uuid
+
+    full_name = (data.full_name or "").strip()
+    if len(full_name) < 2 or len(full_name) > 120:
+        raise HTTPException(status_code=400, detail="Full name must be between 2 and 120 characters.")
+
+    clean_email = str(data.email).strip().lower()
+    clean_mobile = (data.mobile or "").strip()
+    if len(clean_mobile) < 8 or len(clean_mobile) > 20:
+        raise HTTPException(status_code=400, detail="Please enter a valid mobile number.")
+
+    pw_err = validate_password_strength(data.password)
+    if pw_err:
+        raise HTTPException(status_code=400, detail=pw_err)
+
+    if not supabase:
+        return {"success": True, "message": "Simulated accounts staff creation"}
+
+    existing = (
+        supabase.table("users")
+        .select("id")
+        .ilike("email", clean_email)
+        .limit(1)
+        .execute()
+    )
+    if existing.data:
+        raise HTTPException(status_code=409, detail="Email already registered.")
+
+    new_id = str(uuid.uuid4())
+    now_iso = datetime.now(timezone.utc).isoformat()
+    new_user = {
+        "id": new_id,
+        "full_name": full_name,
+        "email": clean_email,
+        "mobile": clean_mobile,
+        "password_hash": hash_password(data.password),
+        "role": "accounts",
+        "registration_status": "active",
+        "is_active": True,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    supabase.table("users").insert(new_user).execute()
+
+    AuditService.log(
+        action=AuditActions.ADMIN_ACCOUNTS_STAFF_CREATED,
+        entity_type="user",
+        entity_id=new_id,
+        actor_id=current_user.get("sub"),
+        details={
+            "email": clean_email,
+            "full_name": full_name,
+            "role": "accounts",
+            "timestamp": now_iso,
+        },
+    )
+
+    return {
+        "success": True,
+        "message": f"Accounts staff account created for {clean_email}.",
+        "user": {
+            "id": new_id,
+            "full_name": full_name,
+            "email": clean_email,
+            "mobile": clean_mobile,
+            "role": "accounts",
+            "is_active": True,
+            "created_at": now_iso,
+        },
+    }
 
 
 class UserUpdate(BaseModel):
@@ -719,6 +814,12 @@ class PaymentControlsUpdate(BaseModel):
     show_payment_options: Optional[bool] = None
     show_price_breakdown: Optional[bool] = None
     platform_fee_percent: Optional[float] = None
+    merchant_qr_enabled: Optional[bool] = None
+    merchant_qr_merchant_name: Optional[str] = None
+    merchant_qr_upi_id: Optional[str] = None
+    merchant_qr_image_url: Optional[str] = None
+    merchant_qr_allow_immediate_access: Optional[bool] = None
+    merchant_qr_instructions: Optional[str] = None
     require_upfront_payment: Optional[UpfrontPaymentRules] = None
 
 
@@ -758,6 +859,60 @@ async def update_admin_payment_settings(
         **PaymentControlsService.get_public_config(),
         "controls": updated,
     }
+
+
+@router.post("/payment-settings/upload-qr-image")
+async def upload_merchant_qr_image(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """Upload a static Bank Merchant UPI QR image (Admin only) to the public merchant-assets bucket."""
+    check_admin_access(current_user)
+    if not supabase:
+        raise HTTPException(status_code=503, detail="Storage service unavailable.")
+
+    allowed_mimes = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+    }
+    content_type = (file.content_type or "").lower().split(";")[0].strip()
+    ext = allowed_mimes.get(content_type)
+    if not ext:
+        raise HTTPException(status_code=400, detail="Only JPEG, PNG, or WebP images are allowed.")
+
+    data = await file.read()
+    max_bytes = 5 * 1024 * 1024
+    if not data or len(data) > max_bytes:
+        raise HTTPException(status_code=400, detail="Image must be non-empty and at most 5 MB.")
+
+    from app.services.storage import validate_magic_bytes
+    if not validate_magic_bytes(data, ext):
+        raise HTTPException(status_code=400, detail="File contents do not match declared image type.")
+
+    import uuid
+    bucket = "merchant-assets"
+    path = f"merchant-qr/qr_{uuid.uuid4().hex[:12]}.{ext}"
+    try:
+        supabase.storage.from_(bucket).upload(
+            path, data, {"contentType": content_type, "upsert": "true"}
+        )
+        public_url = supabase.storage.from_(bucket).get_public_url(path)
+    except Exception as exc:
+        err_msg = str(exc).lower()
+        if "bucket not found" in err_msg or "404" in err_msg:
+            try:
+                supabase.storage.create_bucket(bucket, options={"public": True})
+                supabase.storage.from_(bucket).upload(
+                    path, data, {"contentType": content_type, "upsert": "true"}
+                )
+                public_url = supabase.storage.from_(bucket).get_public_url(path)
+            except Exception as retry_err:
+                raise HTTPException(status_code=502, detail=f"Could not upload QR image: {retry_err}")
+        else:
+            raise HTTPException(status_code=502, detail=f"Could not upload QR image: {exc}")
+
+    return {"success": True, "url": public_url, "path": path}
 
 
 

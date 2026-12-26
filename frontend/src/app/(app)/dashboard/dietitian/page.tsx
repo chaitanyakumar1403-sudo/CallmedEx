@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import DashboardShell, { SkeletonRows } from "../components/DashboardShell";
 import ProviderSchedulePanel from "../components/ProviderSchedulePanel";
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import DashboardProfile from "../components/DashboardProfile";
 import SelfieVerificationCard from "../components/SelfieVerificationCard";
 import { providerScopeAPI, type ProviderScopeItem } from "@/lib/api";
@@ -18,6 +19,7 @@ import {
   Sparkles,
   CheckCircle2,
   FileText,
+  Wallet,
 } from "lucide-react";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -235,6 +237,7 @@ export default function DietitianDashboard() {
     { id: "dispatch", label: "Doorstep Visits", icon: MapPin },
     { id: "meal_planner", label: "Diet Chart Studio", icon: Apple },
     { id: "scope_tariffs", label: "Services & Tariffs", icon: Sliders },
+    { id: "wallet", label: "Wallet & Earnings", icon: Wallet },
     { id: "profile", label: "Practitioner Profile", icon: User },
   ];
 
@@ -624,6 +627,14 @@ export default function DietitianDashboard() {
       {/* ─── TAB 5: PROFILE ─── */}
       <div className={activeTab === "schedule" ? "" : "tab-panel-hidden"}>
         <ProviderSchedulePanel roleLabel="dietetic practice" />
+      </div>
+
+      <div className={activeTab === "wallet" ? "" : "tab-panel-hidden"}>
+        <ProviderWalletPanel
+          roleLabel="dietitian"
+          title="Dietitian Wallet & Earnings"
+          subtitle="Verified tele-dietetics and doorstep MNT visit payouts, settlements, and adjustments."
+        />
       </div>
 
       <div className={activeTab === "profile" ? "" : "tab-panel-hidden"}>

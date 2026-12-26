@@ -1118,9 +1118,13 @@ async def create_booking(
         cash_on = bool(p_controls.get("cash_on_visit_enabled", True))
         online_on = bool(p_controls.get("online_razorpay_enabled", True))
 
-        if payments_on and upfront_on and not bypass_on:
+        if (booking.payment_method or "").strip().lower() == "merchant_upi_qr":
+            delegated_pm = "merchant_upi_qr"
+        elif (booking.payment_method or "").strip().lower() in ("online", "cash_on_visit", "test_bypass"):
+            delegated_pm = (booking.payment_method or "").strip().lower()
+        elif payments_on and upfront_on and not bypass_on:
             delegated_pm = "online"
-        elif payments_on and not cash_on and online_on:
+        elif payments_on and not cash_on and (online_on or bool(p_controls.get("merchant_qr_enabled", False))):
             delegated_pm = "online"
         elif not payments_on and not is_production_env():
             delegated_pm = "test_bypass"
@@ -1542,6 +1546,97 @@ async def create_booking(
         if lab_priced is not None:
             # Server-written, so payment bills this rather than any client figure.
             booking_data["final_amount"] = resolved_price
+
+        # Apply Platform Admin payment controls cleanly across doctor, video,
+        # lab, home collection, dental, dietitian, and pharmacy bookings.
+        # Legacy callers that omit payment_method retain existing defaults
+        # unless require_upfront_payment[service_key] is ON and bypass is OFF.
+        from app.services.payment_controls import PaymentControlsService, is_production_env
+
+        req_pm = (booking.payment_method or "").strip().lower()
+        if req_pm and req_pm not in ("online", "cash_on_visit", "test_bypass", "merchant_upi_qr"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid payment_method. Use online, merchant_upi_qr, cash_on_visit, or test_bypass.",
+            )
+        if req_pm == "test_bypass" and is_production_env():
+            raise HTTPException(
+                status_code=403,
+                detail="Test payment bypass is permanently disabled in production.",
+            )
+
+        p_controls = PaymentControlsService.get_controls()
+        payments_on = bool(p_controls.get("payments_enabled", True))
+        bypass_on = (not is_production_env()) and bool(p_controls.get("testing_bypass_enabled", False))
+        svc_val = (booking.service_type.value or "").lower()
+        if svc_val in ("lab_test", "home_collection", "health_package", "diagnostics", "ecg", "xray"):
+            upfront_key = "lab_test"
+        elif svc_val == "pharmacy":
+            upfront_key = "pharmacy"
+        elif svc_val == "nurse_visit":
+            upfront_key = "nurse_visit"
+        elif svc_val == "physiotherapy":
+            upfront_key = "therapy"
+        else:
+            upfront_key = "consultation"
+        upfront_required = bool((p_controls.get("require_upfront_payment") or {}).get(upfront_key, False))
+        online_any_on = bool(
+            p_controls.get("online_razorpay_enabled", True)
+            or p_controls.get("cashfree_enabled", False)
+            or p_controls.get("phonepe_enabled", False)
+        )
+        merchant_qr_on = bool(p_controls.get("merchant_qr_enabled", False))
+        cash_on = bool(p_controls.get("cash_on_visit_enabled", True))
+
+        if not payments_on:
+            if req_pm:
+                booking_data["payment_method"] = "waived"
+                booking_data["payment_status"] = "waived"
+        elif req_pm == "merchant_upi_qr":
+            if not merchant_qr_on:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Merchant UPI QR payment is currently disabled by Platform Admin.",
+                )
+            booking_data["payment_method"] = "merchant_upi_qr"
+            booking_data["payment_status"] = "pending"
+            if resolved_price > 0:
+                booking_data["status"] = "pending_payment"
+        elif req_pm == "online":
+            if not (online_any_on or merchant_qr_on):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Online payment is currently disabled by Platform Admin.",
+                )
+            booking_data["payment_method"] = "online"
+            booking_data["payment_status"] = "pending"
+            if resolved_price > 0:
+                booking_data["status"] = "pending_payment"
+        elif req_pm == "test_bypass":
+            if not bypass_on:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Test payment bypass is disabled by Platform Admin.",
+                )
+            booking_data["payment_method"] = "test_bypass"
+            booking_data["payment_status"] = "test_bypass"
+        elif req_pm == "cash_on_visit":
+            if not cash_on:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Pay After Visit (Cash/UPI) is currently disabled by Platform Admin.",
+                )
+            if upfront_required and not bypass_on:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Upfront payment is required for {upfront_key.replace('_', ' ')} bookings.",
+                )
+            booking_data["payment_method"] = "cash_on_visit"
+            booking_data["payment_status"] = "pay_on_visit"
+        elif upfront_required and not bypass_on and resolved_price > 0:
+            booking_data["payment_status"] = "pending"
+            booking_data["status"] = "pending_payment"
+
         try:
             try:
                 supabase.table("bookings").insert(booking_data).execute()
@@ -1554,7 +1649,7 @@ async def create_booking(
                     supabase.table("bookings").insert(booking_data).execute()
                 else:
                     raise
-            if is_home_collection:
+            if is_home_collection and booking_data.get("status") != "pending_payment":
                 # Processing-centre assignment and sample creation must never
                 # break checkout. The booking row above is already committed;
                 # anything below is best-effort and fully logged, never raised.
@@ -1846,7 +1941,11 @@ async def create_booking(
     # (physiotherapist, dietitian, doctor, nurse). Use normalized consultation_mode
     # and forward resolved slot_date / slot_time / slot_start so future visits get
     # assignment_mode="advance" rather than a 10-min immediate expiry.
-    if booking_data.get("consultation_mode") == "home_visit" and resolved_provider_id:
+    if (
+        booking_data.get("consultation_mode") == "home_visit"
+        and resolved_provider_id
+        and booking_data.get("status") != "pending_payment"
+    ):
         _resolved_slot_date = slot_date_ist(booking_data) or booking.preferred_date or None
         _resolved_slot_time = slot_hhmm_ist(booking_data) if slot_has_time else None
         booking_data["dispatch"] = await _dispatch_home_visit(
@@ -2171,6 +2270,134 @@ def _resolve_booking_ist_date(b: dict) -> Optional[str]:
     return None
 
 
+async def activate_home_collection_booking(booking_id: str) -> None:
+    """Idempotently provision and dispatch a home_collection booking once payment
+    is captured or a Merchant UPI QR UTR is submitted with immediate access enabled."""
+    if not supabase or not booking_id:
+        return
+    try:
+        rows = _rows(
+            supabase.table("bookings")
+            .select("*")
+            .eq("id", booking_id)
+            .limit(1)
+            .execute()
+        )
+        if not rows:
+            return
+        b = rows[0]
+        if (b.get("service_type") or "").lower() != "home_collection" and b.get("booking_kind") != "home_collection":
+            return
+        if (b.get("status") or "").lower() in ("cancelled", "expired", "completed", "slot_rejected"):
+            return
+
+        # Skip if already provisioned with an active dispatch
+        existing_d = _rows(
+            supabase.table("dispatch_requests")
+            .select("id")
+            .eq("booking_id", booking_id)
+            .not_.in_("status", ["cancelled", "expired", "completed", "no_provider"])
+            .limit(1)
+            .execute()
+        )
+        if existing_d:
+            return
+
+        patient_id = b.get("patient_id") or ""
+        p_name = ""
+        if patient_id:
+            u_rows = _rows(supabase.table("users").select("full_name").eq("id", patient_id).limit(1).execute())
+            if u_rows:
+                p_name = u_rows[0].get("full_name") or ""
+
+        existing_subj = _rows(
+            supabase.table("booking_subjects").select("id").eq("booking_id", booking_id).limit(1).execute()
+        )
+        if not existing_subj:
+            _provision_home_collection(
+                booking_id,
+                patient_id,
+                p_name,
+                b.get("selected_tests") or [],
+            )
+
+        lat = b.get("collection_lat")
+        lng = b.get("collection_lng")
+        if not lat or not lng:
+            logger.warning(f"activate_home_collection_booking({booking_id}): missing coordinates.")
+            return
+
+        pc_id = b.get("processing_center_id")
+        slot_id_str = b.get("slot_id") or ""
+        slot_start_str = b.get("slot_start") or ""
+        notes_str = b.get("notes") or ""
+        patient_address = (
+            notes_str.split("Collection address:")[-1].strip()
+            if "Collection address:" in notes_str
+            else (b.get("collection_city") or "")
+        )
+        is_immediate = slot_id_str.startswith(("on_demand|", "reorder|"))
+        if not is_immediate and slot_start_str:
+            try:
+                is_immediate = _slot_needs_immediate_dispatch(slot_start_str)
+            except Exception:
+                pass
+
+        if is_immediate:
+            await UniversalDispatchEngine.create_dispatch(
+                patient_id=patient_id,
+                patient_lat=float(lat),
+                patient_lng=float(lng),
+                patient_address=patient_address,
+                provider_type="phlebotomist",
+                service_subtype="home_collection",
+                booking_id=booking_id,
+                notes=f"Home collection: {', '.join((b.get('selected_tests') or [])[:3])}",
+                priority="normal",
+                processing_center_id=pc_id,
+            )
+        else:
+            from app.services.roster import pick_advance_collector
+            scheduled_date = b.get("collection_date") or (slot_start_str[:10] if len(slot_start_str) >= 10 else "")
+            chosen_phlebo = pick_advance_collector(
+                {
+                    "collection_lat": float(lat),
+                    "collection_lng": float(lng),
+                    "processing_center_id": pc_id,
+                    "slot_id": slot_id_str,
+                    "slot_start": slot_start_str,
+                },
+                scheduled_date,
+                city=b.get("collection_city"),
+            )
+            if chosen_phlebo and chosen_phlebo.get("user_id"):
+                now_iso = datetime.now(timezone.utc).isoformat()
+                adv_otp = str(secrets.randbelow(900000) + 100000)
+                supabase.table("dispatch_requests").insert({
+                    "id": str(uuid.uuid4()),
+                    "booking_id": booking_id,
+                    "patient_id": patient_id,
+                    "provider_type": "phlebotomist",
+                    "service_subtype": "home_collection",
+                    "assigned_provider_id": chosen_phlebo["user_id"],
+                    "assignment_mode": "advance",
+                    "scheduled_for": scheduled_date,
+                    "status": "provider_accepted",
+                    "priority": b.get("priority") or "normal",
+                    "patient_address": patient_address,
+                    "patient_lat": float(lat),
+                    "patient_lng": float(lng),
+                    "notes": f"Advance collection: {', '.join((b.get('selected_tests') or [])[:3])}",
+                    "verification_otp": _hash_otp(adv_otp),
+                    "patient_otp": adv_otp,
+                    "otp_generated_at": now_iso,
+                    "otp_verified": False,
+                    "otp_attempts": 0,
+                }).execute()
+    except Exception as exc:
+        logger.error(f"activate_home_collection_booking failed for {booking_id}: {exc}")
+
+
 def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
     """
     Forensic Auto-Refutation / Cancellation for Stale & Past-Due Bookings:
@@ -2216,6 +2443,14 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                 continue
 
             status = b.get("status")
+            pay_status_l = (b.get("payment_status") or "").strip().lower()
+            # Never auto-expire a booking whose patient already submitted a UPI UTR
+            # and is waiting on Accounts Staff bank statement verification.
+            if pay_status_l == "qr_submitted_unverified":
+                continue
+            # Never auto-expire in-progress or completed bookings on payment rejection.
+            if pay_status_l == "payment_rejected" and status in ("in_progress", "completed"):
+                continue
             svc_type = (b.get("service_type") or "").lower()
             c_mode = (b.get("consultation_mode") or "").lower()
             slot_date = _resolve_booking_ist_date(b)
@@ -2223,23 +2458,56 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
             is_past_due = False
             is_unpaid_hold_expired = False
 
-            # Condition 0: Payment-gated holds expire after 15 minutes so locked slots free immediately
+            # Condition 0: Payment-gated holds expire after 15 minutes so locked slots free immediately.
+            # Exception: payment_rejected bookings get a configurable grace window (default 24h)
+            # from the latest rejection timestamp so patients can re-submit a corrected UTR.
             if status == "pending_payment" or (
                 status == "pending"
                 and svc_type == "physiotherapy"
-                and (b.get("payment_status") or "").lower() == "pending"
+                and pay_status_l == "pending"
             ):
-                created_at_str = b.get("created_at") or ""
-                if created_at_str:
+                if pay_status_l == "payment_rejected":
+                    from app.config import settings as _cfg
+                    grace_secs = float(getattr(_cfg, "MERCHANT_QR_REJECTED_GRACE_HOURS", 24.0)) * 3600.0
+                    ref_ts_str = b.get("updated_at") or b.get("created_at") or ""
                     try:
-                        c_dt = datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
-                        if c_dt.tzinfo is None:
-                            c_dt = c_dt.replace(tzinfo=timezone.utc)
-                        if (now_utc - c_dt).total_seconds() >= 900:
-                            is_past_due = True
-                            is_unpaid_hold_expired = True
+                        rej_rows = _rows(
+                            supabase.table("payments")
+                            .select("verified_at, updated_at")
+                            .eq("booking_id", b_id)
+                            .eq("status", "rejected")
+                            .order("verified_at", desc=True)
+                            .limit(1)
+                            .execute()
+                        )
+                        if rej_rows:
+                            ref_ts_str = rej_rows[0].get("verified_at") or rej_rows[0].get("updated_at") or ref_ts_str
                     except Exception:
                         pass
+                    if ref_ts_str:
+                        try:
+                            r_dt = datetime.fromisoformat(str(ref_ts_str).replace("Z", "+00:00"))
+                            if r_dt.tzinfo is None:
+                                r_dt = r_dt.replace(tzinfo=timezone.utc)
+                            if (now_utc - r_dt).total_seconds() >= grace_secs:
+                                is_past_due = True
+                                is_unpaid_hold_expired = True
+                            else:
+                                continue
+                        except Exception:
+                            continue
+                else:
+                    created_at_str = b.get("created_at") or ""
+                    if created_at_str:
+                        try:
+                            c_dt = datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
+                            if c_dt.tzinfo is None:
+                                c_dt = c_dt.replace(tzinfo=timezone.utc)
+                            if (now_utc - c_dt).total_seconds() >= 900:
+                                is_past_due = True
+                                is_unpaid_hold_expired = True
+                        except Exception:
+                            pass
 
             # Condition A: Scheduled date strictly in the past (yesterday or older in IST)
             if not is_past_due and slot_date and slot_date < today_ist_str:
@@ -2595,6 +2863,111 @@ async def get_my_bookings(
         except Exception as enrich_err:
             logger.debug(f"Could not enrich bookings with subjects: {enrich_err}")
 
+        # Attach latest signed lab report link from samples so the main Patient
+        # Dashboard Health Records card updates automatically after PC upload.
+        try:
+            from app.services.storage import StorageService
+            smp_res = (
+                supabase.table("samples")
+                .select("booking_id, status, report_url, report_uploaded_at, report_delivered_at")
+                .in_("booking_id", b_ids)
+                .execute()
+            )
+            ready_by_booking: dict = {}
+            for s in (smp_res.data or []):
+                st = str(s.get("status") or "").strip().lower()
+                raw_url = (s.get("report_url") or "").strip()
+                bid = s.get("booking_id")
+                if not bid or not raw_url or st not in ("report_ready", "delivered", "completed"):
+                    continue
+                ts = str(s.get("report_delivered_at") or s.get("report_uploaded_at") or "")
+                entry = ready_by_booking.setdefault(bid, {"count": 0, "latest_ts": "", "raw_url": ""})
+                entry["count"] += 1
+                if ts >= entry["latest_ts"]:
+                    entry["latest_ts"] = ts
+                    entry["raw_url"] = raw_url
+            for b in sorted_bookings:
+                info = ready_by_booking.get(b.get("id"))
+                if info:
+                    b["report_count"] = info["count"]
+                    if not b.get("report_url"):
+                        signed = StorageService.report_link(info["raw_url"])
+                        if signed:
+                            b["report_url"] = signed
+        except Exception as rep_err:
+            logger.debug(f"Could not enrich bookings with sample reports: {rep_err}")
+
+        # Attach latest Merchant UPI QR metadata (UTR, rejection reason, retry lock)
+        # so the patient dashboard can display honest two-step verification status.
+        try:
+            from app.config import settings as _cfg
+            max_qr_attempts = max(1, int(getattr(_cfg, "MERCHANT_QR_MAX_REJECTED_ATTEMPTS", 5)))
+            try:
+                p_res = (
+                    supabase.table("payments")
+                    .select(
+                        "id, booking_id, gateway, payment_method, status, utr_number, "
+                        "rejection_reason, rejection_code, submitted_at, verified_at, "
+                        "cancelled_while_pending, created_at"
+                    )
+                    .in_("booking_id", b_ids)
+                    .order("created_at", desc=True)
+                    .execute()
+                )
+            except Exception:
+                p_res = (
+                    supabase.table("payments")
+                    .select(
+                        "id, booking_id, gateway, payment_method, status, utr_number, "
+                        "rejection_reason, submitted_at, verified_at, created_at"
+                    )
+                    .in_("booking_id", b_ids)
+                    .order("created_at", desc=True)
+                    .execute()
+                )
+            pay_by_booking: dict = {}
+            for p_row in (p_res.data or []):
+                bid = p_row.get("booking_id")
+                if bid:
+                    pay_by_booking.setdefault(bid, []).append(p_row)
+            for b in sorted_bookings:
+                p_list = pay_by_booking.get(b.get("id")) or []
+                if not p_list:
+                    continue
+                qr_rows = [
+                    pr for pr in p_list
+                    if str(pr.get("gateway") or pr.get("payment_method") or "").strip().lower() == "merchant_upi_qr"
+                ]
+                if not qr_rows:
+                    continue
+                rej_count = sum(
+                    1 for pr in qr_rows
+                    if str(pr.get("status") or "").strip().lower() == "rejected"
+                    and str(pr.get("rejection_code") or "").strip().lower() != "cancelled_no_funds"
+                )
+                # Prefer pending > captured/settled > rejected > created
+                chosen = None
+                for target_st in (("verification_pending",), ("captured", "settled"), ("rejected",), ("created",)):
+                    chosen = next(
+                        (pr for pr in qr_rows if str(pr.get("status") or "").strip().lower() in target_st),
+                        None,
+                    )
+                    if chosen:
+                        break
+                if chosen:
+                    b["utr_number"] = chosen.get("utr_number") or ""
+                    b["qr_payment_status"] = chosen.get("status") or ""
+                    b["qr_rejection_reason"] = chosen.get("rejection_reason") or ""
+                    b["qr_rejection_code"] = chosen.get("rejection_code") or ""
+                    b["qr_submitted_at"] = chosen.get("submitted_at") or ""
+                    b["qr_verified_at"] = chosen.get("verified_at") or ""
+                    b["qr_cancelled_while_pending"] = bool(chosen.get("cancelled_while_pending"))
+                b["qr_rejected_attempts"] = rej_count
+                b["qr_max_attempts"] = max_qr_attempts
+                b["qr_retry_locked"] = rej_count >= max_qr_attempts
+        except Exception as qr_en_err:
+            logger.debug(f"Could not enrich bookings with QR payment metadata: {qr_en_err}")
+
     return APIResponse(
         success=True,
         message="Your bookings",
@@ -2727,7 +3100,16 @@ async def update_booking_status(
         if not result.data:
             raise HTTPException(status_code=404, detail="Booking not found")
         _record_booking_history(booking_id, old_status, target_status, uid)
-        return APIResponse(success=True, message=f"Booking {target_status}", data=result.data[0])
+        response_data = dict(result.data[0])
+        if target_status == "completed":
+            try:
+                from app.services.wallet_accrual import accrue_booking_completion
+                payout = accrue_booking_completion(booking_id, actor_id=uid)
+                response_data["payout"] = payout
+            except Exception as accrual_err:
+                logger.error(f"Wallet accrual failed on status->completed for booking {booking_id}: {accrual_err}")
+                response_data["payout"] = {"success": False, "wallet_credited": False, "error": str(accrual_err)}
+        return APIResponse(success=True, message=f"Booking {target_status}", data=response_data)
     except HTTPException:
         raise
     except Exception as e:
@@ -2951,6 +3333,20 @@ async def checkin_patient(
         raise HTTPException(status_code=503, detail="Database connection unavailable")
 
     try:
+        bk_chk = _rows(
+            supabase.table("bookings")
+            .select("id, status, payment_status, payment_method")
+            .eq("id", booking_id)
+            .limit(1)
+            .execute()
+        )
+        if not bk_chk:
+            raise HTTPException(status_code=404, detail="Booking not found")
+        from app.services.payment_controls import is_booking_payment_access_allowed
+        ok, reason = is_booking_payment_access_allowed(bk_chk[0])
+        if not ok:
+            raise HTTPException(status_code=402, detail=reason)
+
         result = (
             supabase.table("bookings")
             .update({"status": "checked_in", "updated_at": now})
@@ -2959,6 +3355,8 @@ async def checkin_patient(
         )
         if result.data:
             return APIResponse(success=True, message="Patient checked in", data=result.data[0])
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Supabase checkin failed: {e}")
         raise HTTPException(status_code=500, detail="Failed to check in patient")
@@ -3056,6 +3454,11 @@ async def complete_booking(
     if not _is_booking_owner(existing_bk, current_user):
         raise HTTPException(status_code=403, detail="You are not the assigned provider for this booking")
 
+    from app.services.payment_controls import is_booking_payment_access_allowed
+    ok, reason = is_booking_payment_access_allowed(existing_bk)
+    if not ok:
+        raise HTTPException(status_code=402, detail=reason)
+
     # Enforce same doorstep arrival OTP guard as PATCH /status.
     active_dispatch = _active_dispatch_for_booking(booking_id)
     if active_dispatch:
@@ -3090,6 +3493,14 @@ async def complete_booking(
         )
         if result.data:
             _record_booking_history(booking_id, existing_bk.get("status", "confirmed"), "completed", current_user.get("sub"))
+            response_data = dict(result.data[0])
+            try:
+                from app.services.wallet_accrual import accrue_booking_completion
+                payout = accrue_booking_completion(booking_id, actor_id=current_user.get("sub"))
+                response_data["payout"] = payout
+            except Exception as accrual_err:
+                logger.error(f"Wallet accrual failed on complete for booking {booking_id}: {accrual_err}")
+                response_data["payout"] = {"success": False, "wallet_credited": False, "error": str(accrual_err)}
             if existing_bk.get("patient_id"):
                 try:
                     from app.services.notification_engine import NotificationEngine
@@ -3106,7 +3517,7 @@ async def complete_booking(
                     )
                 except Exception:
                     pass
-            return APIResponse(success=True, message="Booking completed", data=result.data[0])
+            return APIResponse(success=True, message="Booking completed", data=response_data)
     except Exception as e:
         logger.error(f"Supabase complete failed: {e}")
         raise HTTPException(status_code=500, detail="Failed to complete booking")
@@ -3130,6 +3541,11 @@ async def update_home_visit_progress(
     if not _is_booking_owner(bk, current_user):
         raise HTTPException(status_code=403, detail="Not authorized for this booking")
 
+    from app.services.payment_controls import is_booking_payment_access_allowed
+    ok, reason = is_booking_payment_access_allowed(bk)
+    if not ok:
+        raise HTTPException(status_code=402, detail=reason)
+
     stage = (req.stage or "").strip().lower()
     if stage not in ("en_route", "arrived", "completed"):
         raise HTTPException(status_code=400, detail="stage must be 'en_route', 'arrived', or 'completed'")
@@ -3152,6 +3568,14 @@ async def update_home_visit_progress(
     now = datetime.now(timezone.utc).isoformat()
     supabase.table("bookings").update({"status": new_status, "updated_at": now}).eq("id", booking_id).execute()
     _record_booking_history(booking_id, bk.get("status", "confirmed"), new_status, current_user.get("sub"))
+    payout = None
+    if new_status == "completed":
+        try:
+            from app.services.wallet_accrual import accrue_booking_completion
+            payout = accrue_booking_completion(booking_id, actor_id=current_user.get("sub"))
+        except Exception as accrual_err:
+            logger.error(f"Wallet accrual failed on home-visit completed for booking {booking_id}: {accrual_err}")
+            payout = {"success": False, "wallet_credited": False, "error": str(accrual_err)}
 
     prov_role = (
         bk.get("provider_type")
@@ -3203,10 +3627,13 @@ async def update_home_visit_progress(
         except Exception as ne:
             logger.warning(f"Home visit ETA notification failed: {ne}")
 
+    resp_payload = {"booking_id": booking_id, "status": new_status, "stage": stage, "eta_minutes": req.eta_minutes}
+    if payout is not None:
+        resp_payload["payout"] = payout
     return APIResponse(
         success=True,
         message=p_title,
-        data={"booking_id": booking_id, "status": new_status, "stage": stage, "eta_minutes": req.eta_minutes},
+        data=resp_payload,
     )
 
 
@@ -4052,7 +4479,8 @@ async def cancel_booking(booking_id: str, current_user: dict = Depends(get_curre
         _record_booking_history(booking_id, current_status, "cancelled", changed_by=user_id, notes=notes)
 
         refund_result = None
-        if (booking.get("payment_status") or "").lower() == "paid":
+        pay_st_l = (booking.get("payment_status") or "").lower()
+        if pay_st_l in ("paid", "qr_submitted_unverified"):
             try:
                 from app.services.payment import PaymentService
                 refund_result = PaymentService.initiate_refund(
@@ -4060,10 +4488,10 @@ async def cancel_booking(booking_id: str, current_user: dict = Depends(get_curre
                     reason=notes,
                     actor_id=user_id,
                     actor_role=(current_user.get("role") or "patient").lower(),
-                    cancel_fee_override=float(penalty_amount or 0),
+                    cancel_fee_override=float(penalty_amount or 0) if pay_st_l == "paid" else 0.0,
                 )
             except Exception as rf_err:
-                logger.warning(f"Refund initiation failed for cancelled booking {booking_id}: {rf_err}")
+                logger.warning(f"Refund/check initiation failed for cancelled booking {booking_id}: {rf_err}")
                 refund_result = {"success": False, "status": "failed", "error": str(rf_err)}
 
         return APIResponse(

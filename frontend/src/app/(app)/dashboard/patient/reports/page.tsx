@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import DashboardShell from "../../components/DashboardShell";
 import { patientSamplesAPI, telemedAPI } from "@/lib/api";
@@ -8,7 +8,7 @@ import PrescriptionView, { PrescriptionData } from "@/app/(app)/consultation/com
 import {
   FileText,
   Download, UploadCloud, Stethoscope, FlaskConical, Sparkles,
-  ChevronDown, ChevronRight,
+  ChevronDown, ChevronRight, RefreshCw,
 } from "lucide-react";
 
 interface Sample {
@@ -23,6 +23,7 @@ interface Sample {
   report_url: string | null;
   report_status: string | null;
   report_uploaded_at: string | null;
+  report_delivered_at?: string | null;
   collected_at: string | null;
   created_at: string;
 }
@@ -36,20 +37,26 @@ export default function AIReportInterpreter() {
   const [analysis, setAnalysis] = useState<any>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
   const [samplesLoading, setSamplesLoading] = useState(true);
+  const [samplesError, setSamplesError] = useState("");
   const [showInProgress, setShowInProgress] = useState(false);
   const [prescriptions, setPrescriptions] = useState<PrescriptionData[]>([]);
   const [activeRx, setActiveRx] = useState<PrescriptionData | null>(null);
 
-  useEffect(() => {
+  const loadSamples = useCallback(() => {
     setSamplesLoading(true);
+    setSamplesError("");
     patientSamplesAPI.getMySamples()
       .then((data: any) => {
         setSamples(data.samples || []);
       })
-      .catch(() => {
-        // Silently fail — manual upload still works
+      .catch((err: any) => {
+        setSamplesError(err?.message || "Could not load your laboratory reports right now.");
       })
       .finally(() => setSamplesLoading(false));
+  }, []);
+
+  useEffect(() => {
+    loadSamples();
 
     telemedAPI.listPrescriptions(20)
       .then((data: any) => {
@@ -58,7 +65,24 @@ export default function AIReportInterpreter() {
         }
       })
       .catch(() => {});
-  }, []);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadSamples();
+    };
+    window.addEventListener("focus", loadSamples);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", loadSamples);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadSamples]);
+
+  function formatReportStatus(val: string | null): string {
+    const clean = (val || "").trim().toLowerCase();
+    if (!clean || clean === "ready") return "Report Ready";
+    if (clean === "pending") return "Processing";
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  }
 
   function formatDate(iso: string | null): string {
     if (!iso) return "";
@@ -101,7 +125,8 @@ export default function AIReportInterpreter() {
         }
       } else {
         if (res.status === 401) {
-          alert("Your session has expired. Please log in again.");
+          setStatusTone("error");
+          setStatus("Your session has expired. Redirecting to login...");
           router.push("/auth/login");
           return;
         }
@@ -137,9 +162,20 @@ export default function AIReportInterpreter() {
                 Authentic reports linked to your doorstep sample collections.
               </p>
             </div>
-            <span className="cm-pill cm-pill--active">
-              {readyReports.length} Available
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={loadSamples}
+                disabled={samplesLoading}
+                className="cm-btn cm-btn--secondary cm-btn--sm"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+              >
+                <RefreshCw size={13} /> Refresh
+              </button>
+              <span className="cm-pill cm-pill--active">
+                {readyReports.length} Available
+              </span>
+            </div>
           </div>
 
           {samplesLoading && (
@@ -148,7 +184,29 @@ export default function AIReportInterpreter() {
             </div>
           )}
 
-          {!samplesLoading && samples.length === 0 && (
+          {!samplesLoading && samplesError && (
+            <div
+              className="cm-panel"
+              style={{
+                padding: "var(--cm-4)",
+                background: "var(--cm-urgent-surface)",
+                border: "1px solid var(--cm-urgent-line)",
+                color: "var(--cm-urgent)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "var(--cm-3)",
+              }}
+            >
+              <span style={{ fontSize: "var(--cm-text-sm)", fontWeight: 600 }}>{samplesError}</span>
+              <button type="button" onClick={loadSamples} className="cm-btn cm-btn--secondary cm-btn--sm">
+                <RefreshCw size={13} /> Retry
+              </button>
+            </div>
+          )}
+
+          {!samplesLoading && !samplesError && samples.length === 0 && (
             <div className="cm-empty" style={{ padding: "var(--cm-6)" }}>
               <span className="cm-empty__icon">
                 <FileText size={28} />
@@ -207,14 +265,14 @@ export default function AIReportInterpreter() {
                       <div style={{ fontSize: "var(--cm-text-xs)", color: "var(--cm-ink-3)", marginTop: 2, display: "flex", alignItems: "center", gap: "var(--cm-2)" }}>
                         <span style={{ fontFamily: "monospace" }}>{s.barcode || "NABL-REF"}</span>
                         <span>·</span>
-                        <span>{s.subject_name ? `${s.subject_name} · ` : ""}{formatDate(s.report_uploaded_at || s.collected_at || s.created_at)}</span>
+                        <span>{s.subject_name ? `${s.subject_name} · ` : ""}{formatDate(s.report_delivered_at || s.report_uploaded_at || s.collected_at || s.created_at)}</span>
                       </div>
                     </div>
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--cm-3)" }}>
                     <span className="cm-pill cm-pill--done">
-                      {s.report_status || "Verified"}
+                      {formatReportStatus(s.report_status)}
                     </span>
                     <a
                       href={s.report_url!}

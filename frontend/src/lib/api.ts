@@ -534,7 +534,7 @@ export interface PhysioBookingCreatePayload {
   city?: string;
   district?: string;
   urgency?: 'auto' | 'urgent' | 'scheduled';
-  payment_method?: 'online' | 'cash_on_visit' | 'test_bypass';
+  payment_method?: 'online' | 'cash_on_visit' | 'test_bypass' | 'merchant_upi_qr';
   notes?: string;
   total_price?: number;
 }
@@ -921,6 +921,8 @@ export interface WalletTransactionRecord {
   reason?: string;
   booking_id?: string | null;
   sample_id?: string | null;
+  settlement_id?: string | null;
+  balance_after?: number | null;
   notes?: string;
   created_at?: string;
 }
@@ -928,6 +930,10 @@ export interface WalletTransactionRecord {
 export interface WalletSummaryResponse {
   success: boolean;
   balance?: number;
+  available_to_settle?: number;
+  pending_bank_verification?: number;
+  pending_payout_queued?: number;
+  cash_commission_owed?: number;
   lifetime_earned?: number;
   lifetime_paid?: number;
   total_earned?: number;
@@ -940,6 +946,7 @@ export interface WalletSummaryResponse {
   payout_hold?: boolean;
   last_settled_at?: string | null;
   incentive_month?: number;
+  platform_fee_pct?: number;
   transactions?: WalletTransactionRecord[];
   [key: string]: unknown;
 }
@@ -1268,7 +1275,10 @@ export const providerScopeAPI = {
 };
 
 export const walletAPI = {
-  getSummary: () => api.get<WalletSummaryResponse>('/wallet/summary'),
+  getSummary: (providerUserId?: string) => {
+    const qs = providerUserId ? `?provider_user_id=${encodeURIComponent(providerUserId)}` : '';
+    return api.get<WalletSummaryResponse>(`/wallet/summary${qs}`);
+  },
 };
 
 // ─── Processing Centre API (Spec 2) ──────────────────────────────────────

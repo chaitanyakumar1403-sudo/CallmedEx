@@ -496,7 +496,7 @@ async def test_razorpay_online_series_amount_and_delayed_dispatch():
         assert booked["requires_payment"] is True
         assert booked["total_amount"] == round(350.0 * 4, 2)
         assert len(db.store["dispatch_requests"]) == 0
-        assert all(b["status"] == "pending" for b in db.store["bookings"])
+        assert all(b["status"] == "pending_payment" for b in db.store["bookings"])
 
         # 2. Server-side resolve_booking_amount sums the full 4-day series
         owed = PaymentService.resolve_booking_amount(booked["booking_id"], "pat-1")

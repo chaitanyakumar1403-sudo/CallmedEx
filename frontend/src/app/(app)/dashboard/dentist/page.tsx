@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import DashboardShell, { SkeletonRows, type DashTab } from "../components/DashboardShell";
 import DashboardProfile from "../components/DashboardProfile";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import SelfieVerificationCard from "../components/SelfieVerificationCard";
 import Clinical3DIcon from "@/components/ui/Clinical3DIcon";
 import MouDocuments, { type MouDocument } from "@/components/MouDocuments";
@@ -27,6 +28,7 @@ import {
   ChevronRight,
   Activity,
   Layers,
+  Wallet,
 } from "lucide-react";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -567,6 +569,7 @@ export default function DentistDashboard() {
     { id: "procedures", label: "Master Procedures (19)", icon: Layers, count: scopeList.filter((s) => s.is_active).length },
     { id: "queue", label: "Walk-In Clinic Queue", icon: Calendar, count: walkInQueue.length },
     { id: "charting", label: "Clinical Odontogram", icon: Activity },
+    { id: "wallet", label: "Wallet & Earnings", icon: Wallet },
     { id: "mou", label: "CallMedex Dental MOU", icon: ShieldCheck },
     { id: "profile", label: "Dentist Profile", icon: User },
   ];
@@ -1285,6 +1288,15 @@ export default function DentistDashboard() {
               </div>
             )}
           </div>
+        )}
+
+        {/* ─── TAB: WALLET & EARNINGS ─── */}
+        {activeTab === "wallet" && (
+          <ProviderWalletPanel
+            roleLabel="dentist"
+            title="Dental Practice Wallet & Earnings"
+            subtitle="Verified earnings from completed dental appointments, bank settlements, and adjustments."
+          />
         )}
 
         {/* ─── TAB 5: DENTIST PRACTICE PROFILE & VERIFICATION ─── */}

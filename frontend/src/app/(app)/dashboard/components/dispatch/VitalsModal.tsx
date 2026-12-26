@@ -18,7 +18,18 @@ export interface Vitals {
  * of state.
  */
 export function VitalsModal({
-  open, onClose, vitals, onChange, notes, onNotesChange, onSubmit, loading,
+  open,
+  onClose,
+  vitals,
+  onChange,
+  notes,
+  onNotesChange,
+  onSubmit,
+  loading,
+  isCashOnVisit = false,
+  payableAmount = null,
+  cashCollected = false,
+  onCashCollectedChange,
 }: {
   open: boolean;
   onClose: () => void;
@@ -28,7 +39,15 @@ export function VitalsModal({
   onNotesChange: (value: string) => void;
   onSubmit: () => void;
   loading: boolean;
+  isCashOnVisit?: boolean;
+  payableAmount?: number | null;
+  cashCollected?: boolean;
+  onCashCollectedChange?: (next: boolean) => void;
 }) {
+  const formattedPayable =
+    payableAmount != null && Number.isFinite(payableAmount) && payableAmount > 0
+      ? ` (₹${payableAmount.toLocaleString("en-IN", { maximumFractionDigits: 2 })})`
+      : "";
   return (
     <Modal
       open={open}
@@ -70,6 +89,25 @@ export function VitalsModal({
           onChange={(e) => onNotesChange(e.target.value)}
         />
       </Field>
+
+      {isCashOnVisit && onCashCollectedChange && (
+        <fieldset className="cm-sched-fieldset">
+          <legend className="cm-sched-fieldset__legend">Doorstep payment collection</legend>
+          <label className="cm-sched-check" htmlFor="nurse-cash-collected">
+            <input
+              id="nurse-cash-collected"
+              type="checkbox"
+              checked={cashCollected}
+              onChange={(e) => onCashCollectedChange(e.target.checked)}
+              aria-describedby="nurse-cash-collected-hint"
+            />
+            <span>Cash / UPI collected directly from patient{formattedPayable}</span>
+          </label>
+          <p className="cm-field__hint" id="nurse-cash-collected-hint">
+            Check only after receiving payment at the doorstep. Platform commission will be recorded in your receivables ledger.
+          </p>
+        </fieldset>
+      )}
     </Modal>
   );
 }

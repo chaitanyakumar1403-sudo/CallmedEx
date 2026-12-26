@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, CreditCard, Smartphone, Wallet } from "lucide-react";
+import { CheckCircle2, CreditCard, QrCode, Smartphone, Wallet } from "lucide-react";
+import { MerchantUpiQrModalHost, openMerchantQrModal } from "@/components/MerchantUpiQrModal";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-export type SelectedPaymentMethod = "razorpay" | "cashfree" | "phonepe" | "cash" | "test_bypass";
+export type SelectedPaymentMethod =
+  | "razorpay"
+  | "cashfree"
+  | "phonepe"
+  | "merchant_upi_qr"
+  | "cash"
+  | "test_bypass";
 
 export interface PlatformPaymentConfig {
   payments_enabled: boolean;
@@ -13,6 +20,12 @@ export interface PlatformPaymentConfig {
   online_razorpay_enabled: boolean;
   cashfree_enabled?: boolean;
   phonepe_enabled?: boolean;
+  merchant_qr_enabled?: boolean;
+  merchant_qr_merchant_name?: string;
+  merchant_qr_upi_id?: string;
+  merchant_qr_image_url?: string;
+  merchant_qr_allow_immediate_access?: boolean;
+  merchant_qr_instructions?: string;
   cash_on_visit_enabled: boolean;
   show_payment_options: boolean;
   show_price_breakdown: boolean;
@@ -70,11 +83,12 @@ export function gatewayAvailable(cfg: PlatformPaymentConfig, g: "cashfree" | "ph
     : Boolean(cfg.phonepe_enabled && cfg.phonepe_configured);
 }
 
-/** First live online option, else pay-on-visit. */
+/** First live online option, else Merchant UPI QR, else pay-on-visit. */
 export function defaultLiveMethod(cfg: PlatformPaymentConfig): SelectedPaymentMethod {
-  if (cfg.online_razorpay_enabled) return "razorpay";
+  if (cfg.online_razorpay_enabled && cfg.razorpay_configured !== false) return "razorpay";
   if (gatewayAvailable(cfg, "cashfree")) return "cashfree";
   if (gatewayAvailable(cfg, "phonepe")) return "phonepe";
+  if (cfg.merchant_qr_enabled) return "merchant_upi_qr";
   return "cash";
 }
 
@@ -176,9 +190,47 @@ export async function settleBookingPayment({
   method: SelectedPaymentMethod;
   payConfig: PlatformPaymentConfig;
   token: string;
-}): Promise<{ ok: boolean; error?: string; redirected?: boolean }> {
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  redirected?: boolean;
+  paymentStatus?: string;
+  bookingStatus?: string;
+  utrNumber?: string;
+  allowImmediateAccess?: boolean;
+  message?: string;
+}> {
   if (!bookingId || amount <= 0) return { ok: true };
   if (!payConfig.payments_enabled || method === "cash") return { ok: true };
+
+  if (method === "merchant_upi_qr") {
+    const intentRes = await fetch(`${API_BASE}/api/payments/merchant-qr/create-intent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ booking_id: bookingId, amount, description }),
+    });
+    const intentJson = await intentRes.json().catch(() => ({}));
+    if (!intentRes.ok || !intentJson?.upi_intent_uri) {
+      return {
+        ok: false,
+        error: intentJson?.detail || "Merchant UPI QR is currently unavailable.",
+      };
+    }
+    return openMerchantQrModal({
+      payment_id: intentJson.payment_id,
+      order_ref: intentJson.order_ref,
+      amount: Number(intentJson.amount || amount),
+      merchant_name: intentJson.merchant_name || payConfig.merchant_qr_merchant_name || "CallMedex",
+      upi_id: intentJson.upi_id || payConfig.merchant_qr_upi_id || "",
+      upi_intent_uri: intentJson.upi_intent_uri,
+      static_qr_image_url: intentJson.static_qr_image_url || payConfig.merchant_qr_image_url || "",
+      instructions: intentJson.instructions || payConfig.merchant_qr_instructions || "",
+      allow_immediate_access: Boolean(intentJson.allow_immediate_access),
+      booking_id: bookingId,
+      description,
+      token,
+    });
+  }
 
   if (method === "cashfree" || method === "phonepe") {
     return payWithGateway(method, bookingId, amount, description, token);
@@ -264,10 +316,13 @@ export function PaymentModeSelector({
   const upfrontRequired = Boolean(config.require_upfront_payment?.[serviceKey]);
   const showTestingBanner = !config.payments_enabled || config.testing_bypass_enabled;
 
-  if (!config.show_payment_options && !showTestingBanner) return null;
+  if (!config.show_payment_options && !showTestingBanner) {
+    return <MerchantUpiQrModalHost />;
+  }
 
   return (
     <div style={{ margin: "14px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+      <MerchantUpiQrModalHost />
       {showTestingBanner && (
         <div
           style={{
@@ -343,6 +398,29 @@ export function PaymentModeSelector({
               </div>
             </button>
           ))}
+
+          {config.merchant_qr_enabled && (
+            <button
+              type="button"
+              onClick={() => onChange("merchant_upi_qr")}
+              aria-pressed={value === "merchant_upi_qr"}
+              style={{
+                textAlign: "left",
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: value === "merchant_upi_qr" ? "2px solid #0f4c5c" : "1px solid #cbd5e1",
+                background: value === "merchant_upi_qr" ? "#f0fdfa" : "#ffffff",
+                cursor: "pointer",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: "0.82rem", color: "#0f172a" }}>
+                <QrCode size={15} color="#0f4c5c" /> Pay via UPI QR (Any UPI App)
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: 2 }}>
+                PhonePe, GPay, BHIM, Paytm + UTR verification
+              </div>
+            </button>
+          )}
 
           {config.cash_on_visit_enabled && (!upfrontRequired || config.testing_bypass_enabled) && (
             <button

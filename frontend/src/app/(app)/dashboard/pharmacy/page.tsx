@@ -14,12 +14,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import DashboardShell from "../components/DashboardShell";
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import DashboardProfile from "../components/DashboardProfile";
 import { Banner, Button, EmptyState, Field, Icon, Modal, Pill, Select, TextInput } from "@/components/ui";
 import type { Tone } from "@/components/ui";
 import {
   AlertTriangle, BarChart3, Boxes, CheckCircle2, ClipboardList, Download, FileSpreadsheet, FileText,
-  Package, Pencil, Phone, Pill as PillIcon, Plus, Printer, Search, Trash2, Truck, Upload, User,
+  Package, Pencil, Phone, Pill as PillIcon, Plus, Printer, Search, Trash2, Truck, Upload, User, Wallet,
 } from "@/components/ui/icons";
 import { customConfirm } from "@/lib/customConfirm";
 
@@ -91,6 +92,7 @@ const TABS = [
   { id: "orders", label: "Orders", icon: Package },
   { id: "inventory", label: "Inventory", icon: PillIcon },
   { id: "delivery", label: "Delivery Dispatch", icon: Truck },
+  { id: "wallet", label: "Wallet & Earnings", icon: Wallet },
   { id: "profile", label: "Profile", icon: User },
 ];
 
@@ -794,6 +796,14 @@ ${o.delivery_address ? `<p class="m">Deliver to: ${esc(o.delivery_address)}</p>`
 
             {activeTab === "delivery" && (
               <ProviderDispatchTracker title="Pharmacy Delivery Dispatch" providerType="pharmacy_delivery" />
+            )}
+
+            {activeTab === "wallet" && (
+              <ProviderWalletPanel
+                roleLabel="pharmacy"
+                title="Pharmacy Wallet & Payout Ledger"
+                subtitle="Verified earnings from delivered pharmacy orders, bank settlements, and adjustments."
+              />
             )}
 
             {activeTab === "profile" && <DashboardProfile profile={profile} role="pharmacy" onProfileUpdated={setProfile} />}

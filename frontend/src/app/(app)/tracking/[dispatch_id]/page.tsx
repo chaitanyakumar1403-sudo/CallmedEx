@@ -53,6 +53,7 @@ export default function LiveTrackingPage() {
   const [error, setError] = useState("");
   const [eta, setEta] = useState<number | null>(null);
   const [providerPhone, setProviderPhone] = useState("");
+  const [callNotice, setCallNotice] = useState("");
   const [otpData, setOtpData] = useState<{ otp: string | null; message: string; verified: boolean } | null>(null);
   const pollRef = useRef<NodeJS.Timeout | null>(null);
   const otpPollRef = useRef<NodeJS.Timeout | null>(null);
@@ -134,18 +135,27 @@ export default function LiveTrackingPage() {
 
   const handleCallProvider = async () => {
     const token = getToken();
+    setCallNotice("");
+    setProviderPhone("");
     try {
       const res = await fetch(`${apiBase}/api/dispatch/${dispatchId}/masked-call`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
-      if (data.proxy_number) {
-        setProviderPhone(data.proxy_number);
-        window.location.href = `tel:${data.proxy_number}`;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.available === false || !data?.proxy_number) {
+        setCallNotice(
+          data?.message ||
+            data?.detail ||
+            "Masked calling is unavailable in this environment. Please contact support or wait for your provider to arrive."
+        );
+        return;
       }
+      setProviderPhone(data.proxy_number);
+      window.location.href = `tel:${data.proxy_number}`;
     } catch (e) {
       console.error("Masked call error:", e);
+      setCallNotice("Masked calling is unavailable right now. Please try again shortly.");
     }
   };
 
@@ -205,24 +215,69 @@ export default function LiveTrackingPage() {
   const canCancel = ["searching", "provider_notified", "provider_accepted", "en_route"].includes(dispatch?.status || "");
 
   const getServiceLabel = (type: string) => {
-    switch (type) {
-      case "home_collection": return "Home Sample Collection";
-      case "home_visit": return "Doctor Home Visit";
-      case "nursing": return "Nursing Service";
-      case "ambulance": return "Emergency Ambulance";
-      case "pharmacy_delivery": return "Pharmacy Delivery";
-      default: return type || "Healthcare Service";
+    switch ((type || "").toLowerCase()) {
+      case "home_collection":
+      case "lab_test":
+      case "phlebotomist":
+        return "Home Sample Collection";
+      case "home_visit":
+      case "doctor":
+        return "Doctor Home Visit";
+      case "nursing":
+      case "nurse":
+      case "nurse_visit":
+        return "Home Nursing Service";
+      case "physiotherapy":
+      case "physiotherapist":
+        return "Home Physiotherapy Session";
+      case "dietitian":
+        return "Home Dietitian Consultation";
+      case "ambulance":
+        return "Emergency Ambulance";
+      case "pharmacy_delivery":
+        return "Pharmacy Delivery";
+      default:
+        return type || "Healthcare Service";
     }
   };
 
+  const getProviderRoleLabel = (providerType?: string, serviceType?: string) => {
+    const candidates = [providerType, serviceType]
+      .map((v) => String(v || "").trim().toLowerCase())
+      .filter(Boolean);
+    for (const val of candidates) {
+      if (val === "home_collection" || val === "phlebotomist" || val === "lab_test") return "Certified Phlebotomist";
+      if (val === "nursing" || val === "nurse" || val === "nurse_visit") return "Certified Home Nurse";
+      if (val === "physiotherapy" || val === "physiotherapist") return "Verified Physiotherapist";
+      if (val === "home_visit" || val === "doctor") return "Home-Visit Doctor";
+      if (val === "dietitian") return "Certified Dietitian";
+      if (val === "ambulance") return "Emergency Ambulance";
+      if (val === "pharmacy_delivery") return "Pharmacy Delivery Partner";
+    }
+    return "CallMedex Healthcare Provider";
+  };
+
   const getServiceIcon = (type: string) => {
-    switch (type) {
-      case "home_collection": return TestTube2;
-      case "home_visit": return Home;
-      case "nursing": return HeartPulse;
-      case "ambulance": return Truck;
-      case "pharmacy_delivery": return Pill;
-      default: return MapPin;
+    switch ((type || "").toLowerCase()) {
+      case "home_collection":
+      case "lab_test":
+      case "phlebotomist":
+        return TestTube2;
+      case "home_visit":
+      case "doctor":
+        return Home;
+      case "nursing":
+      case "nurse":
+      case "nurse_visit":
+      case "physiotherapy":
+      case "physiotherapist":
+        return HeartPulse;
+      case "ambulance":
+        return Truck;
+      case "pharmacy_delivery":
+        return Pill;
+      default:
+        return MapPin;
     }
   };
 
@@ -351,7 +406,7 @@ export default function LiveTrackingPage() {
                     {dispatch.provider_name}
                   </div>
                   <div style={{ color: "var(--cm-ink-3)", fontSize: "var(--cm-text-xs)", marginTop: 2 }}>
-                    {dispatch.service_type === "home_collection" ? "Certified Phlebotomist" : "CallMedex Medical Provider"}
+                    {getProviderRoleLabel(dispatch.provider_type, dispatch.service_type)}
                   </div>
                   {dispatch.estimated_distance_km && (
                     <div style={{ color: "var(--cm-active)", fontSize: "var(--cm-text-xs)", marginTop: 2, fontWeight: 700 }}>
@@ -371,6 +426,11 @@ export default function LiveTrackingPage() {
             {providerPhone && (
               <div style={{ marginTop: 10, padding: "8px 12px", backgroundColor: "var(--cm-done-surface)", border: "1px solid var(--cm-done-line)", borderRadius: "var(--cm-radius-sm)", fontSize: "var(--cm-text-xs)", color: "var(--cm-done)" }}>
                 Calling via masked gateway: <strong>{providerPhone}</strong> (identity protected)
+              </div>
+            )}
+            {callNotice && (
+              <div role="status" style={{ marginTop: 10, padding: "8px 12px", backgroundColor: "var(--cm-waiting-surface)", border: "1px solid var(--cm-waiting-line)", borderRadius: "var(--cm-radius-sm)", fontSize: "var(--cm-text-xs)", color: "var(--cm-waiting)" }}>
+                {callNotice}
               </div>
             )}
           </div>

@@ -35,8 +35,10 @@ function capToHex(cap: string): string {
   return TUBE_COLOURS[(cap || "").toLowerCase().trim()] || "#64748b";
 }
 
+const AWAITING_REPORT_STATUSES = "received,verified,batched,sent_to_lab,processing";
+
 export default function PCTestingReportsPanel() {
-  const [filter, setFilter] = useState<"verified" | "processing" | "report_ready">("verified");
+  const [filter, setFilter] = useState<"awaiting" | "processing" | "report_ready">("awaiting");
   const [samples, setSamples] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -52,7 +54,8 @@ export default function PCTestingReportsPanel() {
   const fetchSamples = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await pcAPI.getSamples(filter);
+      const statusParam = filter === "awaiting" ? AWAITING_REPORT_STATUSES : filter;
+      const res = await pcAPI.getSamples(statusParam);
       setSamples(res.samples || []);
     } catch (e: any) {
       toast.error(e.message || "Failed to load samples");
@@ -96,6 +99,10 @@ export default function PCTestingReportsPanel() {
       toast.error("Report file must be 10 MB or smaller");
       return;
     }
+    if (!reportFile && reportUrl.trim() && !reportUrl.trim().toLowerCase().startsWith("https://")) {
+      toast.error("External report link must start with https://");
+      return;
+    }
 
     setDelivering(true);
     try {
@@ -125,10 +132,17 @@ export default function PCTestingReportsPanel() {
   const filtered = samples.filter((s) => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
+    const tubeCode = (s.expected_tube_type_code || s.tube_type_code || "").toLowerCase();
+    const tubeName = (s.expected_tube_name || "").toLowerCase();
+    const testsText = Array.isArray(s.test_names) ? s.test_names.join(" ").toLowerCase() : "";
     return (
       (s.barcode || "").toLowerCase().includes(q) ||
-      (s.tube_type_code || "").toLowerCase().includes(q) ||
+      tubeCode.includes(q) ||
+      tubeName.includes(q) ||
+      testsText.includes(q) ||
       (s.patient_name || "").toLowerCase().includes(q) ||
+      (s.subject_name || "").toLowerCase().includes(q) ||
+      (s.booking_id || "").toLowerCase().includes(q) ||
       (s.id || "").toLowerCase().includes(q)
     );
   });
@@ -192,16 +206,16 @@ export default function PCTestingReportsPanel() {
           gap: "12px",
         }}
       >
-        <div className="cm-pc-pills" style={{ display: "flex", gap: "8px" }}>
+        <div className="cm-pc-pills" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <button
             type="button"
-            onClick={() => setFilter("verified")}
+            onClick={() => setFilter("awaiting")}
             style={{
               padding: "7px 16px",
               borderRadius: "999px",
-              border: filter === "verified" ? "2px solid #0284c7" : "1px solid #cbd5e1",
-              background: filter === "verified" ? "#e0f2fe" : "#ffffff",
-              color: filter === "verified" ? "#0369a1" : "#475569",
+              border: filter === "awaiting" ? "2px solid #0284c7" : "1px solid #cbd5e1",
+              background: filter === "awaiting" ? "#e0f2fe" : "#ffffff",
+              color: filter === "awaiting" ? "#0369a1" : "#475569",
               fontSize: "0.82rem",
               fontWeight: 700,
               cursor: "pointer",
@@ -210,7 +224,7 @@ export default function PCTestingReportsPanel() {
               gap: 6,
             }}
           >
-            <Clock size={14} /> Ready for Testing
+            <Clock size={14} /> Awaiting Report
           </button>
 
           <button
@@ -258,7 +272,7 @@ export default function PCTestingReportsPanel() {
           <Search size={14} style={{ position: "absolute", left: 10, top: 10, color: "#94a3b8" }} />
           <input
             type="text"
-            placeholder="Search barcode or tube..."
+            placeholder="Search patient, test, barcode..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
@@ -290,11 +304,11 @@ export default function PCTestingReportsPanel() {
             <FlaskConical size={32} style={{ margin: "0 auto 10px", opacity: 0.4 }} />
             <p style={{ margin: 0, fontWeight: 600 }}>No samples found for this filter.</p>
             <p style={{ fontSize: "0.82rem", marginTop: 4 }}>
-              {filter === "verified"
-                ? "Samples verified at intake will appear here ready for lab analysis."
+              {filter === "awaiting"
+                ? "Samples received, verified, batched, sent to lab, or in testing will appear here ready for report upload."
                 : filter === "processing"
                 ? "No samples currently under testing."
-                : "No completed reports in this period."}
+                : "No completed reports yet."}
             </p>
           </div>
         ) : (
@@ -311,8 +325,16 @@ export default function PCTestingReportsPanel() {
               </thead>
               <tbody>
                 {filtered.map((s) => {
-                  const cap = s.tube_type_code || "grey";
+                  const cap = s.expected_cap_colour || s.expected_tube_type_code || s.tube_type_code || "grey";
                   const capColor = capToHex(cap);
+                  const tubeLabel = s.expected_tube_name || s.expected_tube_type_code || s.tube_type_code || "Standard Tube";
+                  const primaryName = s.subject_name || s.patient_name || "Patient Sample";
+                  const showBookedBy = Boolean(s.subject_name && s.patient_name && s.subject_name !== s.patient_name);
+                  const canStartTesting = s.status === "received" || s.status === "verified";
+                  const canUploadReport = ["received", "verified", "batched", "sent_to_lab", "processing"].includes(s.status);
+                  const tsValue = s.status === "report_ready"
+                    ? (s.report_delivered_at || s.report_uploaded_at || s.created_at)
+                    : s.created_at;
                   return (
                     <tr key={s.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                       <td style={{ padding: "14px 18px" }}>
@@ -333,23 +355,33 @@ export default function PCTestingReportsPanel() {
                               {s.barcode || "NO-BARCODE"}
                             </div>
                             <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                              Type: {s.tube_type_code || "Unknown"}
+                              Tube: {tubeLabel}
                             </div>
                           </div>
                         </div>
                       </td>
 
                       <td data-label="Patient" style={{ padding: "14px 18px" }}>
-                        <div style={{ fontWeight: 600, color: "#334155" }}>
-                          {s.patient_name || s.subject_name || "Patient Sample"}
+                        <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                          {primaryName}
                         </div>
+                        {showBookedBy && (
+                          <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                            Booked by: {s.patient_name}
+                          </div>
+                        )}
+                        {Array.isArray(s.test_names) && s.test_names.length > 0 && (
+                          <div style={{ fontSize: "0.74rem", color: "#0369a1", fontWeight: 600, marginTop: 2 }}>
+                            {s.test_names.join(", ")}
+                          </div>
+                        )}
                         <div style={{ fontSize: "0.72rem", color: "#94a3b8" }}>
                           Booking: {s.booking_id ? s.booking_id.slice(0, 8) : "N/A"}
                         </div>
                       </td>
 
                       <td data-label="Status" style={{ padding: "14px 18px" }}>
-                        {s.status === "verified" && (
+                        {(s.status === "received" || s.status === "verified") && (
                           <span
                             style={{
                               padding: "3px 10px",
@@ -363,7 +395,24 @@ export default function PCTestingReportsPanel() {
                               gap: 4,
                             }}
                           >
-                            <Clock size={12} /> Verified &amp; Queued
+                            <Clock size={12} /> {s.status === "received" ? "Received at PC" : "Verified & Queued"}
+                          </span>
+                        )}
+                        {(s.status === "batched" || s.status === "sent_to_lab") && (
+                          <span
+                            style={{
+                              padding: "3px 10px",
+                              borderRadius: "999px",
+                              background: "#ede9fe",
+                              color: "#6d28d9",
+                              fontWeight: 700,
+                              fontSize: "0.75rem",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <FlaskConical size={12} /> {s.status === "batched" ? "Batched" : "Sent to Ref Lab"}
                           </span>
                         )}
                         {s.status === "processing" && (
@@ -403,53 +452,54 @@ export default function PCTestingReportsPanel() {
                       </td>
 
                       <td data-label="Intake time" style={{ padding: "14px 18px", color: "#64748b", fontSize: "0.8rem" }}>
-                        {s.created_at ? new Date(s.created_at).toLocaleTimeString() : "—"}
+                        {tsValue ? new Date(tsValue).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}
                       </td>
 
                       <td data-label="Actions" style={{ padding: "14px 18px", textAlign: "right" }}>
-                        {s.status === "verified" && (
-                          <button
-                            type="button"
-                            disabled={actionLoading === s.id}
-                            onClick={() => handleStartProcessing(s.id, s.barcode)}
-                            style={{
-                              padding: "6px 12px",
-                              borderRadius: "8px",
-                              border: "none",
-                              background: "#0284c7",
-                              color: "#ffffff",
-                              fontSize: "0.78rem",
-                              fontWeight: 700,
-                              cursor: actionLoading === s.id ? "not-allowed" : "pointer",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 6,
-                            }}
-                          >
-                            <Play size={12} /> Start Testing
-                          </button>
-                        )}
-
-                        {s.status === "processing" && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDeliverModal(s)}
-                            style={{
-                              padding: "6px 12px",
-                              borderRadius: "8px",
-                              border: "none",
-                              background: "#059669",
-                              color: "#ffffff",
-                              fontSize: "0.78rem",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 6,
-                            }}
-                          >
-                            <FileCheck2 size={13} /> Deliver Report
-                          </button>
+                        {canUploadReport && (
+                          <div className="cm-pc-row__side" style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                            {canStartTesting && (
+                              <button
+                                type="button"
+                                disabled={actionLoading === s.id}
+                                onClick={() => handleStartProcessing(s.id, s.barcode)}
+                                style={{
+                                  padding: "6px 12px",
+                                  borderRadius: "8px",
+                                  border: "none",
+                                  background: "#0284c7",
+                                  color: "#ffffff",
+                                  fontSize: "0.78rem",
+                                  fontWeight: 700,
+                                  cursor: actionLoading === s.id ? "not-allowed" : "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                }}
+                              >
+                                <Play size={12} /> Start Testing
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDeliverModal(s)}
+                              style={{
+                                padding: "6px 12px",
+                                borderRadius: "8px",
+                                border: "none",
+                                background: "#059669",
+                                color: "#ffffff",
+                                fontSize: "0.78rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <FileCheck2 size={13} /> Upload Report
+                            </button>
+                          </div>
                         )}
 
                         {s.status === "report_ready" && (
@@ -577,13 +627,27 @@ export default function PCTestingReportsPanel() {
               }}
             >
               <div>
+                <strong>Patient:</strong>{" "}
+                <span>
+                  {deliverySample.subject_name || deliverySample.patient_name || "Patient Sample"}
+                  {deliverySample.subject_name && deliverySample.patient_name && deliverySample.subject_name !== deliverySample.patient_name
+                    ? ` (booked by ${deliverySample.patient_name})`
+                    : ""}
+                </span>
+              </div>
+              {Array.isArray(deliverySample.test_names) && deliverySample.test_names.length > 0 && (
+                <div style={{ marginTop: 2 }}>
+                  <strong>Tests:</strong> {deliverySample.test_names.join(", ")}
+                </div>
+              )}
+              <div style={{ marginTop: 2 }}>
                 <strong>Sample Barcode:</strong>{" "}
                 <span style={{ fontFamily: "monospace", fontWeight: 700, color: "#0284c7" }}>
                   {deliverySample.barcode || deliverySample.id}
                 </span>
               </div>
               <div style={{ marginTop: 2 }}>
-                <strong>Tube Type:</strong> {deliverySample.tube_type_code || "Standard Tube"}
+                <strong>Tube Type:</strong> {deliverySample.expected_tube_name || deliverySample.expected_tube_type_code || deliverySample.tube_type_code || "Standard Tube"}
               </div>
             </div>
 

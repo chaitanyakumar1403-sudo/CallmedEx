@@ -1101,6 +1101,14 @@ input[type="radio"] {
    always recomputed from wallet_transactions server-side, so credit and debit
    rows are equally first-class here, never a plain running total. */
 .cm-wallet > * + * { margin-top: var(--cm-5); }
+.cm-wallet__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--cm-3); flex-wrap: wrap;
+}
+.cm-wallet__heading { margin: 0; font-family: var(--cm-font-display); font-size: var(--cm-text-lg); font-weight: 700; color: var(--cm-ink); }
+.cm-wallet__sub { margin: var(--cm-1) 0 0; font-size: var(--cm-text-sm); color: var(--cm-ink-3); }
+.cm-wallet__actions { display: flex; align-items: center; gap: var(--cm-2); flex-wrap: wrap; }
+.cm-wallet__retry { display: inline-flex; align-items: center; gap: var(--cm-2); margin-top: var(--cm-2); }
 .cm-wallet__tip {
   display: flex; align-items: flex-start; gap: var(--cm-2);
   padding: var(--cm-3) var(--cm-4);
@@ -1116,9 +1124,11 @@ input[type="radio"] {
   padding: var(--cm-3); flex-wrap: wrap;
   background: var(--cm-surface-2); border-radius: var(--cm-radius);
 }
-.cm-ledger__info { flex: 1; min-width: 160px; }
+.cm-ledger__info { flex: 1; min-width: 180px; }
 .cm-ledger__reason { font-weight: 700; color: var(--cm-ink); font-size: var(--cm-text-sm); }
-.cm-ledger__meta { font-size: var(--cm-text-xs); color: var(--cm-ink-3); margin-top: 2px; }
+.cm-ledger__meta { font-size: var(--cm-text-xs); color: var(--cm-ink-3); margin-top: 2px; overflow-wrap: anywhere; }
+.cm-ledger__side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cm-wallet__balance-after { font-size: var(--cm-text-xs); color: var(--cm-ink-3); font-variant-numeric: tabular-nums; }
 
 /* Tabular figures so amounts line up in a column and do not jitter as the
    ledger updates — same intent as .cm-stat__value, for amounts shown outside
@@ -1127,6 +1137,135 @@ input[type="radio"] {
 .cm-amount { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; font-weight: 700; white-space: nowrap; }
 .cm-amount--credit { color: var(--cm-done); }
 .cm-amount--debit  { color: var(--cm-halted); }
+
+/* ── Finance / Accounts & Universal Settlements Console ─────────────────── */
+.cm-finance > * + * { margin-top: var(--cm-5); }
+.cm-finance__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--cm-3); flex-wrap: wrap;
+}
+.cm-finance__title {
+  margin: 0; font-family: var(--cm-font-display);
+  font-size: var(--cm-text-xl); font-weight: 700; color: var(--cm-ink);
+}
+.cm-finance__sub { margin: var(--cm-1) 0 0; font-size: var(--cm-text-sm); color: var(--cm-ink-3); }
+.cm-finance__actions { display: flex; align-items: center; gap: var(--cm-2); flex-wrap: wrap; }
+.cm-finance__toolbar {
+  display: flex; align-items: flex-end; gap: var(--cm-3); flex-wrap: wrap;
+  margin-bottom: var(--cm-4);
+}
+.cm-finance__toolbar .cm-field { margin-bottom: 0; min-width: 170px; flex: 1; max-width: 280px; }
+.cm-finance__checks { display: flex; align-items: center; gap: var(--cm-4); flex-wrap: wrap; padding-bottom: var(--cm-2); }
+.cm-finance__check {
+  display: inline-flex; align-items: center; gap: var(--cm-2);
+  font-size: var(--cm-text-sm); color: var(--cm-ink-2); cursor: pointer;
+}
+.cm-finance__table-wrap { width: 100%; overflow-x: auto; }
+.cm-finance__table { width: 100%; border-collapse: collapse; font-size: var(--cm-text-sm); }
+.cm-finance__table th {
+  text-align: left; font-size: var(--cm-text-xs); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--cm-ink-3);
+  padding: var(--cm-2) var(--cm-3); border-bottom: 1px solid var(--cm-line); white-space: nowrap;
+}
+.cm-finance__table td {
+  padding: var(--cm-3); border-bottom: 1px solid var(--cm-line);
+  color: var(--cm-ink); vertical-align: top;
+}
+.cm-finance__table tr:last-child td { border-bottom: none; }
+.cm-finance__cell-primary { font-weight: 700; color: var(--cm-ink); }
+.cm-finance__cell-meta { font-size: var(--cm-text-xs); color: var(--cm-ink-3); margin-top: 2px; overflow-wrap: anywhere; }
+.cm-finance__row-actions { display: flex; align-items: center; gap: var(--cm-2); flex-wrap: wrap; }
+.cm-finance__card-list > * + * { margin-top: var(--cm-3); }
+.cm-finance__card {
+  border: 1px solid var(--cm-line); border-radius: var(--cm-radius);
+  padding: var(--cm-4); background: var(--cm-surface-2);
+}
+.cm-finance__card-top {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--cm-3); flex-wrap: wrap; margin-bottom: var(--cm-3);
+}
+.cm-finance__card-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--cm-3); margin-bottom: var(--cm-3);
+}
+.cm-finance__kv-label {
+  font-size: var(--cm-text-xs); color: var(--cm-ink-3); font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.03em;
+}
+.cm-finance__kv-value {
+  font-size: var(--cm-text-sm); color: var(--cm-ink); font-weight: 700;
+  margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.cm-finance__mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--cm-text-xs); }
+.cm-finance__proof-img { max-width: 100%; max-height: 460px; border-radius: var(--cm-radius); border: 1px solid var(--cm-line); display: block; margin: 0 auto; }
+.cm-finance__modal-stack > * + * { margin-top: var(--cm-3); }
+.cm-finance__modal-actions { display: flex; justify-content: flex-end; gap: var(--cm-2); flex-wrap: wrap; margin-top: var(--cm-4); }
+.cm-finance__retry { margin-top: var(--cm-2); }
+.cm-finance__alert-note { font-size: var(--cm-text-xs); color: var(--cm-ink-2); margin: 0; }
+.cm-finance__role-tag { text-transform: capitalize; }
+.cm-finance__num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cm-finance__badges { display: flex; align-items: center; gap: var(--cm-2); flex-wrap: wrap; }
+.cm-finance__inline-val { display: inline-flex; align-items: center; gap: var(--cm-2); flex-wrap: wrap; }
+.cm-finance__copy-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px; border-radius: var(--cm-radius-sm, 6px);
+  border: 1px solid var(--cm-line-strong); background: var(--cm-surface);
+  color: var(--cm-ink-2); font-size: var(--cm-text-xs); font-weight: 600;
+  cursor: pointer;
+}
+.cm-finance__copy-btn:hover { background: var(--cm-surface-3); color: var(--cm-ink); }
+.cm-finance__checklist {
+  display: flex; flex-direction: column; gap: var(--cm-2);
+  padding: var(--cm-3); border-radius: var(--cm-radius);
+  background: var(--cm-surface-2); border: 1px solid var(--cm-line);
+}
+.cm-finance__checklist-title {
+  font-size: var(--cm-text-xs); font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--cm-ink-3); margin: 0 0 var(--cm-1);
+}
+.cm-finance__checklist-item {
+  display: flex; align-items: flex-start; gap: var(--cm-2);
+  font-size: var(--cm-text-sm); color: var(--cm-ink); cursor: pointer;
+}
+.cm-finance__checklist-item input { margin-top: 3px; }
+.cm-finance__form-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--cm-3);
+}
+.cm-finance__form-grid .cm-field { margin-bottom: 0; }
+.cm-finance__chip-group { display: flex; flex-wrap: wrap; gap: var(--cm-2); }
+.cm-finance__chip {
+  padding: 5px 10px; border-radius: 9999px;
+  border: 1px solid var(--cm-line-strong); background: var(--cm-surface);
+  color: var(--cm-ink-2); font-size: var(--cm-text-xs); font-weight: 600;
+  cursor: pointer;
+}
+.cm-finance__chip:hover { background: var(--cm-surface-3); color: var(--cm-ink); }
+.cm-finance__chip--active {
+  border-color: var(--cm-navy); background: var(--cm-navy); color: var(--cm-surface);
+}
+.cm-finance__split-preview {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cm-2); padding: var(--cm-3); border-radius: var(--cm-radius);
+  background: var(--cm-surface-2); border: 1px solid var(--cm-line);
+}
+.cm-finance__proof-error { margin: var(--cm-2) 0 0; font-size: var(--cm-text-xs); color: var(--cm-halted); }
+
+/* ── Provider Payout Account Form inside ProviderWalletPanel ────────────── */
+.cm-payout__grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--cm-3); margin-top: var(--cm-3);
+}
+.cm-payout__grid .cm-field { margin-bottom: 0; }
+.cm-payout__summary {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--cm-3); flex-wrap: wrap;
+  padding: var(--cm-3); border-radius: var(--cm-radius); background: var(--cm-surface-2);
+  margin-bottom: var(--cm-3);
+}
+.cm-payout__actions { display: flex; align-items: center; gap: var(--cm-2); flex-wrap: wrap; margin-top: var(--cm-4); }
+.cm-payout__hint { font-size: var(--cm-text-xs); color: var(--cm-ink-3); margin: var(--cm-2) 0 0; }
+.cm-payout__retry { margin-top: var(--cm-2); }
 
 /* ── Attendance card ──────────────────────────────────────────────────── */
 .cm-attendance__head {

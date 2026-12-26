@@ -5,6 +5,8 @@
 --   database/task19_physiotherapist_end_to_end.sql
 --   database/task20_physio_hardening_constraints.sql
 --   database/task21_settlement_wallet_idempotency.sql
+--   database/task22_merchant_qr_and_unified_wallet.sql
+--   database/task23_accounts_role_and_payout_details.sql
 --
 -- Performs zero writes (pure SELECT audit). Returns a tabular PASS/FAIL/WARN
 -- report across tables, columns, FKs, constraints, indexes, RLS policies,
@@ -733,6 +735,157 @@ WITH audit_items AS (
             ELSE 'FAIL'
         END,
         'Tracks Phase 7.1 settlement wallet idempotency migration execution'
+
+    UNION ALL
+
+    -- 15. Phase B-D Payments, Merchant QR, Accounts Role & Payout Details
+    SELECT
+        '15. Payments & Accounts',
+        'payments supports merchant_upi_qr, verification_pending & uq_payments_utr_number',
+        CASE WHEN to_regclass('public.payments') IS NULL THEN 'WARN'
+        WHEN EXISTS (
+            SELECT 1 FROM pg_constraint c
+            WHERE c.conrelid = 'public.payments'::regclass
+              AND c.conname = 'payments_status_check'
+              AND pg_get_constraintdef(c.oid) LIKE '%verification_pending%'
+              AND pg_get_constraintdef(c.oid) LIKE '%rejected%'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_constraint c
+            WHERE c.conrelid = 'public.payments'::regclass
+              AND c.conname = 'payments_gateway_check'
+              AND pg_get_constraintdef(c.oid) LIKE '%merchant_upi_qr%'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = 'public'
+              AND indexname = 'uq_payments_utr_number'
+        ) THEN 'PASS' ELSE 'FAIL' END,
+        'Phase B Merchant UPI QR rail & active UTR uniqueness guard'
+
+    UNION ALL
+
+    SELECT
+        '15. Payments & Accounts',
+        'payment_refunds supports merchant_upi_qr & manual_pending',
+        CASE WHEN to_regclass('public.payment_refunds') IS NULL THEN 'WARN'
+        WHEN EXISTS (
+            SELECT 1 FROM pg_constraint c
+            WHERE c.conrelid = 'public.payment_refunds'::regclass
+              AND c.conname = 'payment_refunds_gateway_check'
+              AND pg_get_constraintdef(c.oid) LIKE '%merchant_upi_qr%'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_constraint c
+            WHERE c.conrelid = 'public.payment_refunds'::regclass
+              AND c.conname = 'payment_refunds_status_check'
+              AND pg_get_constraintdef(c.oid) LIKE '%manual_pending%'
+        ) THEN 'PASS' ELSE 'FAIL' END,
+        'Manual UPI QR refunds tracked separately from gateway API refunds'
+
+    UNION ALL
+
+    SELECT
+        '15. Payments & Accounts',
+        'users_role_check includes dedicated accounts role',
+        CASE WHEN EXISTS (
+            SELECT 1 FROM pg_constraint c
+            WHERE c.conrelid = 'public.users'::regclass
+              AND c.conname = 'users_role_check'
+              AND pg_get_constraintdef(c.oid) LIKE '%accounts%'
+        ) THEN 'PASS' ELSE 'FAIL' END,
+        'Finance / Settlement Staff role isolated from clinic front-desk staff'
+
+    UNION ALL
+
+    SELECT
+        '15. Payments & Accounts',
+        'provider_payout_accounts table with deny-all RLS & trigger',
+        CASE WHEN EXISTS (
+            SELECT 1 FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace
+              AND c.relname = 'provider_payout_accounts'
+              AND c.relkind = 'r'
+              AND c.relrowsecurity = true
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_policies p
+            WHERE p.schemaname = 'public'
+              AND p.tablename = 'provider_payout_accounts'
+              AND p.qual = 'false'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_trigger tg
+            WHERE tg.tgrelid = 'public.provider_payout_accounts'::regclass
+              AND tg.tgname = 'trg_provider_payout_accounts_updated_at'
+        ) THEN 'PASS' ELSE 'FAIL' END,
+        'Stores masked & encrypted provider settlement payout accounts'
+
+    UNION ALL
+
+    SELECT
+        '15. Payments & Accounts',
+        'schema_migrations records task22 & task23',
+        CASE
+            WHEN to_regclass('public.schema_migrations') IS NULL THEN 'WARN'
+            WHEN (
+                SELECT COUNT(*) FROM public.schema_migrations
+                WHERE filename IN (
+                    'task22_merchant_qr_and_unified_wallet.sql',
+                    'task23_accounts_role_and_payout_details.sql'
+                )
+            ) = 2 THEN 'PASS'
+            ELSE 'FAIL'
+        END,
+        'Tracks Phase B & Phase D migration execution'
+
+    UNION ALL
+
+    -- 16. Merchant UPI QR Two-Step Verification Hardening (task25)
+    SELECT
+        '16. QR Verification Hardening',
+        'payments carries bank-audit, retry, cancel & SLA columns (8 cols)',
+        CASE WHEN to_regclass('public.payments') IS NULL THEN 'WARN'
+        WHEN (
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'payments'
+              AND column_name IN (
+                  'bank_statement_checked', 'bank_credit_date', 'bank_statement_ref',
+                  'rejection_code', 'attempt_number', 'cancelled_while_pending',
+                  'sla_warning_sent_at', 'sla_breached_sent_at'
+              )
+        ) = 8
+        AND EXISTS (
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = 'public'
+              AND indexname = 'idx_payments_qr_sla_pending'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = 'public'
+              AND indexname = 'idx_payments_booking_gateway_status'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = 'public'
+              AND indexname = 'uq_payments_utr_number'
+        ) THEN 'PASS' ELSE 'FAIL' END,
+        'Verifies task25 audit fields, FIFO SLA index, and active UTR unique index'
+
+    UNION ALL
+
+    SELECT
+        '16. QR Verification Hardening',
+        'schema_migrations records task25_merchant_qr_verification_hardening.sql',
+        CASE
+            WHEN to_regclass('public.schema_migrations') IS NULL THEN 'WARN'
+            WHEN EXISTS (
+                SELECT 1 FROM public.schema_migrations
+                WHERE filename = 'task25_merchant_qr_verification_hardening.sql'
+            ) THEN 'PASS'
+            ELSE 'FAIL'
+        END,
+        'Tracks task25 two-step Merchant UPI QR hardening migration execution'
 )
 SELECT category, check_name, status, details
 FROM audit_items

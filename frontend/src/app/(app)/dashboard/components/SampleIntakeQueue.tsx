@@ -41,9 +41,6 @@ export default function SampleIntakeQueue() {
   const [verdicts, setVerdicts] = useState<Record<string, Record<string, Verdict>>>({});
   const [reasons, setReasons] = useState<Record<string, Record<string, string>>>({});
 
-  // sampleId -> report URL being entered
-  const [reportUrls, setReportUrls] = useState<Record<string, string>>({});
-
   const authHeaders = useCallback(
     () => ({
       "Content-Type": "application/json",
@@ -127,32 +124,6 @@ export default function SampleIntakeQueue() {
       await load();
     } catch {
       setMsg({ kind: "err", text: "Network error recording the verification." });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function publishReport(sampleId: string) {
-    const url = (reportUrls[sampleId] || "").trim();
-    if (!url) return;
-    setBusy(sampleId);
-    setMsg(null);
-    try {
-      const res = await fetch(`${apiBase}/api/samples/${sampleId}/report`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ report_url: url }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg({ kind: "err", text: data.detail || "Could not publish the report." });
-        return;
-      }
-      setMsg({ kind: "ok", text: "Report published. The patient has been notified." });
-      setReportUrls((p) => ({ ...p, [sampleId]: "" }));
-      await load();
-    } catch {
-      setMsg({ kind: "err", text: "Network error publishing the report." });
     } finally {
       setBusy(null);
     }
@@ -339,11 +310,14 @@ export default function SampleIntakeQueue() {
         </div>
       </div>
 
-      {/* ── In the building, awaiting a report ───────────────────────── */}
+      {/* ── In the building, awaiting Processing Center report upload ─── */}
       <div>
-        <h3 style={{ margin: "0 0 12px 0", fontSize: "1.1rem" }}>
+        <h3 style={{ margin: "0 0 6px 0", fontSize: "1.1rem" }}>
           🔬 In processing ({received.length})
         </h3>
+        <p style={{ margin: "0 0 12px 0", fontSize: "0.8rem", color: "#64748b" }}>
+          Final lab reports are uploaded and published to patients exclusively from the Processing Center dashboard.
+        </p>
 
         {received.length === 0 ? (
           <div className="card" style={{ padding: 24, textAlign: "center", color: "#64748b" }}>
@@ -353,39 +327,25 @@ export default function SampleIntakeQueue() {
           <div style={{ display: "grid", gap: 10 }}>
             {received.map((s) => (
               <div key={s.id} className="card" style={{ padding: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                   <div>
                     <div style={{ fontFamily: "monospace", fontWeight: 700 }}>{s.barcode}</div>
                     <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
                       {s.test_names?.length ? s.test_names.join(", ") : s.sample_type}
                     </div>
                   </div>
-                </div>
-                <div className="cm-pc-scan" style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                  <input
-                    className="cm-pc-scan__input"
-                    value={reportUrls[s.id] || ""}
-                    onChange={(e) => setReportUrls((p) => ({ ...p, [s.id]: e.target.value }))}
-                    placeholder="Report URL (PDF)"
+                  <span
                     style={{
-                      flex: "1 1 220px",
-                      minWidth: 0,
-                      padding: "9px 12px",
-                      borderRadius: 8,
-                      border: "1px solid #cbd5e1",
-                      fontSize: "0.87rem",
-                    }}
-                  />
-                  <button
-                    onClick={() => publishReport(s.id)}
-                    disabled={busy === s.id || !(reportUrls[s.id] || "").trim()}
-                    className="btn btn-primary"
-                    style={{
-                      opacity: busy === s.id || !(reportUrls[s.id] || "").trim() ? 0.6 : 1,
+                      padding: "4px 10px",
+                      borderRadius: 999,
+                      background: "#f1f5f9",
+                      color: "#475569",
+                      fontSize: "0.74rem",
+                      fontWeight: 600,
                     }}
                   >
-                    {busy === s.id ? "Publishing…" : "Publish report"}
-                  </button>
+                    Awaiting Processing Center upload
+                  </span>
                 </div>
               </div>
             ))}

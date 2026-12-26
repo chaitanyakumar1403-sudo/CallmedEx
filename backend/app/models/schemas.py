@@ -23,6 +23,7 @@ class UserRole(str, Enum):
     DENTIST = "dentist"
     AMBULANCE = "ambulance"
     ADMIN = "admin"
+    ACCOUNTS = "accounts"
 
 
 class Gender(str, Enum):

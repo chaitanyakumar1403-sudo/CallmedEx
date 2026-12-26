@@ -291,7 +291,7 @@ class SampleService:
         if dispatch_request_id:
             dispatch = _first(
                 supabase.table("dispatch_requests")
-                .select("id, patient_id, assigned_provider_id, status")
+                .select("id, patient_id, booking_id, assigned_provider_id, status")
                 .eq("id", dispatch_request_id)
                 .limit(1)
                 .execute()
@@ -300,6 +300,20 @@ class SampleService:
                 return False, None, "That dispatch does not exist."
             if dispatch.get("assigned_provider_id") != phlebotomist_user_id:
                 return False, None, "That run is not assigned to you."
+
+            if dispatch.get("booking_id"):
+                bk = _first(
+                    supabase.table("bookings")
+                    .select("id, status, payment_status, payment_method")
+                    .eq("id", dispatch["booking_id"])
+                    .limit(1)
+                    .execute()
+                )
+                if bk:
+                    from app.services.payment_controls import is_booking_payment_access_allowed
+                    ok, reason = is_booking_payment_access_allowed(bk)
+                    if not ok:
+                        return False, None, reason
 
             # A tube may only be filed once the patient has verified the
             # collector's OTP (dispatch status becomes "in_progress" only via
@@ -979,7 +993,24 @@ class SampleService:
         except Exception as e:
             logger.error(f"report notify failed for {sample_id}: {e}")
 
-        return {"success": True, "message": "Report published.", "sample_id": sample_id}
+        # Credit the receiving Diagnostic Organization ONCE per completed booking
+        # (never double-credits the phlebotomist — collection_payout stays separate).
+        org_payout = None
+        if sample.get("booking_id"):
+            try:
+                from app.services.wallet_accrual import accrue_lab_booking_completion
+                org_payout = accrue_lab_booking_completion(
+                    sample.get("booking_id"),
+                    sample=sample,
+                    actor_id=uploader_user_id,
+                )
+            except Exception as acc_err:
+                logger.error(f"Diagnostic org wallet accrual failed for sample {sample_id}: {acc_err}")
+
+        out = {"success": True, "message": "Report published.", "sample_id": sample_id}
+        if org_payout is not None:
+            out["payout"] = org_payout
+        return out
 
     # ── Reads ─────────────────────────────────────────────────────────────
 

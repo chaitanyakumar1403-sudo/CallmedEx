@@ -17,9 +17,11 @@ Every endpoint is scoped through get_current_pc_staff — the centre id comes
 from the JWT, never from the request URL or body.
 """
 import logging
+import re
 import uuid
 from datetime import datetime, date, timedelta, timezone
-from typing import Dict, Optional
+from typing import Dict, List, Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
@@ -248,6 +250,60 @@ async def list_samples(
                 "relationship": fm.get("relationship", ""),
             }
 
+    # Enrich with patient account names (safe display name for lab identity check)
+    patient_ids = list({s.get("patient_id") for s in samples if s.get("patient_id")})
+    patient_map: Dict[str, str] = {}
+    if patient_ids:
+        try:
+            users = _rows(
+                supabase.table("users")
+                .select("id, full_name")
+                .in_("id", patient_ids)
+                .execute()
+            )
+            patient_map = {u["id"]: (u.get("full_name") or "").strip() for u in users}
+        except Exception as exc:
+            logger.warning(f"Could not enrich PC samples with patient names: {exc}")
+
+    # Enrich with test names (sample_tests -> booking_tests -> home_services)
+    sample_tests_map: Dict[str, List[str]] = {}
+    sample_ids = [s["id"] for s in samples if s.get("id")]
+    if sample_ids:
+        try:
+            st_rows = _rows(
+                supabase.table("sample_tests")
+                .select("sample_id, booking_test_id")
+                .in_("sample_id", sample_ids)
+                .execute()
+            )
+            bt_ids = list({st["booking_test_id"] for st in st_rows if st.get("booking_test_id")})
+            bt_map: Dict[str, dict] = {}
+            if bt_ids:
+                bt_rows = _rows(
+                    supabase.table("booking_tests")
+                    .select("id, home_service_id")
+                    .in_("id", bt_ids)
+                    .execute()
+                )
+                hs_ids = list({bt["home_service_id"] for bt in bt_rows if bt.get("home_service_id")})
+                hs_map: Dict[str, dict] = {}
+                if hs_ids:
+                    hs_rows = _rows(
+                        supabase.table("home_services")
+                        .select("id, name, code")
+                        .in_("id", hs_ids)
+                        .execute()
+                    )
+                    hs_map = {h["id"]: h for h in hs_rows}
+                bt_map = {bt["id"]: hs_map.get(bt.get("home_service_id", ""), {}) for bt in bt_rows}
+            for st in st_rows:
+                svc = bt_map.get(st.get("booking_test_id", ""), {})
+                label = svc.get("name") or svc.get("code", "")
+                if label:
+                    sample_tests_map.setdefault(st["sample_id"], []).append(label)
+        except Exception as exc:
+            logger.warning(f"Could not enrich PC samples with test names: {exc}")
+
     # Enrich with tube type info
     tube_types = _rows(
         supabase.table("tube_types")
@@ -259,9 +315,12 @@ async def list_samples(
 
     for s in samples:
         sub = subject_map.get(s.get("booking_subject_id", ""), {})
+        s["patient_name"] = patient_map.get(s.get("patient_id", ""), "")
         s["subject_name"] = sub.get("subject_name", "")
         s["subject_relationship"] = sub.get("relationship", "")
-        expected = s.get("expected_tube_type_code", "")
+        s["test_names"] = sample_tests_map.get(s.get("id", ""), [])
+        expected = s.get("expected_tube_type_code") or s.get("tube_type_code") or ""
+        s["tube_type_code"] = s.get("tube_type_code") or expected
         tube_info = tube_map.get(expected, {})
         s["expected_tube_name"] = tube_info.get("name", expected)
         s["expected_cap_colour"] = tube_info.get("cap_colour", "")
@@ -1666,7 +1725,7 @@ async def start_sample_processing(
 
     _log_event(
         sample_id,
-        "processing",
+        "processing_started",
         staff["user_id"],
         centre_id,
         "Laboratory test analysis in progress at processing centre",
@@ -1677,6 +1736,33 @@ async def start_sample_processing(
 REPORTABLE_STATUSES = ("received", "verified", "batched", "sent_to_lab", "processing", "report_ready")
 REPORT_UPLOAD_EXTS = {"pdf", "jpg", "jpeg", "png"}
 MAX_REPORT_BYTES = 10 * 1024 * 1024
+
+
+def _validate_report_url_or_path(raw: str, centre_id: str) -> str:
+    """Allow strictly either an https:// external LIMS URL or a private
+    storage object path owned by this processing centre (`pc-{centre_id}/...`)."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        raise HTTPException(400, "report_url is required to deliver a laboratory report.")
+    if any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        raise HTTPException(400, "Invalid report URL or path.")
+
+    if "://" in cleaned:
+        parsed = urlparse(cleaned)
+        if parsed.scheme.lower() != "https" or not (parsed.hostname or "").strip():
+            raise HTTPException(400, "External report links must use a valid https:// URL.")
+        return cleaned
+
+    # Opaque internal object path produced by StorageService.upload_document
+    if ".." in cleaned or "\\" in cleaned or cleaned.startswith("/"):
+        raise HTTPException(400, "Invalid report storage path.")
+    expected_prefix = f"pc-{centre_id}/"
+    if not cleaned.startswith(expected_prefix):
+        raise HTTPException(400, "Report file path does not belong to your processing centre.")
+    filename = cleaned[len(expected_prefix):]
+    if not re.match(r"^[A-Za-z0-9_-]{1,80}\.(pdf|jpg|jpeg|png)$", filename, re.IGNORECASE):
+        raise HTTPException(400, "Invalid report file path format.")
+    return cleaned
 
 
 @router.post("/samples/{sample_id}/upload-report")
@@ -1730,9 +1816,7 @@ async def deliver_lab_report(
 ):
     """Publish laboratory test report and notify the patient."""
     centre_id = staff["processing_center_id"]
-    report_url = (body.report_url or "").strip()
-    if not report_url:
-        raise HTTPException(400, "report_url is required to deliver a laboratory report.")
+    report_url = _validate_report_url_or_path(body.report_url, centre_id)
 
     rows = _rows(
         supabase.table("samples")
@@ -1760,6 +1844,8 @@ async def deliver_lab_report(
     supabase.table("samples").update({
         "status": "report_ready",
         "report_url": report_url,
+        "report_status": "ready",
+        "report_uploaded_at": now,
         "report_delivered_at": now,
         "delivered_by": staff["user_id"],
         "lab_notes": body.notes or "",
@@ -1767,7 +1853,7 @@ async def deliver_lab_report(
 
     _log_event(
         sample_id,
-        "report_delivered",
+        "report_uploaded",
         staff["user_id"],
         centre_id,
         f"Lab report delivered: {report_url}. Notes: {body.notes or 'None'}",
@@ -1782,26 +1868,82 @@ async def deliver_lab_report(
     except Exception as e:
         logger.warning(f"Could not update report_jobs for sample {sample_id}: {e}")
 
+    # Sync parent booking status to 'completed' when every non-rejected/cancelled tube is done
+    booking_id = sample.get("booking_id")
+    if booking_id:
+        try:
+            sibs = _rows(
+                supabase.table("samples")
+                .select("id, status")
+                .eq("booking_id", booking_id)
+                .execute()
+            )
+            active_sibs = [
+                s for s in sibs
+                if str(s.get("status") or "").strip().lower() not in ("rejected", "cancelled")
+            ]
+            done_states = {"report_ready", "delivered", "completed"}
+            if active_sibs and all(
+                str(s.get("status") or "").strip().lower() in done_states for s in active_sibs
+            ):
+                b_rows = _rows(
+                    supabase.table("bookings")
+                    .select("id, status")
+                    .eq("id", booking_id)
+                    .limit(1)
+                    .execute()
+                )
+                if b_rows and str(b_rows[0].get("status") or "").strip().lower() not in (
+                    "completed", "cancelled", "slot_rejected", "expired"
+                ):
+                    supabase.table("bookings").update({
+                        "status": "completed",
+                        "updated_at": now,
+                    }).eq("id", booking_id).execute()
+        except Exception as bk_err:
+            logger.warning(f"Could not sync booking {booking_id} completion on report delivery: {bk_err}")
+
     patient_id = sample.get("patient_id")
     if patient_id:
         try:
             from app.services.notification_engine import NotificationEngine
+            from app.services.push import CHANNEL_APPOINTMENTS
             barcode = sample.get("barcode", "")
-            await NotificationEngine.send(
+            await NotificationEngine.send_multi(
                 user_id=patient_id,
-                channel="in_app",
+                channels=["in_app", "push", "email"],
                 title="Your Lab Report is Ready",
-                body=f"Your laboratory diagnostic test report for sample {barcode} is ready to view.",
-                data={"sample_id": sample_id, "barcode": barcode, "action_url": "/dashboard/patient/reports"},
+                body=f"Your laboratory diagnostic test report for sample {barcode} is ready to view in your CallMedex dashboard.",
+                data={
+                    "sample_id": sample_id,
+                    "barcode": barcode,
+                    "action_url": "/dashboard/patient/reports",
+                    "channel_id": CHANNEL_APPOINTMENTS,
+                },
             )
         except Exception as notif_err:
             logger.warning(f"Failed to notify patient of report delivery: {notif_err}")
 
-    return {
+    org_payout = None
+    if booking_id:
+        try:
+            from app.services.wallet_accrual import accrue_lab_booking_completion
+            org_payout = accrue_lab_booking_completion(
+                booking_id,
+                sample=sample,
+                actor_id=staff["user_id"],
+            )
+        except Exception as acc_err:
+            logger.error(f"Diagnostic org wallet accrual failed for PC report delivery {sample_id}: {acc_err}")
+
+    out = {
         "success": True,
         "status": "report_ready",
         "sample_id": sample_id,
         "barcode": sample.get("barcode"),
-        "report_url": report_url,
+        "report_url": StorageService.report_link(report_url),
         "message": "Report successfully published and delivered to patient.",
     }
+    if org_payout is not None:
+        out["payout"] = org_payout
+    return out

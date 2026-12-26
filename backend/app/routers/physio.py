@@ -67,7 +67,7 @@ class PhysioBookingCreateRequest(BaseModel):
     city: str = ""
     district: str = ""
     urgency: str = "auto"                     # auto | urgent | scheduled
-    payment_method: str = "online"            # online | cash_on_visit | test_bypass
+    payment_method: str = "online"            # online | cash_on_visit | test_bypass | merchant_upi_qr
     notes: str = ""
     total_price: Optional[float] = None       # Optional client quote for stale-price guard (409)
 
@@ -1283,6 +1283,11 @@ async def complete_physio_session(
     if prev_status in ("cancelled", "expired", "slot_rejected"):
         raise HTTPException(status_code=409, detail=f"Cannot complete a {prev_status} booking.")
 
+    from app.services.payment_controls import is_booking_payment_access_allowed
+    pay_ok, pay_reason = is_booking_payment_access_allowed(booking)
+    if not pay_ok:
+        raise HTTPException(status_code=402, detail=pay_reason)
+
     # Enforce OTP arrival proof for home visits
     mode = (booking.get("consultation_mode") or "home_visit").lower()
     active_dispatch = None
@@ -1473,7 +1478,20 @@ async def complete_physio_session(
             actor_id=caller_uid,
             details=payout_summary,
         )
-    elif pay_status == "paid" and gross_amount > 0:
+    elif pay_status == "qr_submitted_unverified":
+        # Clinical session completed cleanly, but funds are NOT yet bank-verified.
+        # NEVER credit withdrawable wallet until Accounts Staff verifies the UTR!
+        payout_summary = {
+            "mode": "pending_bank_verification",
+            "status": "pending_bank_verification",
+            "wallet_credited": False,
+            "reason": "merchant_qr_utr_pending_bank_verification",
+            "gross_amount": gross_amount,
+            "platform_fee_pct": round(fee_pct, 2),
+            "platform_fee_amount": platform_fee,
+            "provider_share_amount": provider_share,
+        }
+    elif pay_status == "paid" and pay_method not in ("test_bypass", "waived") and gross_amount > 0:
         payment = PaymentService._find_captured_payment_for_booking(booking)
         # Re-check captured payment row if single-booking so server payment record stays authoritative
         if payment and not booking.get("series_id") and float(payment.get("amount") or 0) > 0:
@@ -1621,9 +1639,13 @@ async def get_physio_wallet(current_user: dict = Depends(get_current_user)):
     """Physiotherapist wallet balance, earned/paid totals, hold status, and ledger."""
     if (current_user.get("role") or "").lower() not in ("physiotherapist", "admin"):
         raise HTTPException(status_code=403, detail="Physiotherapists only.")
-    from app.services.wallet import WalletService
+    from app.services.wallet import WalletLedgerError, WalletService
 
-    return {"success": True, **WalletService.get_summary(current_user["sub"])}
+    try:
+        summary = WalletService.get_summary(current_user["sub"])
+    except WalletLedgerError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {"success": True, **summary}
 
 
 @router.get("/commission-receivables")

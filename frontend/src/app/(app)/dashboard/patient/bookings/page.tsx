@@ -23,6 +23,7 @@ import {
 } from "@/components/PaymentModeSelector";
 import { customConfirm } from "@/lib/customConfirm";
 import { parseBookingNotes, bookingKindLabel, formatINR, formatSlot } from "@/lib/bookingDisplay.mjs";
+import { getPatientPaymentBadge, resolvePaymentServiceKey } from "@/lib/qrPaymentHelpers.mjs";
 import DashboardShell from "../../components/DashboardShell";
 import {
   Calendar, Video, FlaskConical, Stethoscope,
@@ -47,6 +48,13 @@ interface BookingRow {
   status: string;
   payment_status?: string | null;
   payment_method?: string | null;
+  utr_number?: string | null;
+  qr_payment_status?: string | null;
+  qr_rejection_reason?: string | null;
+  qr_rejection_code?: string | null;
+  qr_rejected_attempts?: number | null;
+  qr_max_attempts?: number | null;
+  qr_retry_locked?: boolean | null;
   total_price?: number | null;
   final_amount?: number | null;
   provider_name?: string | null;
@@ -327,7 +335,11 @@ export default function BookingsHistoryPage() {
       return;
     }
     if (res.redirected) return;
-    toast.success("Payment verified and booking confirmed.");
+    toast.success(
+      res.paymentStatus === "qr_submitted_unverified"
+        ? res.message || "Payment Submitted — Bank Verification Pending."
+        : "Payment verified and booking confirmed."
+    );
     setPayRetryModal((p) => ({ ...p, open: false, submitting: false }));
     await fetchBookings();
   };
@@ -368,7 +380,14 @@ export default function BookingsHistoryPage() {
             const isCompleted = booking.status === "completed";
             const isPendingPayment =
               booking.status === "pending_payment" ||
-              (booking.payment_status === "pending" && booking.payment_method === "online" && !isCancelled && !isCompleted);
+              (booking.payment_status === "pending" &&
+                (booking.payment_method === "online" || booking.payment_method === "merchant_upi_qr") &&
+                !isCancelled &&
+                !isCompleted);
+            const payBadge = getPatientPaymentBadge(booking);
+            const showRetryPaymentBtn = Boolean(
+              payBadge?.canRetry || (isPendingPayment && !payBadge?.locked && booking.payment_status !== "qr_submitted_unverified")
+            );
             const slotCutoffMs = booking.slot_end
               ? new Date(booking.slot_end).getTime() + 3600000
               : booking.slot_start
@@ -376,8 +395,10 @@ export default function BookingsHistoryPage() {
               : null;
             const isPast = Boolean(slotCutoffMs && Number.isFinite(slotCutoffMs) && Date.now() > slotCutoffMs);
             const tone = isExpired ? "halted" : isCancelled ? "urgent" : isCompleted ? "done"
-              : isPendingPayment || booking.status === "slot_allotted" ? "waiting" : "active";
+              : booking.payment_status === "payment_rejected" ? "urgent"
+              : isPendingPayment || booking.payment_status === "qr_submitted_unverified" || booking.status === "slot_allotted" ? "waiting" : "active";
             const label = isExpired ? "Expired"
+              : booking.payment_status === "qr_submitted_unverified" ? "Verification Pending"
               : isPendingPayment ? "Payment Pending"
               : booking.status === "slot_rejected" ? "Slot declined"
               : String(booking.status || "").replace(/_/g, " ");
@@ -425,6 +446,17 @@ export default function BookingsHistoryPage() {
                       </div>
                     )}
                     {shown.statusNote && <div className="cm-pbk-card__note">{shown.statusNote}</div>}
+                    {payBadge && (
+                      <div className="cm-pbk-card__note" data-payment-status={payBadge.key}>
+                        <strong>{payBadge.label}</strong>
+                        {payBadge.detail ? ` · ${payBadge.detail}` : ""}
+                      </div>
+                    )}
+                    {payBadge?.locked && (
+                      <div className="cm-pbk-card__note">
+                        Self-submission is locked after {booking.qr_max_attempts || 5} rejected attempts. Contact CallMedex Support for manual verification.
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -435,13 +467,14 @@ export default function BookingsHistoryPage() {
                   </span>
 
                   <div className="cm-pbk-card__actions">
-                    {isPendingPayment && (
+                    {showRetryPaymentBtn && (
                       <button
                         type="button"
                         className="cm-pbk-btn cm-pbk-btn--primary"
                         onClick={() => setPayRetryModal((p) => ({ ...p, open: true, booking, error: "" }))}
                       >
-                        <CreditCard size={14} /> Retry Payment
+                        <CreditCard size={14} />{" "}
+                        {booking.payment_status === "payment_rejected" ? "Retry Payment / Re-submit UTR" : "Retry Payment"}
                       </button>
                     )}
                     {canJoin && (
@@ -676,7 +709,7 @@ export default function BookingsHistoryPage() {
             <div className="cm-rehab-body">
               <h3 className="cm-nb-card__title">Complete Pending Payment</h3>
               <PaymentModeSelector
-                serviceKey="therapy"
+                serviceKey={resolvePaymentServiceKey(payRetryModal.booking.service_type)}
                 amount={Number(payRetryModal.booking.final_amount ?? payRetryModal.booking.total_price ?? 0)}
                 value={payRetryModal.method}
                 onChange={(m) => setPayRetryModal((p) => ({ ...p, method: m }))}

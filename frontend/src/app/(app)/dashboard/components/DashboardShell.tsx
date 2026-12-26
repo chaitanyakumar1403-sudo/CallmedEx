@@ -22,7 +22,7 @@ export type { DashTab };
 
 export type DashRole =
   | "patient" | "doctor" | "phlebotomist" | "nurse"
-  | "organization" | "pharmacy" | "admin" | "staff"
+  | "organization" | "pharmacy" | "admin" | "accounts" | "staff"
   | "processing_center" | "dietitian" | "physiotherapist"
   | "dentist";
 
@@ -30,7 +30,7 @@ export type DashRole =
 const GLASS_ROLES = new Set([
   "doctor", "dentist", "dietitian", "physiotherapist", "nurse",
   "phlebotomist", "organization", "processing_center", "pharmacy",
-  "staff", "admin", "patient"
+  "staff", "admin", "accounts", "patient"
 ]);
 
 export default function DashboardShell({

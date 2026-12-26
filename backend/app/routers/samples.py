@@ -252,7 +252,13 @@ async def my_wallet(current_user: dict = Depends(get_current_user)):
     Part-time phlebotomists accrue their per-collection rate here as each tube is
     verified by the lab; settlement to the bank is monthly.
     """
-    return {"success": True, **WalletService.get_summary(current_user["sub"])}
+    from app.services.wallet import WalletLedgerError
+
+    try:
+        summary = WalletService.get_summary(current_user["sub"])
+    except WalletLedgerError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {"success": True, **summary}
 
 
 # ─── Diagnostic centre ────────────────────────────────────────────────────
@@ -324,34 +330,35 @@ async def publish_report(
 ):
     """Attach the finished report to a received sample and notify the patient.
 
-    Role gate: diagnostic centre roles (organization, staff, admin) OR
-    processing centre staff whose centre owns the sample.
+    Restricted strictly to active Processing Center staff whose centre owns the
+    sample (organizations, clinic staff, and other roles cannot upload reports).
     """
-    if current_user.get("role") not in CENTRE_ROLES and current_user.get("role") != "processing_center":
-        raise HTTPException(403, "Only diagnostic centres or processing centres can publish reports")
-    if not body.report_url.strip():
-        raise HTTPException(400, "report_url is required")
-
-    # Resolve processing_center_id for PC staff callers
-    processing_center_id = None
-    if current_user.get("role") == "processing_center":
-        user_id = current_user.get("sub") or current_user.get("user_id")
-        pc_rows = _rows(
-            supabase.table("processing_center_staff")
-            .select("processing_center_id")
-            .eq("user_id", user_id)
-            .eq("is_active", True)
-            .limit(1)
-            .execute()
+    if current_user.get("role") != "processing_center":
+        raise HTTPException(
+            403,
+            "Reports can only be uploaded and published from the Processing Center dashboard.",
         )
-        if not pc_rows:
-            raise HTTPException(403, "Not an active Processing Center staff account.")
-        processing_center_id = pc_rows[0]["processing_center_id"]
+
+    user_id = current_user.get("sub") or current_user.get("user_id")
+    pc_rows = _rows(
+        supabase.table("processing_center_staff")
+        .select("processing_center_id")
+        .eq("user_id", user_id)
+        .eq("is_active", True)
+        .limit(1)
+        .execute()
+    )
+    if not pc_rows:
+        raise HTTPException(403, "Not an active Processing Center staff account.")
+    processing_center_id = pc_rows[0]["processing_center_id"]
+
+    from app.routers.pc_operations import _validate_report_url_or_path
+    validated_url = _validate_report_url_or_path(body.report_url, processing_center_id)
 
     result = await SampleService.upload_report(
         sample_id=sample_id,
         uploader_user_id=current_user["sub"],
-        report_url=body.report_url.strip(),
+        report_url=validated_url,
         notes=body.notes,
         processing_center_id=processing_center_id,
     )

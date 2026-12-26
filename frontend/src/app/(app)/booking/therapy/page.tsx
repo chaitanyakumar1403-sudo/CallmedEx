@@ -297,6 +297,9 @@ function TherapyBookingInner() {
     mode: PhysioMode;
     location: string;
     locationAddress: string;
+    paymentStatus?: string;
+    utrNumber?: string;
+    allowImmediateAccess?: boolean;
   } | null>(null);
   const [guardianLink, setGuardianLink] = useState<string>('');
   const [guardianLoading, setGuardianLoading] = useState(false);
@@ -647,9 +650,13 @@ function TherapyBookingInner() {
     setError('');
     setBookingResult({
       ...createdResponse,
-      status: 'confirmed',
+      status: payRes.bookingStatus || 'confirmed',
       payment_status:
-        paymentMethod === 'test_bypass' || !payConfig.payments_enabled ? 'test_bypass' : 'paid',
+        payRes.paymentStatus === 'qr_submitted_unverified'
+          ? 'qr_submitted_unverified'
+          : paymentMethod === 'test_bypass' || !payConfig.payments_enabled
+          ? 'test_bypass'
+          : 'paid',
       requires_payment: false,
     });
     if (createdResponse.dispatch_id) {
@@ -692,6 +699,8 @@ function TherapyBookingInner() {
             ? 'test_bypass'
             : paymentMethod === 'cash'
             ? 'cash_on_visit'
+            : paymentMethod === 'merchant_upi_qr'
+            ? 'merchant_upi_qr'
             : 'online',
         notes: [
           notes.trim(),
@@ -764,9 +773,13 @@ function TherapyBookingInner() {
         series_id: tracking?.booking?.series_id || null,
         sessions_count: tracking?.series_sessions?.length || repeatSessions,
         mode,
-        status: tracking?.booking?.status || 'confirmed',
+        status: payRes.bookingStatus || tracking?.booking?.status || 'confirmed',
         payment_status:
-          paymentMethod === 'test_bypass' || !payConfig.payments_enabled ? 'test_bypass' : 'paid',
+          payRes.paymentStatus === 'qr_submitted_unverified'
+            ? 'qr_submitted_unverified'
+            : paymentMethod === 'test_bypass' || !payConfig.payments_enabled
+            ? 'test_bypass'
+            : 'paid',
         requires_payment: false,
         unit_price: unitPrice || unpaidHold.totalAmount,
         total_amount: unpaidHold.totalAmount,
@@ -842,6 +855,8 @@ function TherapyBookingInner() {
             ? 'test_bypass'
             : paymentMethod === 'cash'
             ? 'cash_on_visit'
+            : paymentMethod === 'merchant_upi_qr'
+            ? 'merchant_upi_qr'
             : 'online',
       };
       const res = await fetch(`${API_BASE}/api/bookings`, {
@@ -855,6 +870,7 @@ function TherapyBookingInner() {
         return;
       }
       const bookingId = String(data.data?.id || data.data?.booking?.id || '');
+      let qrMeta: { paymentStatus?: string; utrNumber?: string; allowImmediateAccess?: boolean } = {};
       if (bookingId && paymentMethod !== 'cash' && payConfig.payments_enabled) {
         const payRes = await settleBookingPayment({
           bookingId,
@@ -869,6 +885,11 @@ function TherapyBookingInner() {
           return;
         }
         if (payRes.redirected) return;
+        qrMeta = {
+          paymentStatus: payRes.paymentStatus,
+          utrNumber: payRes.utrNumber,
+          allowImmediateAccess: payRes.allowImmediateAccess,
+        };
       }
       setDietResult({
         bookingId,
@@ -878,6 +899,7 @@ function TherapyBookingInner() {
         mode,
         location: selectedDietSlot.location || selectedProvider.clinic_center_name,
         locationAddress: selectedDietSlot.location_address || '',
+        ...qrMeta,
       });
     } catch {
       setError('Network error — dietitian booking was not placed.');
@@ -892,14 +914,26 @@ function TherapyBookingInner() {
       <div className="cm-nb-page">
         <div className="cm-nb-shell">
           <section className="cm-nb-card">
-            <div className="cm-pt-banner cm-pt-banner--ok">
+            <div className={dietResult.paymentStatus === 'qr_submitted_unverified' ? 'cm-pt-banner cm-pt-banner--warn' : 'cm-pt-banner cm-pt-banner--ok'}>
               <CheckCircle2 size={20} />
               <div>
-                <strong>Dietitian appointment confirmed</strong>
+                <strong>
+                  {dietResult.paymentStatus === 'qr_submitted_unverified'
+                    ? 'Payment Submitted — Bank Verification Pending'
+                    : 'Dietitian appointment confirmed'}
+                </strong>
                 <div>
                   Ref: {dietResult.bookingId.slice(0, 8).toUpperCase()} · {dietResult.providerName} ·{' '}
                   {formatDateLabel(dietResult.date)} at {dietResult.slotDisplay}
+                  {dietResult.utrNumber ? ` · UTR: ${dietResult.utrNumber}` : ''}
                 </div>
+                {dietResult.paymentStatus === 'qr_submitted_unverified' && (
+                  <div>
+                    {dietResult.allowImmediateAccess === false
+                      ? 'Your appointment activates once CallMedex Accounts verifies your UTR against the bank statement.'
+                      : 'You can proceed while CallMedex Accounts verifies your UTR against the bank statement.'}
+                  </div>
+                )}
               </div>
             </div>
             {dietResult.mode === 'in_person' && dietResult.location && (

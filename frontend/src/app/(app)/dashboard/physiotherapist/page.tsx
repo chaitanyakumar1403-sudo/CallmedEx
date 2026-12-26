@@ -7,6 +7,7 @@ import ProviderSchedulePanel from "../components/ProviderSchedulePanel";
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
 import DashboardProfile from "../components/DashboardProfile";
 import PhysioVerificationCards from "../components/PhysioVerificationCards";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import RehabProtocolView from "@/app/(app)/consultation/components/RehabProtocolView";
 import { Banner, Button, Field, Icon, Modal, Panel, Pill, TextArea, TextInput } from "@/components/ui";
 import {
@@ -2909,74 +2910,42 @@ export default function PhysiotherapistDashboard() {
         {/* ─── TAB 6: EARNINGS & WALLET ─── */}
         <section className={activeTab === "wallet" ? "" : "tab-panel-hidden"} aria-label="Earnings and Wallet">
           <div className="cm-clinical-section cm-physio-panel-pad">
-            <div className="cm-physio-panel-head">
-              <div>
-                <h3 className="cm-physio-panel-title">
-                  <Icon as={Wallet} size={20} /> Earnings Ledger &amp; Wallet
-                </h3>
-                <p className="cm-physio-panel-sub">
-                  Real-time ledger settlements ({commercialSplit.provider_share_pct}% provider share /{" "}
-                  {commercialSplit.platform_fee_pct}% platform fee).
-                </p>
-              </div>
-              <div className="cm-physio-actions-bar">
-                <Button variant="ghost" size="sm" onClick={loadWallet} loading={walletLoading}>
-                  <Icon as={RefreshCw} size={14} /> Refresh
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={txns.length === 0}
-                  onClick={handleExportWalletCsv}
-                >
-                  <Icon as={Download} size={14} /> Export CSV
-                </Button>
-              </div>
-            </div>
-
-            {walletError && (
-              <Banner tone="urgent">
-                {walletError}{" "}
-                <button type="button" className="cm-physio-inline-btn" onClick={loadWallet}>
-                  Retry
-                </button>
-              </Banner>
-            )}
-
-            {walletOnHold && (
-              <Banner tone="urgent">
-                Payouts are currently on hold{wallet?.hold_reason ? `: ${wallet.hold_reason}` : "."} Earnings continue
-                to accrue on the ledger.
-              </Banner>
-            )}
-
-            {walletLoading ? (
-              <SkeletonRows rows={3} />
-            ) : (
-              <>
+            <ProviderWalletPanel
+              roleLabel="physiotherapist"
+              title="Earnings Ledger & Wallet"
+              subtitle="Real-time ledger settlements from verified online, walk-in, and doorstep sessions."
+              onSummaryLoaded={(s) =>
+                setWallet({
+                  success: true,
+                  balance: s.balance,
+                  available_to_settle: s.available_to_settle,
+                  pending_bank_verification: s.pending_bank_verification,
+                  pending_payout_queued: s.pending_payout_queued,
+                  lifetime_earned: s.lifetime_earned,
+                  lifetime_paid: s.lifetime_paid,
+                  pending_settlement: s.available_to_settle,
+                  settled_amount: s.settled_amount,
+                  cash_commission_owed: s.cash_commission_owed,
+                  on_hold: s.on_hold,
+                  hold_reason: s.hold_reason,
+                  last_settled_at: s.last_settled_at,
+                  platform_fee_pct: s.platform_fee_pct,
+                  transactions: s.transactions,
+                })
+              }
+              extraSection={
                 <div className="cm-physio-wallet-kpi">
                   <div className="cm-physio-stat-mini">
-                    <div className="cm-physio-stat-mini__label">Current Balance</div>
-                    <div className="cm-physio-stat-mini__val">{formatInr(walletBalance)}</div>
-                  </div>
-                  <div className="cm-physio-stat-mini">
-                    <div className="cm-physio-stat-mini__label">Lifetime Earned</div>
-                    <div className="cm-physio-stat-mini__val">{formatInr(walletEarned)}</div>
-                  </div>
-                  <div className="cm-physio-stat-mini">
-                    <div className="cm-physio-stat-mini__label">Lifetime Paid</div>
-                    <div className="cm-physio-stat-mini__val">{formatInr(walletPaid)}</div>
-                  </div>
-                  <div className="cm-physio-stat-mini">
-                    <div className="cm-physio-stat-mini__label">Pending Settlement</div>
-                    <div className="cm-physio-stat-mini__val">{formatInr(walletPending)}</div>
-                  </div>
-                  <div className="cm-physio-stat-mini">
-                    <div className="cm-physio-stat-mini__label">Cash-on-Visit Commission</div>
+                    <div className="cm-physio-stat-mini__label">Cash-on-Visit Commission Receivables</div>
                     {receivablesError ? (
                       <>
                         <div className="cm-physio-stat-mini__val">Unavailable</div>
-                        <div className="cm-physio-patient-meta">{receivablesError}</div>
+                        <div className="cm-physio-patient-meta">
+                          {receivablesError}{" "}
+                          <button type="button" className="cm-physio-inline-btn" onClick={loadWallet}>
+                            Retry
+                          </button>
+                        </div>
                       </>
                     ) : receivablesPendingTotal !== null ? (
                       <>
@@ -2995,57 +2964,8 @@ export default function PhysiotherapistDashboard() {
                     )}
                   </div>
                 </div>
-
-                <h4 className="cm-physio-panel-title">
-                  Service Payout Ledger ({servicePayoutTxns.length} payout entries · {txns.length} total)
-                </h4>
-                {txns.length === 0 ? (
-                  <div className="cm-physio-empty">
-                    <p className="cm-physio-empty__title">No wallet transactions yet</p>
-                    <p className="cm-physio-empty__body">
-                      Completed online, walk-in &amp; doorstep sessions automatically record ledger entries here.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="cm-table-responsive">
-                    <table className="cm-physio-table">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Type</th>
-                          <th>Reason</th>
-                          <th>Amount</th>
-                          <th>Booking</th>
-                          <th>Notes</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {txns.map((t) => {
-                          const isCredit = String(t.direction || "").toLowerCase() === "credit";
-                          return (
-                            <tr key={t.id}>
-                              <td>{t.created_at ? new Date(t.created_at).toLocaleString("en-IN") : "—"}</td>
-                              <td>{isCredit ? "Credit" : "Debit"}</td>
-                              <td>{(t.reason || "—").replace(/_/g, " ")}</td>
-                              <td
-                                className={
-                                  isCredit ? "cm-physio-wallet-tx-credit" : "cm-physio-wallet-tx-debit"
-                                }
-                              >
-                                {isCredit ? "+" : "-"}
-                                {formatInr(Math.abs(Number(t.amount || 0)))}
-                              </td>
-                              <td>{t.booking_id ? t.booking_id.slice(0, 8) : "—"}</td>
-                              <td>{t.notes || "—"}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
+              }
+            />
           </div>
         </section>
 

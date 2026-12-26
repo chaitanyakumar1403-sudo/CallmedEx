@@ -807,12 +807,21 @@ def test_resolve_booking_amount_sums_physio_series_and_activates_idempotently(mo
     pay_mod.PaymentService.finalize_capture({"id": "p-ser", "booking_id": "ser-1", "patient_id": "pat-1", "amount": 1600.0})
     assert activate_mock.await_count == 1
 
-    # test-confirm also triggers activate_paid_physio_bookings
+    # test-confirm refuses to overwrite an already-paid booking with test_bypass (409)
     monkeypatch.setattr(pc_mod.PaymentControlsService, "get_controls", lambda: {
         "payments_enabled": True, "testing_bypass_enabled": True, "platform_fee_percent": 20,
     })
     _as({"sub": "pat-1", "role": "patient", "name": "Asha Patient"})
-    tc_res = client.post("/api/payments/test-confirm", json={"booking_id": "ser-1"})
+    paid_tc_res = client.post("/api/payments/test-confirm", json={"booking_id": "ser-1"})
+    assert paid_tc_res.status_code == 409, paid_tc_res.text
+
+    # test-confirm on an unpaid booking also triggers activate_paid_physio_bookings
+    mem.db["bookings"].append({
+        "id": "ser-tc", "patient_id": "pat-1", "provider_id": "pt-u1",
+        "service_type": "physiotherapy", "status": "pending_payment",
+        "payment_status": "pending", "final_amount": 800.0, "total_price": 800.0,
+    })
+    tc_res = client.post("/api/payments/test-confirm", json={"booking_id": "ser-tc"})
     assert tc_res.status_code == 200, tc_res.text
     assert activate_mock.await_count == 2
 

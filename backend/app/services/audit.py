@@ -180,7 +180,18 @@ class AuditActions:
     ADMIN_USER_SUSPENDED = "admin.user_suspended"
     ADMIN_USER_ACTIVATED = "admin.user_activated"
     ADMIN_SUPERVISOR_CREATED = "admin.supervisor_created"
+    ADMIN_ACCOUNTS_STAFF_CREATED = "admin.accounts_staff_created"
     ADMIN_SETTINGS_CHANGED = "admin.settings_changed"
+
+    # Finance / Accounts & Settlements (Phase D)
+    FINANCE_QR_APPROVED = "finance.qr_payment_approved"
+    FINANCE_QR_REJECTED = "finance.qr_payment_rejected"
+    FINANCE_SETTLEMENT_CREATED = "finance.settlement_created"
+    FINANCE_SETTLEMENT_CONFIRMED = "finance.settlement_confirmed"
+    FINANCE_COMMISSION_SETTLED = "finance.commission_receivable_settled"
+    FINANCE_MANUAL_REFUND_COMPLETED = "finance.manual_refund_completed"
+    FINANCE_PAYOUT_ACCOUNT_UPDATED = "finance.payout_account_updated"
+    FINANCE_PAYOUT_ACCOUNT_REVEALED = "finance.payout_account_revealed"
 
     # MediAssist AI integration (outbound calls — see app/integrations/mediassist_client.py)
     MEDIASSIST_REPORT_JOB_SUBMITTED = "mediassist.report_job_submitted"

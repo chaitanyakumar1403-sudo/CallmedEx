@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
 import DashboardProfile from "../components/DashboardProfile";
 import ProviderSchedulePanel from "../components/ProviderSchedulePanel";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import { useRouter } from "next/navigation";
 import DashboardShell from "../components/DashboardShell";
 import SelfieVerificationCard from "../components/SelfieVerificationCard";
@@ -1594,120 +1595,19 @@ export default function DoctorDashboard() {
           TAB 4: REVENUE & PAYOUT SETTLEMENTS (REAL LIVE DATA WIDGET)
       ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "revenue" && (
-        <div className="cm-widget-glass-light" style={{ marginBottom: 24 }}>
-          <div className="cm-widget-header">
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-                <span style={{ padding: "4px 10px", borderRadius: 999, background: "var(--cm-active-bg)", color: "var(--cm-active)", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", border: "1px solid var(--cm-active-line)" }}>
-                  Provider Payout Ledger
-                </span>
-                <span style={{ fontSize: "12px", color: "var(--cm-ink-3)" }}>
-                  80/20 MOU Payout Terms · Direct Daily Bank Clearing at 23:59 IST
-                </span>
-              </div>
-              <h3 className="cm-widget-title">
-                <TrendingUp size={20} />
-                <span>Revenue &amp; Payout Settlements</span>
-              </h3>
-              <p className="cm-widget-subtitle">
-                Transparent financial settlements governed under your accepted CallMedex Clinical MOU. Direct daily clearing to your verified bank account.
-              </p>
-            </div>
-            <div style={{ display: "flex", gap: 10 }}>
-              <button
-                type="button"
-                onClick={fetchEarnings}
-                className="cm-btn cm-btn--secondary cm-btn--sm"
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}
-              >
-                <RefreshCw size={14} className={earningsLoading ? "animate-spin" : ""} /> {earningsLoading ? "Refreshing..." : "Refresh Ledger"}
-              </button>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, marginBottom: 20 }}>
-            <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: 20, borderRadius: 12, border: "1px solid var(--cm-line)", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
-              <div style={{ fontSize: "0.75rem", color: "var(--cm-active)", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.05em" }}>Total Net Earned</div>
-              <div style={{ fontSize: "1.75rem", fontWeight: 700, color: "#0f172a", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                ₹{(earnings?.total_earned || 0).toLocaleString()}
-              </div>
-              <div style={{ fontSize: "0.8rem", color: "#16a34a", fontWeight: 600, marginTop: 4 }}>
-                {earnings?.transactions?.length || 0} completed consultation(s)
-              </div>
-            </div>
-
-            <div style={{ background: "var(--cm-done-bg)", padding: 20, borderRadius: 12, border: "1px solid rgba(134, 239, 172, 0.8)", boxShadow: "0 2px 8px rgba(34, 197, 94, 0.06)" }}>
-              <div style={{ fontSize: "0.75rem", color: "#15803d", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.05em" }}>Settled to Bank</div>
-              <div style={{ fontSize: "1.75rem", fontWeight: 700, color: "#15803d", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                ₹{(earnings?.settled || 0).toLocaleString()}
-              </div>
-              <div style={{ fontSize: "0.8rem", color: "#16a34a", fontWeight: 600, marginTop: 4 }}>
-                Cleared to verified bank account
-              </div>
-            </div>
-
-            <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: 20, borderRadius: 12, border: "1px solid var(--cm-line)", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
-              <div style={{ fontSize: "0.75rem", color: "var(--cm-active)", textTransform: "uppercase", fontWeight: 600, letterSpacing: "0.05em" }}>Pending Daily Settlement</div>
-              <div style={{ fontSize: "1.75rem", fontWeight: 700, color: "var(--cm-active)", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                ₹{(earnings?.pending_settlement || 0).toLocaleString()}
-              </div>
-              <div style={{ fontSize: "0.8rem", color: "var(--cm-ink-3)", marginTop: 4 }}>
-                Direct clearing batch at 23:59 IST
-              </div>
-            </div>
-          </div>
-
-          {/* Transaction Ledger Table */}
-          <div style={{ background: "rgba(255, 255, 255, 0.9)", padding: 22, border: "1px solid var(--cm-line)", borderRadius: 12, boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
-            <h4 style={{ margin: "0 0 14px 0", fontSize: "1rem", fontWeight: 600, color: "var(--cm-ink)", display: "flex", alignItems: "center", gap: 8 }}>
-              <IndianRupee size={18} style={{ color: "var(--cm-active)" }} />
-              <span>Settlement Ledger History</span>
-            </h4>
-            {earnings?.transactions && earnings.transactions.length > 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {earnings.transactions.map((tx: any) => (
-                  <div
-                    key={tx.id}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "12px 16px",
-                      background: "var(--cm-surface)",
-                      borderRadius: 10,
-                      border: "1px solid var(--cm-line)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: "0.9rem", color: "var(--cm-ink)" }}>
-                        {tx.description || "Clinical Consultation Settlement"}
-                      </div>
-                      <div style={{ fontSize: "0.78rem", color: "var(--cm-ink-3)", marginTop: 2 }}>
-                        Ref #{tx.id.slice(0, 8)} · {new Date(tx.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: "right" }}>
-                      <div style={{ fontWeight: 700, color: "#16a34a", fontSize: "0.95rem" }}>
-                        +₹{tx.provider_payout || tx.amount}
-                      </div>
-                      <span className={`cm-pill ${tx.status === "settled" ? "cm-pill--done" : "cm-pill--active"}`} style={{ fontSize: "10px", fontWeight: 600 }}>
-                        {tx.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div style={{ padding: "36px 20px", textAlign: "center", background: "rgba(248, 250, 252, 0.8)", borderRadius: 10, border: "1px dashed #cbd5e1" }}>
-                <IndianRupee size={32} style={{ color: "#94a3b8", margin: "0 auto 8px" }} />
-                <div style={{ fontWeight: 600, color: "var(--cm-ink)", fontSize: "0.95rem" }}>No Financial Transactions Recorded Yet</div>
-                <p style={{ margin: "4px auto 0", fontSize: "0.8rem", color: "var(--cm-ink-3)", maxWidth: 440 }}>
-                  As a newly registered doctor account, your settlement ledger will begin accruing daily payouts as soon as patients complete consultations.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
+        <ProviderWalletPanel
+          roleLabel="doctor"
+          title="Revenue & Payout Ledger"
+          subtitle="Verified consultation earnings, bank settlements, pending UPI QR verifications, and adjustments."
+          onSummaryLoaded={(s) =>
+            setEarnings({
+              total_earned: s.lifetime_earned,
+              settled: s.settled_amount,
+              pending_settlement: s.available_to_settle,
+              transactions: s.transactions,
+            })
+          }
+        />
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════

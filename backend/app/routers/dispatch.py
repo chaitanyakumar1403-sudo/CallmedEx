@@ -262,6 +262,30 @@ async def request_dispatch(
     now = datetime.now(timezone.utc).isoformat()
     booking_id = req.booking_id
 
+    # If caller passed an existing booking_id, enforce payment access gate
+    # (blocks pending_payment and unverified Merchant UPI QR when allow_immediate_access=False).
+    if booking_id and supabase:
+        try:
+            bk_rows = _rows(
+                supabase.table("bookings")
+                .select("id, patient_id, status, payment_status, payment_method")
+                .eq("id", booking_id)
+                .limit(1)
+                .execute()
+            )
+            if bk_rows:
+                bk_row = bk_rows[0]
+                if bk_row.get("patient_id") and str(bk_row["patient_id"]) != str(current_user["sub"]):
+                    raise HTTPException(status_code=403, detail="This booking is not yours.")
+                from app.services.payment_controls import is_booking_payment_access_allowed
+                ok, reason = is_booking_payment_access_allowed(bk_row)
+                if not ok:
+                    raise HTTPException(status_code=402, detail=reason)
+        except HTTPException:
+            raise
+        except Exception as gate_err:
+            logger.warning(f"Dispatch request payment gate lookup failed for {booking_id}: {gate_err}")
+
     # If no booking_id supplied (e.g. on-demand nurse/home visit booking), create a booking record
     if not booking_id:
         booking_id = str(uuid.uuid4())
@@ -903,11 +927,11 @@ async def accept_task(
     if is_test_persona(current_user):
         raise HTTPException(403, "Internal test personas cannot accept live dispatch tasks")
 
-    # Fetch dispatch to verify provider_type match before accepting
+    # Fetch dispatch to verify provider_type match & payment access gate before accepting
     try:
         dispatch_rows = _rows(
             supabase.table("dispatch_requests")
-            .select("id, status, provider_type")
+            .select("id, status, provider_type, booking_id")
             .eq("id", dispatch_id)
             .limit(1)
             .execute()
@@ -918,6 +942,26 @@ async def accept_task(
 
     if not dispatch_rows:
         raise HTTPException(404, "Dispatch not found")
+
+    linked_bid = dispatch_rows[0].get("booking_id")
+    if linked_bid:
+        try:
+            bk_gate_rows = _rows(
+                supabase.table("bookings")
+                .select("id, status, payment_status, payment_method")
+                .eq("id", linked_bid)
+                .limit(1)
+                .execute()
+            )
+            if bk_gate_rows:
+                from app.services.payment_controls import is_booking_payment_access_allowed
+                ok, reason = is_booking_payment_access_allowed(bk_gate_rows[0])
+                if not ok:
+                    raise HTTPException(402, reason)
+        except HTTPException:
+            raise
+        except Exception as bk_gate_err:
+            logger.warning(f"Accept task payment gate lookup failed for {linked_bid}: {bk_gate_err}")
 
     expected_type = (dispatch_rows[0].get("provider_type") or "").lower()
     if caller_role != "admin":
@@ -1348,6 +1392,7 @@ async def cancel_dispatch(dispatch_id: str, current_user: dict = Depends(get_cur
     Also cancels the associated booking if it exists.
     """
     user_id = current_user["sub"]
+    actor_role = current_user.get("role") or "patient"
     from app.database import supabase
     from app.services.dispatch_engine import _local_dispatches
 
@@ -1366,68 +1411,203 @@ async def cancel_dispatch(dispatch_id: str, current_user: dict = Depends(get_cur
     if not dispatch:
         raise HTTPException(status_code=404, detail="Dispatch request not found")
 
-    if dispatch.get("patient_id") and dispatch.get("patient_id") != user_id:
+    if dispatch.get("patient_id") and dispatch.get("patient_id") != user_id and actor_role != "admin":
         raise HTTPException(status_code=403, detail="Not authorized to cancel this dispatch")
 
     current_status = dispatch.get("status", "searching")
 
     if current_status == "cancelled":
-        return {"success": True, "message": "Request is already cancelled", "fee_applied": False}
+        return {"success": True, "already_cancelled": True, "message": "Request is already cancelled", "fee_applied": False}
 
     if current_status in ["completed", "arrived", "in_progress"]:
         raise HTTPException(status_code=400, detail=f"Cannot cancel a dispatch that is currently {current_status}")
 
+    booking_id = dispatch.get("booking_id")
+    linked_booking = None
+    if booking_id and supabase:
+        try:
+            b_res = supabase.table("bookings").select("*").eq("id", booking_id).limit(1).execute()
+            if b_res.data:
+                linked_booking = b_res.data[0]
+        except Exception as b_err:
+            logger.warning(f"Could not inspect linked booking {booking_id} on dispatch cancel: {b_err}")
+
+    # Delegate specialized service types so appointment-time policy, refunds,
+    # notifications, and history remain unified across entrypoints.
+    if linked_booking:
+        svc_type = (linked_booking.get("service_type") or "").lower()
+        if svc_type == "physiotherapy":
+            from app.services.physio_dispatch import PhysioDispatchService, PhysioServiceError
+            try:
+                physio_res = await PhysioDispatchService.cancel_physio_booking(
+                    booking_id=booking_id,
+                    actor_user_id=user_id,
+                    actor_role=actor_role,
+                    cancel_series=False,
+                    reason="Cancelled by patient via dispatch tracker.",
+                )
+            except PhysioServiceError as pse:
+                raise HTTPException(status_code=pse.status_code, detail=pse.message)
+            dispatch["status"] = "cancelled"
+            return {
+                **physio_res,
+                "fee_applied": bool(physio_res.get("fee_applied", False)),
+            }
+        if svc_type == "nurse_visit":
+            from app.routers.nurse_visits import cancel_nurse_booking_core
+            nurse_res = await cancel_nurse_booking_core(
+                booking_id=booking_id,
+                actor_user_id=user_id,
+                actor_role=actor_role,
+                cancel_series=False,
+                reason="Cancelled by patient via dispatch tracker.",
+            )
+            dispatch["status"] = "cancelled"
+            return {
+                **nurse_res,
+                "fee_applied": False,
+            }
+
+    now_iso = datetime.now(timezone.utc).isoformat()
     fee_applied = False
     if current_status in ["provider_accepted", "en_route"]:
         created_at_str = dispatch.get("created_at")
         if created_at_str:
             try:
-                from datetime import datetime, timezone
                 created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
+                if created_at.tzinfo is None:
+                    created_at = created_at.replace(tzinfo=timezone.utc)
                 elapsed_mins = (datetime.now(timezone.utc) - created_at).total_seconds() / 60
                 if current_status == "en_route" or elapsed_mins > 5:
                     fee_applied = True
             except Exception:
                 fee_applied = True
 
-    # 1. Update dispatch in Supabase and memory fallback
-    update_data = {"status": "cancelled"}
-    dispatch["status"] = "cancelled"
-
+    # 1. Update dispatch in Supabase (with optimistic lock) and memory fallback
+    transitioned = True
     if supabase:
         try:
-            supabase.table("dispatch_requests").update(update_data).eq("id", dispatch_id).execute()
+            upd_res = (
+                supabase.table("dispatch_requests")
+                .update({"status": "cancelled", "updated_at": now_iso})
+                .eq("id", dispatch_id)
+                .neq("status", "cancelled")
+                .execute()
+            )
+            if not _rows(upd_res):
+                re_read = _rows(
+                    supabase.table("dispatch_requests")
+                    .select("status")
+                    .eq("id", dispatch_id)
+                    .limit(1)
+                    .execute()
+                )
+                if re_read and (re_read[0].get("status") or "").lower() == "cancelled":
+                    dispatch["status"] = "cancelled"
+                    return {
+                        "success": True,
+                        "already_cancelled": True,
+                        "message": "Request is already cancelled",
+                        "fee_applied": False,
+                    }
+                transitioned = False
         except Exception as e:
             # Telling the patient their visit is cancelled while the provider
             # is still dispatched and en route is worse than an honest error.
             logger.error(f"Failed to cancel dispatch {dispatch_id}: {e}")
             raise HTTPException(503, "Could not cancel the request. Please retry.")
 
-    # 2. Cancel the associated booking if it exists
-    booking_id = dispatch.get("booking_id")
+    dispatch["status"] = "cancelled"
+
+    # 2. Expire pending dispatch offers
+    if supabase:
+        try:
+            supabase.table("dispatch_offers").update({
+                "status": "expired",
+                "responded_at": now_iso,
+            }).eq("dispatch_request_id", dispatch_id).eq("status", "pending").execute()
+        except Exception as off_err:
+            logger.warning(f"Failed expiring pending offers for dispatch {dispatch_id}: {off_err}")
+
+    # 3. Notify assigned provider (in_app + push)
+    assigned_provider_id = dispatch.get("assigned_provider_id")
+    if transitioned and assigned_provider_id:
+        try:
+            from app.services.notification_engine import NotificationEngine
+            from app.services.push import CHANNEL_APPOINTMENTS
+            await NotificationEngine.send_multi(
+                user_id=assigned_provider_id,
+                channels=["in_app", "push"],
+                title="Dispatch Request Cancelled",
+                body="The patient cancelled this visit request from live tracking.",
+                data={
+                    "type": "dispatch_cancelled",
+                    "dispatch_id": dispatch_id,
+                    "booking_id": booking_id or "",
+                    "action_url": "/dashboard",
+                    "channel_id": CHANNEL_APPOINTMENTS,
+                },
+            )
+        except Exception as ne:
+            logger.warning(f"Dispatch cancel notify failed for provider {assigned_provider_id}: {ne}")
+
+    # 4. Cancel the associated booking if it exists & trigger idempotent refund if paid
+    refund_results = []
     if booking_id:
-        from datetime import datetime
         notes = "Cancelled by patient via dispatch tracker."
         if fee_applied:
             notes += " Cancellation fee applied."
 
         if supabase:
             try:
-                b_res = supabase.table("bookings").select("*").eq("id", booking_id).execute()
-                if b_res.data:
-                    existing_notes = b_res.data[0].get("notes", "")
-                    supabase.table("bookings").update({
-                        "status": "cancelled",
-                        "notes": existing_notes + f"\n[{datetime.now().isoformat()}] {notes}"
-                    }).eq("id", booking_id).execute()
+                b_row = linked_booking
+                if not b_row:
+                    b_res = supabase.table("bookings").select("*").eq("id", booking_id).limit(1).execute()
+                    if b_res.data:
+                        b_row = b_res.data[0]
+                if b_row:
+                    existing_notes = b_row.get("notes") or ""
+                    b_upd = (
+                        supabase.table("bookings")
+                        .update({
+                            "status": "cancelled",
+                            "notes": (existing_notes + f"\n[{now_iso}] {notes}").strip(),
+                            "updated_at": now_iso,
+                        })
+                        .eq("id", booking_id)
+                        .neq("status", "cancelled")
+                        .execute()
+                    )
+                    if _rows(b_upd):
+                        try:
+                            from app.routers.bookings import _record_booking_history
+                            _record_booking_history(booking_id, b_row.get("status"), "cancelled", changed_by=user_id, notes=notes)
+                        except Exception:
+                            pass
 
-                    try:
-                        from app.routers.bookings import _record_booking_history
-                        _record_booking_history(booking_id, b_res.data[0].get("status"), "cancelled", changed_by=user_id, notes=notes)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+                        pay_status = (b_row.get("payment_status") or "").lower()
+                        pay_method = (b_row.get("payment_method") or "").lower()
+                        if (
+                            pay_status == "qr_submitted_unverified"
+                            or (
+                                pay_status == "paid"
+                                and pay_method not in ("test_bypass", "waived", "cash", "cash_on_visit", "pay_on_visit")
+                            )
+                        ):
+                            try:
+                                from app.services.payment import PaymentService
+                                rf = PaymentService.initiate_refund(
+                                    booking_id=booking_id,
+                                    reason=notes,
+                                    actor_id=user_id,
+                                    actor_role=actor_role,
+                                )
+                                refund_results.append(rf)
+                            except Exception as rf_err:
+                                logger.error(f"Refund initiation failed for cancelled dispatch booking {booking_id}: {rf_err}")
+                                refund_results.append({"success": False, "booking_id": booking_id, "status": "failed", "error": str(rf_err)})
+            except Exception as b_cancel_err:
+                logger.warning(f"Dispatch cancel booking update failed for {booking_id}: {b_cancel_err}")
 
         # Also cancel uncollected samples associated with this booking or dispatch
         if supabase:
@@ -1458,9 +1638,10 @@ async def cancel_dispatch(dispatch_id: str, current_user: dict = Depends(get_cur
                 logger.warning(f"Dispatch cancel sample update failed: {s_err}")
 
     return {
-        "success": True, 
+        "success": True,
         "message": f"Request cancelled successfully. {'A cancellation fee will be applied.' if fee_applied else 'No fee applied.'}",
-        "fee_applied": fee_applied
+        "fee_applied": fee_applied,
+        "refund_results": refund_results,
     }
 
 

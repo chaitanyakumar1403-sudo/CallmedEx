@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardShell from '../components/DashboardShell';
+import AccountsSettlementsConsole from '../components/AccountsSettlementsConsole';
 import LOCATIONS from '@/data/india-locations.json';
 import { toast } from 'sonner';
 import { customConfirm } from '@/lib/customConfirm';
@@ -153,6 +154,12 @@ export default function AdminDashboard() {
     online_razorpay_enabled: boolean;
     cashfree_enabled: boolean;
     phonepe_enabled: boolean;
+    merchant_qr_enabled: boolean;
+    merchant_qr_merchant_name: string;
+    merchant_qr_upi_id: string;
+    merchant_qr_image_url: string;
+    merchant_qr_allow_immediate_access: boolean;
+    merchant_qr_instructions: string;
     cash_on_visit_enabled: boolean;
     show_payment_options: boolean;
     show_price_breakdown: boolean;
@@ -174,6 +181,12 @@ export default function AdminDashboard() {
     online_razorpay_enabled: true,
     cashfree_enabled: false,
     phonepe_enabled: false,
+    merchant_qr_enabled: false,
+    merchant_qr_merchant_name: '',
+    merchant_qr_upi_id: '',
+    merchant_qr_image_url: '',
+    merchant_qr_allow_immediate_access: true,
+    merchant_qr_instructions: '',
     cash_on_visit_enabled: true,
     show_payment_options: true,
     show_price_breakdown: true,
@@ -188,9 +201,22 @@ export default function AdminDashboard() {
   });
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [commissionDraft, setCommissionDraft] = useState('20');
+  const [merchantQrDraft, setMerchantQrDraft] = useState({
+    merchant_qr_merchant_name: '',
+    merchant_qr_upi_id: '',
+    merchant_qr_image_url: '',
+    merchant_qr_instructions: '',
+    merchant_qr_allow_immediate_access: true,
+  });
+  const [qrUploading, setQrUploading] = useState(false);
+  const [qrFormError, setQrFormError] = useState('');
   const [showCreateSupervisor, setShowCreateSupervisor] = useState(false);
   const [supervisorForm, setSupervisorForm] = useState({ full_name: '', email: '', mobile: '', password: '', managed_city: '' });
   const [formMsg, setFormMsg] = useState('');
+  const [showCreateAccounts, setShowCreateAccounts] = useState(false);
+  const [accountsForm, setAccountsForm] = useState({ full_name: '', email: '', mobile: '', password: '' });
+  const [accountsMsg, setAccountsMsg] = useState('');
+  const [accountsCreating, setAccountsCreating] = useState(false);
 
   // User Management: role filter + bulk selection
   const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
@@ -310,6 +336,12 @@ export default function AdminDashboard() {
             online_razorpay_enabled: d.online_razorpay_enabled ?? prev.online_razorpay_enabled,
             cashfree_enabled: d.cashfree_enabled ?? prev.cashfree_enabled,
             phonepe_enabled: d.phonepe_enabled ?? prev.phonepe_enabled,
+            merchant_qr_enabled: d.merchant_qr_enabled ?? prev.merchant_qr_enabled,
+            merchant_qr_merchant_name: d.merchant_qr_merchant_name ?? prev.merchant_qr_merchant_name,
+            merchant_qr_upi_id: d.merchant_qr_upi_id ?? prev.merchant_qr_upi_id,
+            merchant_qr_image_url: d.merchant_qr_image_url ?? prev.merchant_qr_image_url,
+            merchant_qr_allow_immediate_access: d.merchant_qr_allow_immediate_access ?? prev.merchant_qr_allow_immediate_access,
+            merchant_qr_instructions: d.merchant_qr_instructions ?? prev.merchant_qr_instructions,
             cash_on_visit_enabled: d.cash_on_visit_enabled ?? prev.cash_on_visit_enabled,
             show_payment_options: d.show_payment_options ?? prev.show_payment_options,
             show_price_breakdown: d.show_price_breakdown ?? prev.show_price_breakdown,
@@ -323,6 +355,13 @@ export default function AdminDashboard() {
           if (d.platform_fee_percent !== undefined) {
             setCommissionDraft(String(d.platform_fee_percent));
           }
+          setMerchantQrDraft({
+            merchant_qr_merchant_name: d.merchant_qr_merchant_name ?? '',
+            merchant_qr_upi_id: d.merchant_qr_upi_id ?? '',
+            merchant_qr_image_url: d.merchant_qr_image_url ?? '',
+            merchant_qr_instructions: d.merchant_qr_instructions ?? '',
+            merchant_qr_allow_immediate_access: d.merchant_qr_allow_immediate_access ?? true,
+          });
         }
       }
     } catch (err) {
@@ -388,6 +427,35 @@ export default function AdminDashboard() {
         setFormMsg(`❌ ${data.detail || 'Failed'}`);
       }
     } catch { setFormMsg('❌ Error creating supervisor'); }
+  };
+
+  const handleCreateAccountsStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountsCreating(true);
+    setAccountsMsg('Creating...');
+    try {
+      const token = getToken();
+      const res = await fetch(`${apiBase}/api/admin/create-accounts-staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify(accountsForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setAccountsMsg(`✅ ${data.message || 'Accounts staff created.'}`);
+        toast.success(data.message || 'Accounts staff created.');
+        setAccountsForm({ full_name: '', email: '', mobile: '', password: '' });
+        fetchData();
+      } else {
+        const msg = data.detail || 'Failed to create accounts staff';
+        setAccountsMsg(`❌ ${msg}`);
+        toast.error(msg);
+      }
+    } catch {
+      setAccountsMsg('❌ Error creating accounts staff');
+    } finally {
+      setAccountsCreating(false);
+    }
   };
 
   const handleUpdateUser = async (userId: string, updateData: any) => {
@@ -838,6 +906,12 @@ export default function AdminDashboard() {
           online_razorpay_enabled: d.online_razorpay_enabled ?? prev.online_razorpay_enabled,
           cashfree_enabled: d.cashfree_enabled ?? prev.cashfree_enabled,
           phonepe_enabled: d.phonepe_enabled ?? prev.phonepe_enabled,
+          merchant_qr_enabled: d.merchant_qr_enabled ?? prev.merchant_qr_enabled,
+          merchant_qr_merchant_name: d.merchant_qr_merchant_name ?? prev.merchant_qr_merchant_name,
+          merchant_qr_upi_id: d.merchant_qr_upi_id ?? prev.merchant_qr_upi_id,
+          merchant_qr_image_url: d.merchant_qr_image_url ?? prev.merchant_qr_image_url,
+          merchant_qr_allow_immediate_access: d.merchant_qr_allow_immediate_access ?? prev.merchant_qr_allow_immediate_access,
+          merchant_qr_instructions: d.merchant_qr_instructions ?? prev.merchant_qr_instructions,
           cash_on_visit_enabled: d.cash_on_visit_enabled ?? prev.cash_on_visit_enabled,
           show_payment_options: d.show_payment_options ?? prev.show_payment_options,
           show_price_breakdown: d.show_price_breakdown ?? prev.show_price_breakdown,
@@ -867,6 +941,7 @@ export default function AdminDashboard() {
     { id: 'users', label: 'User Management', icon: Users },
     { id: 'processing-centres', label: 'Processing Centres', icon: Factory },
     { id: 'payments', label: 'Payments & Testing', icon: CreditCard },
+    { id: 'accounts', label: 'Accounts & Settlements', icon: Wallet },
     { id: 'delegation', label: 'Delegation', icon: ShieldCheck },
   ];
 
@@ -1226,6 +1301,7 @@ export default function AdminDashboard() {
             { role: 'pharmacy', label: 'Pharmacies', icon: '💊', color: '#65a30d', count: roleCounts['pharmacy'] || 0 },
             { role: 'organization', label: 'Organizations', icon: '🏥', color: '#0891b2', count: roleCounts['organization'] || 0 },
             { role: 'staff', label: 'Staff', icon: '📋', color: '#6366f1', count: roleCounts['staff'] || 0 },
+            { role: 'accounts', label: 'Accounts', icon: '💼', color: '#0f766e', count: roleCounts['accounts'] || 0 },
             { role: 'admin', label: 'Admins', icon: '🛡️', color: '#dc2626', count: roleCounts['admin'] || 0 },
           ].filter(rc => rc.role === 'all' || rc.count > 0);
 
@@ -1582,9 +1658,75 @@ export default function AdminDashboard() {
         })()}
 
         {/* ════════════════════════════════════════════════════════════ */}
+        {/* ACCOUNTS & SETTLEMENTS TAB */}
+        {/* ════════════════════════════════════════════════════════════ */}
+        {activeTab === 'accounts' && (
+          <AccountsSettlementsConsole />
+        )}
+
+        {/* ════════════════════════════════════════════════════════════ */}
         {/* DELEGATION TAB */}
         {/* ════════════════════════════════════════════════════════════ */}
         {activeTab === 'delegation' && (
+          <div style={{ display: 'grid', gap: 20 }}>
+          <div style={{ backgroundColor: 'white', borderRadius: 12, padding: 24, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, color: '#1a2b4a' }}>💼 Accounts &amp; Finance Staff Management</h3>
+                <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '0.85rem' }}>
+                  Dedicated <code>accounts</code> role — strictly scoped to UPI QR verification, wallet settlements, cash commissions &amp; manual refunds. Clinic <code>staff</code> never gets finance access.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateAccounts(!showCreateAccounts)}
+                style={{
+                  backgroundColor: '#0f4c5c', color: 'white', border: 'none',
+                  padding: '10px 20px', borderRadius: 8, cursor: 'pointer', fontWeight: 600,
+                }}
+              >{showCreateAccounts ? 'Close' : '+ Create Accounts Staff'}</button>
+            </div>
+
+            {showCreateAccounts && (
+              <form onSubmit={handleCreateAccountsStaff} style={{
+                display: 'grid', gap: 12, backgroundColor: '#f8fafc',
+                padding: 20, borderRadius: 8, marginBottom: 16,
+              }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  {[
+                    { key: 'full_name', placeholder: 'Full Name', type: 'text' },
+                    { key: 'email', placeholder: 'Work Email', type: 'email' },
+                    { key: 'mobile', placeholder: 'Mobile Number', type: 'text' },
+                    { key: 'password', placeholder: 'Strong Password (8+ chars, upper/lower/digit/symbol)', type: 'password' },
+                  ].map(f => (
+                    <input
+                      key={f.key}
+                      required
+                      type={f.type}
+                      placeholder={f.placeholder}
+                      value={(accountsForm as any)[f.key]}
+                      onChange={e => setAccountsForm({ ...accountsForm, [f.key]: e.target.value })}
+                      style={{ padding: 10, borderRadius: 6, border: '1px solid #d1d5db', fontSize: '0.85rem' }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="submit"
+                  disabled={accountsCreating}
+                  style={{
+                    backgroundColor: '#059669', color: 'white', border: 'none',
+                    padding: '10px 20px', borderRadius: 8, cursor: accountsCreating ? 'not-allowed' : 'pointer', fontWeight: 700,
+                  }}
+                >{accountsCreating ? 'Creating...' : 'Create Accounts Staff Account'}</button>
+                {accountsMsg && <p style={{ color: accountsMsg.startsWith('✅') ? '#059669' : '#dc2626', fontWeight: 600, margin: 0 }}>{accountsMsg}</p>}
+              </form>
+            )}
+
+            <div style={{ color: '#6b7280', fontSize: '0.85rem', lineHeight: 1.7 }}>
+              Accounts staff sign in at <code>/auth/login</code> and are routed straight to <code>/dashboard/accounts</code>. They cannot delete users, toggle payment gateways/testing bypass, or edit clinical records.
+            </div>
+          </div>
+
           <div style={{ backgroundColor: 'white', borderRadius: 12, padding: 24, boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <h3 style={{ margin: 0, color: '#1a2b4a' }}>🏛️ City Supervisor Management</h3>
@@ -1646,6 +1788,7 @@ export default function AdminDashboard() {
                 <li>Super Admins have full access across all regions.</li>
               </ul>
             </div>
+          </div>
           </div>
         )}
 
@@ -2215,6 +2358,13 @@ export default function AdminDashboard() {
                   offLabel: 'Disabled',
                 },
                 {
+                  key: 'merchant_qr_enabled' as const,
+                  title: 'Static Bank Merchant UPI QR (UTR Verified)',
+                  desc: 'Shows "Pay via UPI QR" across all bookings even when Razorpay/Cashfree/PhonePe are OFF. Requires a valid Merchant UPI ID below.',
+                  onLabel: 'Live & Visible',
+                  offLabel: 'Disabled',
+                },
+                {
                   key: 'cash_on_visit_enabled' as const,
                   title: 'Pay After Visit (Cash / Doorstep UPI)',
                   desc: 'Allows patients to pay directly at the doorstep after home nursing, lab collection, or therapy.',
@@ -2289,6 +2439,278 @@ export default function AdminDashboard() {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Static Bank Merchant UPI QR Configuration */}
+            <div className="cm-card" style={{ padding: 20, border: '1.5px solid #cbd5e1' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                    Static Bank Merchant UPI QR Settings
+                  </h3>
+                  <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                    Stored dynamically in platform_settings. Patients scan the exact-amount UPI QR and submit a 12-digit UTR for manual bank statement verification.
+                  </p>
+                </div>
+                <span style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  background: paymentControls.merchant_qr_enabled ? '#dcfce7' : '#f1f5f9',
+                  color: paymentControls.merchant_qr_enabled ? '#166534' : '#475569',
+                }}>
+                  {paymentControls.merchant_qr_enabled ? 'QR RAIL ON' : 'QR RAIL OFF'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginTop: 12 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                    Merchant Display Name
+                  </label>
+                  <input
+                    type="text"
+                    value={merchantQrDraft.merchant_qr_merchant_name}
+                    onChange={(e) => setMerchantQrDraft((p) => ({ ...p, merchant_qr_merchant_name: e.target.value }))}
+                    placeholder="Legal merchant name shown in UPI app"
+                    maxLength={150}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                    Merchant UPI ID (VPA) *
+                  </label>
+                  <input
+                    type="text"
+                    value={merchantQrDraft.merchant_qr_upi_id}
+                    onChange={(e) => setMerchantQrDraft((p) => ({ ...p, merchant_qr_upi_id: e.target.value }))}
+                    placeholder="e.g. merchant@bank"
+                    maxLength={100}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                    Optional Static QR Image URL (fallback)
+                  </label>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      type="text"
+                      value={merchantQrDraft.merchant_qr_image_url}
+                      onChange={(e) => setMerchantQrDraft((p) => ({ ...p, merchant_qr_image_url: e.target.value }))}
+                      placeholder="https://... or upload image"
+                      maxLength={1000}
+                      style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
+                    />
+                    <label style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      color: '#0f172a',
+                      cursor: qrUploading ? 'wait' : 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}>
+                      {qrUploading ? 'Uploading...' : 'Upload'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        style={{ display: 'none' }}
+                        disabled={qrUploading}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const token = getToken();
+                          if (!token) return;
+                          setQrUploading(true);
+                          setQrFormError('');
+                          try {
+                            const form = new FormData();
+                            form.append('file', file);
+                            const r = await fetch(`${apiBase}/api/admin/payment-settings/upload-qr-image`, {
+                              method: 'POST',
+                              headers: { Authorization: `Bearer ${token}` },
+                              body: form,
+                            });
+                            const j = await r.json().catch(() => ({}));
+                            if (!r.ok || !j?.url) {
+                              setQrFormError(j?.detail || 'Could not upload QR image.');
+                              toast.error(j?.detail || 'Could not upload QR image.');
+                              return;
+                            }
+                            setMerchantQrDraft((p) => ({ ...p, merchant_qr_image_url: j.url }));
+                            toast.success('Static QR image uploaded. Click Save UPI QR Settings to apply.');
+                          } catch {
+                            setQrFormError('Network error uploading QR image.');
+                          } finally {
+                            setQrUploading(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: 12 }}>
+                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                  Patient Checkout Instructions (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={merchantQrDraft.merchant_qr_instructions}
+                  onChange={(e) => setMerchantQrDraft((p) => ({ ...p, merchant_qr_instructions: e.target.value }))}
+                  placeholder="Optional guidance shown below the QR code (e.g., bank account reference instructions)."
+                  maxLength={500}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: '0.84rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12, padding: '10px 12px', background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                <div>
+                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#0f172a' }}>
+                    Allow immediate consultation / booking after UTR submission
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                    <strong>Risk trade-off:</strong> When <strong>ON</strong>, patients get instant consultation/booking access after entering a UTR (higher fake-UTR risk; provider wallet still waits for bank verification). When <strong>OFF</strong> (strict mode), zero fake-UTR risk — all bookings, dispatches, OTP starts, and consultations stay locked until Accounts Staff verifies the UTR on the bank statement.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={paymentSaving}
+                  onClick={() => setMerchantQrDraft((p) => ({ ...p, merchant_qr_allow_immediate_access: !p.merchant_qr_allow_immediate_access }))}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 999,
+                    border: 'none',
+                    fontWeight: 700,
+                    fontSize: '0.76rem',
+                    cursor: paymentSaving ? 'not-allowed' : 'pointer',
+                    background: merchantQrDraft.merchant_qr_allow_immediate_access ? '#0f4c5c' : '#e2e8f0',
+                    color: merchantQrDraft.merchant_qr_allow_immediate_access ? '#ffffff' : '#334155',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {merchantQrDraft.merchant_qr_allow_immediate_access ? 'Immediate Access ON' : 'Gate Until Verified'}
+                </button>
+              </div>
+
+              {qrFormError && (
+                <div role="alert" style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '0.8rem', fontWeight: 600 }}>
+                  {qrFormError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={paymentSaving}
+                  onClick={async () => {
+                    setQrFormError('');
+                    const token = getToken();
+                    if (!token) return;
+                    setPaymentSaving(true);
+                    try {
+                      const res = await fetch(`${apiBase}/api/admin/payment-settings`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                        body: JSON.stringify(merchantQrDraft),
+                      });
+                      const d = await res.json().catch(() => ({}));
+                      if (!res.ok || !d.success) {
+                        const msg = d?.detail || 'Could not save Merchant UPI QR settings.';
+                        setQrFormError(msg);
+                        toast.error(msg);
+                        return;
+                      }
+                      setPaymentControls((prev) => ({
+                        ...prev,
+                        merchant_qr_enabled: d.merchant_qr_enabled ?? prev.merchant_qr_enabled,
+                        merchant_qr_merchant_name: d.merchant_qr_merchant_name ?? prev.merchant_qr_merchant_name,
+                        merchant_qr_upi_id: d.merchant_qr_upi_id ?? prev.merchant_qr_upi_id,
+                        merchant_qr_image_url: d.merchant_qr_image_url ?? prev.merchant_qr_image_url,
+                        merchant_qr_allow_immediate_access: d.merchant_qr_allow_immediate_access ?? prev.merchant_qr_allow_immediate_access,
+                        merchant_qr_instructions: d.merchant_qr_instructions ?? prev.merchant_qr_instructions,
+                      }));
+                      toast.success('Merchant UPI QR settings saved.');
+                    } catch {
+                      setQrFormError('Network error saving Merchant UPI QR settings.');
+                    } finally {
+                      setPaymentSaving(false);
+                    }
+                  }}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 8,
+                    border: 'none',
+                    background: '#0f4c5c',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    cursor: paymentSaving ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Save UPI QR Settings
+                </button>
+                <button
+                  type="button"
+                  disabled={paymentSaving}
+                  onClick={async () => {
+                    setQrFormError('');
+                    const nextEnabled = !paymentControls.merchant_qr_enabled;
+                    const token = getToken();
+                    if (!token) return;
+                    setPaymentSaving(true);
+                    try {
+                      const res = await fetch(`${apiBase}/api/admin/payment-settings`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                        body: JSON.stringify({
+                          ...merchantQrDraft,
+                          merchant_qr_enabled: nextEnabled,
+                        }),
+                      });
+                      const d = await res.json().catch(() => ({}));
+                      if (!res.ok || !d.success) {
+                        const msg = d?.detail || 'Could not toggle Merchant UPI QR.';
+                        setQrFormError(msg);
+                        toast.error(msg);
+                        return;
+                      }
+                      setPaymentControls((prev) => ({
+                        ...prev,
+                        merchant_qr_enabled: d.merchant_qr_enabled ?? nextEnabled,
+                        merchant_qr_merchant_name: d.merchant_qr_merchant_name ?? prev.merchant_qr_merchant_name,
+                        merchant_qr_upi_id: d.merchant_qr_upi_id ?? prev.merchant_qr_upi_id,
+                        merchant_qr_image_url: d.merchant_qr_image_url ?? prev.merchant_qr_image_url,
+                        merchant_qr_allow_immediate_access: d.merchant_qr_allow_immediate_access ?? prev.merchant_qr_allow_immediate_access,
+                        merchant_qr_instructions: d.merchant_qr_instructions ?? prev.merchant_qr_instructions,
+                      }));
+                      toast.success(`Merchant UPI QR ${nextEnabled ? 'enabled' : 'disabled'}`);
+                    } catch {
+                      setQrFormError('Network error toggling Merchant UPI QR.');
+                    } finally {
+                      setPaymentSaving(false);
+                    }
+                  }}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 8,
+                    border: '1px solid #cbd5e1',
+                    background: paymentControls.merchant_qr_enabled ? '#0f172a' : '#0284c7',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    cursor: paymentSaving ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {paymentControls.merchant_qr_enabled ? 'Disable UPI QR' : 'Save & Enable UPI QR'}
+                </button>
+              </div>
             </div>
 
             {/* Per-Service Upfront Enforcement & Platform Commission */}

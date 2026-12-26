@@ -27,9 +27,15 @@ import RehabProtocolView from "@/app/(app)/consultation/components/RehabProtocol
 import { FEATURE_FLAGS } from "@/config/featureFlags";
 import { DoctorBriefingModal } from "../components/DoctorBriefingModal";
 import { PhlebotomistRadar } from "../components/PhlebotomistRadar";
-import { PATIENT_TRANSLATIONS, PatientLang } from "./patientTranslations";
+import {
+  PATIENT_TRANSLATIONS,
+  PatientLang,
+  getTrackingRoleCopy,
+  resolveTrackingRoleKey,
+} from "./patientTranslations";
 import { useFamilyHubStore } from "@/store/useFamilyHubStore";
 import { parseBookingNotes, bookingKindLabel, formatINR, formatSlot } from "@/lib/bookingDisplay.mjs";
+import { getPatientPaymentBadge } from "@/lib/qrPaymentHelpers.mjs";
 import {
   Mic,
   Shield,
@@ -1138,11 +1144,13 @@ export default function PatientDashboard() {
               cancelled: ["Cancelled", "halted"],
             };
             const statusPill = (s: string, b?: any) => {
-              // A next-day collection is pre-assigned to a phlebotomist while the
-              // booking itself stays "confirmed" — say who is coming is settled.
-              const [label, tone] = s === "confirmed" && b?.provider_type === "phlebotomist"
-                ? ["Phlebotomist assigned", "done"]
-                : STATUS_TEXT[s] || [String(s || "").replace(/_/g, " "), "active"];
+              if (s === "confirmed" && b?.provider_type) {
+                const roleKey = resolveTrackingRoleKey(b.provider_type, b.service_type);
+                if (roleKey !== "default") {
+                  return <span className="cm-pill cm-pill--done">{t.trackingRoles[roleKey].assignedPill}</span>;
+                }
+              }
+              const [label, tone] = STATUS_TEXT[s] || [String(s || "").replace(/_/g, " "), "active"];
               return <span className={`cm-pill cm-pill--${tone}`}>{label}</span>;
             };
             const whenOf = (b: any) =>
@@ -1480,9 +1488,20 @@ export default function PatientDashboard() {
           const isEnRoute = currentStatus === "provider_accepted" || currentStatus === "en_route" || currentStatus === "in_progress";
           const isArrived = currentStatus === "arrived";
 
-          // A real dispatch without a collector attached yet must never borrow
-          // the demo profile — that put an invented phlebotomist on a real visit.
-          const provider = isReal ? (trackingData.provider || { name: "Your phlebotomist" }) : {
+          const providerType = isReal
+            ? resolveTrackingRoleKey(trackingData.provider_type, trackingData.service_type)
+            : "phlebotomist";
+          const roleCopy = getTrackingRoleCopy(
+            t,
+            isReal ? trackingData.provider_type : "phlebotomist",
+            isReal ? trackingData.service_type : "home_collection",
+          );
+          const providerLabel = roleCopy.broadcastingLabel;
+          const isCollection = providerType === "phlebotomist";
+
+          // A real dispatch without a provider attached yet must never borrow
+          // the demo profile or assume phlebotomist wording.
+          const provider = isReal ? (trackingData.provider || { name: roleCopy.yourProvider }) : {
             name: "Ramesh Kumar",
             mobile: "+91 98490 23145",
             distance_km: 1.8,
@@ -1494,24 +1513,6 @@ export default function PatientDashboard() {
           };
 
           const otp = isReal ? patientOtp : null;
-
-          // Every string in this card used to say "phlebotomist". The card now
-          // also carries physiotherapy, dietetics, nursing and home-visit
-          // doctor dispatches, so a physiotherapy patient was being told we
-          // were "broadcasting to nearby certified phlebotomists" and shown
-          // NABL cold-chain badges for a session with no sample in it.
-          const PROVIDER_LABEL: Record<string, string> = {
-            phlebotomist: "Certified Phlebotomists",
-            nurse: "Home Nurses",
-            doctor: "Home-Visit Doctors",
-            dietitian: "Dietitians",
-            physiotherapist: "Physiotherapists",
-            ambulance: "Ambulances",
-            pharmacy_delivery: "Delivery Partners",
-          };
-          const providerType = isReal ? (trackingData.provider_type || "phlebotomist") : "phlebotomist";
-          const providerLabel = PROVIDER_LABEL[providerType] || "Providers";
-          const isCollection = providerType === "phlebotomist";
 
           return (
             <div id="sample-tracking" className="cm-rapido-panel" style={{ animation: "fadeIn 0.4s ease-out" }}>
@@ -1525,7 +1526,7 @@ export default function PatientDashboard() {
                     </span>
                     <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 800, color: "var(--cm-ink)", display: "flex", alignItems: "center", gap: 6 }}>
                       <Bike size={18} style={{ color: "var(--cm-active)" }} />
-                      {providerType === "nurse" ? "Live Home Nurse Radar" : t.rapido.title}
+                      {roleCopy.title}
                     </h3>
                     {!isReal && (
                       <span style={{ fontSize: "0.65rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", background: "var(--cm-warn-surface, #FBF0DC)", color: "var(--cm-warn, #8A5606)", border: "1px solid var(--cm-warn-line, #E4C88C)", padding: "2px 6px", borderRadius: 4 }}>
@@ -1535,10 +1536,10 @@ export default function PatientDashboard() {
                   </div>
                   <p style={{ margin: "2px 0 0 0", fontSize: "0.78rem", color: "var(--cm-ink-3)" }}>
                     {isSearching
-                      ? t.rapido.searchingSubtitle
+                      ? roleCopy.searchingSubtitle
                       : isArrived
-                      ? t.rapido.arrivedSubtitle
-                      : t.rapido.enRouteSubtitle}
+                      ? roleCopy.arrivedSubtitle
+                      : roleCopy.enRouteSubtitle}
                   </p>
                 </div>
 
@@ -1547,7 +1548,7 @@ export default function PatientDashboard() {
                   <span className={`cm-rapido-badge ${
                     isSearching ? "cm-rapido-badge--searching" : isArrived ? "cm-rapido-badge--arrived" : "cm-rapido-badge--enroute"
                   }`}>
-                    {isSearching ? t.rapido.broadcastingBadge : isArrived ? t.rapido.arrivedBadge : t.rapido.enRouteBadge}
+                    {isSearching ? t.rapido.broadcastingBadge : isArrived ? t.rapido.arrivedBadge : roleCopy.enRouteBadge}
                   </span>
 
                   {/* Demo Stage Switcher */}
@@ -1638,7 +1639,7 @@ export default function PatientDashboard() {
                 </div>
                 <div className={`cm-rapido-step ${isSearching ? "cm-rapido-step--current" : "cm-rapido-step--completed"}`}>
                   <div className="cm-rapido-step__bar" />
-                  <div className="cm-rapido-step__label">{t.rapido.steps.search}</div>
+                  <div className="cm-rapido-step__label">{roleCopy.searchStep}</div>
                 </div>
                 <div className={`cm-rapido-step ${isEnRoute ? "cm-rapido-step--current" : isArrived ? "cm-rapido-step--completed" : ""}`}>
                   <div className="cm-rapido-step__bar" />
@@ -1650,7 +1651,7 @@ export default function PatientDashboard() {
                 </div>
                 <div className="cm-rapido-step">
                   <div className="cm-rapido-step__bar" />
-                  <div className="cm-rapido-step__label">{providerType === "nurse" ? "Care In Progress" : t.rapido.steps.inLab}</div>
+                  <div className="cm-rapido-step__label">{roleCopy.finalStep}</div>
                 </div>
               </div>
 
@@ -1709,7 +1710,7 @@ export default function PatientDashboard() {
                               <Star size={11} fill="currentColor" /> {provider.rating}
                             </span>
                           )}
-                          {provider.nabl_verified && (
+                          {isCollection && provider.nabl_verified && (
                             <span style={{ fontSize: "0.68rem", background: "var(--cm-done-surface)", color: "var(--cm-done)", border: "1px solid var(--cm-done-line)", padding: "1px 6px", borderRadius: 9999, fontWeight: 700 }}>
                               <ShieldCheck size={10} style={{ display: "inline", marginRight: 3 }} /> NABL Verified
                             </span>
@@ -1720,7 +1721,7 @@ export default function PatientDashboard() {
                             <Bike size={13} style={{ color: "var(--cm-active)" }} />
                             {provider.vehicle}
                             {provider.vehicle && provider.collections ? " · " : ""}
-                            {provider.collections ? `${provider.collections} collections` : ""}
+                            {provider.collections ? `${provider.collections} ${roleCopy.visitsUnit}` : ""}
                           </div>
                         )}
                       </div>
@@ -1749,7 +1750,7 @@ export default function PatientDashboard() {
                           className="cm-btn cm-btn--primary cm-btn--sm"
                           style={{ display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, textDecoration: "none", padding: "5px 10px", fontSize: "0.75rem" }}
                         >
-                          <Phone size={13} /> {t.rapido.callPhlebo}
+                          <Phone size={13} /> {roleCopy.callLabel}
                         </a>
                         <a
                           href={`https://wa.me/${String(provider.mobile).replace(/[^0-9]/g, "")}`}
@@ -1770,15 +1771,13 @@ export default function PatientDashboard() {
                     <div className="cm-rapido-otp-card">
                       <div>
                         <div style={{ fontSize: "0.72rem", color: "rgba(255,255,255,0.75)", textTransform: "uppercase", letterSpacing: "0.8px", fontWeight: 700 }}>
-                          {providerType === "nurse" ? "Doorstep Nurse Verification" : "Doorstep Sample Verification"}
+                          {roleCopy.otpHeading}
                         </div>
                         <h4 style={{ margin: "1px 0 4px 0", fontSize: "0.98rem", color: "#fff", fontWeight: 800 }}>
-                          {providerType === "nurse" ? "Share Arrival OTP with Nurse" : t.rapido.otpTitle}
+                          {roleCopy.otpTitle}
                         </h4>
                         <p style={{ margin: 0, fontSize: "0.78rem", color: "rgba(255,255,255,0.85)", maxWidth: 440, lineHeight: 1.4 }}>
-                          {providerType === "nurse"
-                            ? "Give this 6-digit PIN to your verified nurse only when they arrive at your doorstep."
-                            : t.rapido.otpDesc}
+                          {roleCopy.otpDesc}
                         </p>
                       </div>
 
@@ -1787,7 +1786,7 @@ export default function PatientDashboard() {
                           {otp || "OTP will appear once provider arrives"}
                         </div>
                         <div style={{ fontSize: "0.68rem", color: "#38bdf8", marginTop: 3, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <CheckCircle2 size={11} style={{ color: "#38bdf8" }} /> {otp ? t.rapido.sterileSeal : "Waiting for arrival confirmation"}
+                          <CheckCircle2 size={11} style={{ color: "#38bdf8" }} /> {otp ? roleCopy.otpAssured : "Waiting for arrival confirmation"}
                         </div>
                       </div>
                     </div>
@@ -1919,6 +1918,7 @@ export default function PatientDashboard() {
               const kindTone = booking.service_type === "lab_test" ? "lab" : booking.service_type === "video_consult" ? "video" : "visit";
               const isClosed = isAutoExpired || booking.status === "cancelled" || booking.status === "completed" || booking.status === "slot_rejected";
 
+              const payBadge = getPatientPaymentBadge(booking);
               return (
               <article
                 key={booking.id}
@@ -1943,6 +1943,12 @@ export default function PatientDashboard() {
                       {[formatSlot(booking.slot_start), shown.total != null ? formatINR(shown.total) : ""].filter(Boolean).join(" · ")}
                     </div>
                     {shown.statusNote && <div className="cm-pbk-card__note">{shown.statusNote}</div>}
+                    {payBadge && (
+                      <div className="cm-pbk-card__note" data-payment-status={payBadge.key}>
+                        <strong>{payBadge.label}</strong>
+                        {payBadge.detail ? ` · ${payBadge.detail}` : ""}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="cm-pbk-card__side">
@@ -1955,6 +1961,15 @@ export default function PatientDashboard() {
                             : <><CheckCircle2 size={13} /> {booking.status.replace(/_/g, ' ')}</>}
                   </span>
                   <div className="cm-pbk-card__actions">
+                    {payBadge?.canRetry && (
+                      <button
+                        type="button"
+                        onClick={() => router.push("/dashboard/patient/bookings")}
+                        className="cm-pbk-btn cm-pbk-btn--primary"
+                      >
+                        {booking.payment_status === "payment_rejected" ? "Retry Payment / Re-submit UTR" : "Complete Payment"}
+                      </button>
+                    )}
                     {isVideoConsult && (booking.status === "confirmed" || booking.status === "in_progress") && !isPastSlot && (
                       <button
                         type="button"
@@ -2064,7 +2079,7 @@ export default function PatientDashboard() {
                         }}
                         className="cm-pbk-btn"
                       >
-                        <Bike size={14} /> {booking.provider_type === "nurse" || booking.service_type === "nurse_visit" ? "Track Nurse" : t.bookings.trackPhlebo}
+                        <Bike size={14} /> {getTrackingRoleCopy(t, booking.provider_type, booking.service_type).trackBtnLabel}
                       </button>
                     )}
                     {(booking.service_type === "nurse_visit" || booking.provider_type === "nurse") && (
@@ -2076,12 +2091,16 @@ export default function PatientDashboard() {
                         <Activity size={14} /> Care Logs
                       </button>
                     )}
-                    {trackNotice === booking.id && (
-                      <span role="status" style={{ fontSize: "0.78rem", color: "var(--cm-ink-3)", flexBasis: "100%" }}>
-                        No phlebotomist is on the way yet. Live tracking appears here once your collector sets off
-                        {booking.provider_type === "phlebotomist" ? " (your collector is already assigned)" : ""}.
-                      </span>
-                    )}
+                    {trackNotice === booking.id && (() => {
+                      const noticeRoleKey = resolveTrackingRoleKey(booking.provider_type, booking.service_type);
+                      const noticeCopy = t.trackingRoles[noticeRoleKey];
+                      return (
+                        <span role="status" style={{ fontSize: "0.78rem", color: "var(--cm-ink-3)", flexBasis: "100%" }}>
+                          {noticeCopy.notOnWayYet}
+                          {noticeRoleKey === "phlebotomist" && booking.provider_type === "phlebotomist" ? " (your collector is already assigned)" : ""}.
+                        </span>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => handleQuickReorder(booking)}

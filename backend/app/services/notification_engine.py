@@ -207,13 +207,16 @@ class NotificationEngine:
 
             to_email = user_row.data[0]["email"]
 
-            # Build a simple HTML notification email
+            # Build a simple HTML notification email (escape untrusted text)
+            import html as _html
+            safe_title = _html.escape(str(title or ""))
+            safe_body = _html.escape(str(body or ""))
             html_content = f"""
             <html>
             <body style="font-family: Arial, sans-serif; background-color: #f4f4f5; padding: 20px;">
                 <div style="max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px;">
-                    <h2 style="color: #1e293b;">{title}</h2>
-                    <p style="color: #374151; font-size: 16px; white-space: pre-wrap;">{body}</p>
+                    <h2 style="color: #1e293b;">{safe_title}</h2>
+                    <p style="color: #374151; font-size: 16px; white-space: pre-wrap;">{safe_body}</p>
                 </div>
             </body>
             </html>

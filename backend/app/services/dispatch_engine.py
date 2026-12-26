@@ -1787,6 +1787,33 @@ class UniversalDispatchEngine:
         replay: it re-drives the status change instead of refusing it. Anywhere
         else, an already-verified code is still rejected.
         """
+        # Enforce payment access gate before consuming arrival OTP or starting service
+        if supabase:
+            try:
+                dr_rows = (
+                    supabase.table("dispatch_requests")
+                    .select("booking_id")
+                    .eq("id", dispatch_id)
+                    .limit(1)
+                    .execute()
+                ).data or []
+                bid = dr_rows[0].get("booking_id") if dr_rows else None
+                if bid:
+                    bk_rows = (
+                        supabase.table("bookings")
+                        .select("id, status, payment_status, payment_method")
+                        .eq("id", bid)
+                        .limit(1)
+                        .execute()
+                    ).data or []
+                    if bk_rows:
+                        from app.services.payment_controls import is_booking_payment_access_allowed
+                        ok, reason = is_booking_payment_access_allowed(bk_rows[0])
+                        if not ok:
+                            return {"success": False, "error": reason}
+            except Exception as gate_err:
+                logger.warning(f"verify_otp_and_start payment gate lookup failed for {dispatch_id}: {gate_err}")
+
         clean_otp = str(otp or "").strip().replace(" ", "").replace("-", "")
         result = OTPService.verify_otp(dispatch_id, clean_otp)
         if not result.get("success"):
@@ -1962,7 +1989,28 @@ class UniversalDispatchEngine:
                 except Exception:
                     pass
 
-        return {"success": True, "dispatch": dispatch_row}
+        # Unified idempotent wallet accrual for completed home visits (doctors,
+        # nurses, dietitians, dentists, physiotherapists). Skip phlebotomists —
+        # samples.py owns tube collection_payout.
+        payout_info = None
+        if new_status == "completed" and booking_id and isinstance(dispatch_row, dict):
+            d_ptype = str(dispatch_row.get("provider_type") or "").strip().lower()
+            if d_ptype != "phlebotomist":
+                try:
+                    from app.services.wallet_accrual import accrue_booking_completion
+                    payout_info = accrue_booking_completion(
+                        booking_id,
+                        actor_id=provider_id or dispatch_row.get("assigned_provider_id"),
+                        reason_label=f"Home Visit ({d_ptype.title() or 'Provider'})",
+                    )
+                except Exception as accrual_err:
+                    logger.error(f"Wallet accrual failed in dispatch update_status for booking {booking_id}: {accrual_err}")
+                    payout_info = {"success": False, "wallet_credited": False, "error": str(accrual_err)}
+
+        resp = {"success": True, "dispatch": dispatch_row}
+        if payout_info is not None:
+            resp["payout"] = payout_info
+        return resp
 
     # Patient-facing labels per provider type. These strings used to be
     # hardcoded to "Phlebotomist" / "Sample collection", so a patient who had

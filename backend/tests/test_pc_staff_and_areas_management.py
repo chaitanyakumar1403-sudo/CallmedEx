@@ -232,9 +232,9 @@ async def test_pc_sample_processing_and_report_delivery(mock_db):
     assert proc_res["success"] is True
     assert mock_db.db["samples"][0]["status"] == "processing"
 
-    # Verify event logged
+    # Verify canonical event logged (matches task1 & task24 CHECK constraint)
     events = [e for e in mock_db.db["sample_events"] if e["sample_id"] == sample_id]
-    assert any(e["event"] == "processing" for e in events)
+    assert any(e["event"] == "processing_started" for e in events)
 
     # 2. Deliver laboratory report
     deliv_res = await deliver_lab_report(
@@ -248,9 +248,14 @@ async def test_pc_sample_processing_and_report_delivery(mock_db):
     assert deliv_res["success"] is True
     assert deliv_res["status"] == "report_ready"
 
-    # Sample updated
+    # Sample updated with canonical report fields & event
     assert mock_db.db["samples"][0]["status"] == "report_ready"
+    assert mock_db.db["samples"][0]["report_status"] == "ready"
+    assert mock_db.db["samples"][0]["report_uploaded_at"]
+    assert mock_db.db["samples"][0]["report_delivered_at"]
     assert mock_db.db["samples"][0]["report_url"] == "https://storage.callmedex.internal/reports/lab_result_123456.pdf"
+    events = [e for e in mock_db.db["sample_events"] if e["sample_id"] == sample_id]
+    assert any(e["event"] == "report_uploaded" for e in events)
 
     # Report job updated to delivered
     assert mock_db.db["report_jobs"][0]["status"] == "delivered"

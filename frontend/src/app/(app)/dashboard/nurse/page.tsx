@@ -30,11 +30,14 @@ import {
   Trash2,
   Settings,
   ChevronRight,
+  Wallet,
 } from "@/components/ui/icons";
-import { Modal } from "@/components/ui";
+import { Banner, Modal } from "@/components/ui";
+import { walletAPI, type WalletSummaryResponse } from "@/lib/api";
 import { catalogToProcedures, mergeSavedScope, toScopePayload, splitFee } from "./nurseScope.mjs";
 
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import DashboardProfile from "../components/DashboardProfile";
 import SelfieVerificationCard from "../components/SelfieVerificationCard";
 import NurseToolsModal from "../../../components/NurseToolsModal";
@@ -199,6 +202,23 @@ interface NurseProfile {
   [key: string]: unknown;
 }
 
+interface NurseCommissionReceivable {
+  id: string;
+  booking_id: string;
+  gross_amount: number;
+  commission_pct: number;
+  commission_amount: number;
+  status: string;
+  notes?: string;
+  created_at?: string;
+  settled_at?: string | null;
+}
+
+function formatInr(amount: number | null | undefined): string {
+  if (amount == null || !Number.isFinite(Number(amount))) return "—";
+  return `₹${Number(amount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
 function getISTDateString(offsetDays = 0): string {
   const now = new Date();
   const utc = now.getTime() + now.getTimezoneOffset() * 60000;
@@ -256,6 +276,15 @@ export default function NurseDashboard() {
   };
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  // Wallet & Cash-on-Visit Commission Receivables State
+  const [wallet, setWallet] = useState<WalletSummaryResponse | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState("");
+  const [receivables, setReceivables] = useState<NurseCommissionReceivable[]>([]);
+  const [receivablesPendingTotal, setReceivablesPendingTotal] = useState<number | null>(null);
+  const [receivablesPendingCount, setReceivablesPendingCount] = useState(0);
+  const [receivablesError, setReceivablesError] = useState("");
 
   // Load Nurse Profile and Saved Scope
   useEffect(() => {
@@ -367,6 +396,57 @@ export default function NurseDashboard() {
       // Ignore transient roster fetch error
     }
   }, [rosterDates]);
+
+  const loadWallet = useCallback(async () => {
+    const token = getToken();
+    if (!token) return;
+    setWalletLoading(true);
+    setWalletError("");
+    setReceivablesError("");
+    try {
+      const [walletRes, recvRes] = await Promise.allSettled([
+        walletAPI.getSummary(),
+        fetch(`${apiBase}/api/nurse/commission-receivables`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            throw new Error(d?.detail || `Could not load commission receivables (${r.status}).`);
+          }
+          return d;
+        }),
+      ]);
+      if (walletRes.status === "fulfilled") {
+        setWallet(walletRes.value);
+      } else {
+        setWallet(null);
+        setWalletError(
+          walletRes.reason instanceof Error ? walletRes.reason.message : "Could not load wallet summary."
+        );
+      }
+      if (recvRes.status === "fulfilled" && recvRes.value?.success) {
+        setReceivables(Array.isArray(recvRes.value.receivables) ? recvRes.value.receivables : []);
+        setReceivablesPendingTotal(Number(recvRes.value.pending_total ?? 0));
+        setReceivablesPendingCount(Number(recvRes.value.pending_count ?? 0));
+      } else {
+        setReceivables([]);
+        setReceivablesPendingTotal(null);
+        setReceivablesError(
+          recvRes.status === "rejected" && recvRes.reason instanceof Error
+            ? recvRes.reason.message
+            : "Could not load cash-on-visit commission receivables."
+        );
+      }
+    } finally {
+      setWalletLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "wallet") {
+      loadWallet();
+    }
+  }, [activeTab, loadWallet]);
 
   const handleToggleDuty = async () => {
     const token = getToken();
@@ -757,6 +837,7 @@ export default function NurseDashboard() {
     { id: "procedures", label: "Procedures & Tariffs", icon: Activity },
     { id: "vitals", label: "Bedside Vitals Studio", icon: HeartPulse },
     { id: "schedule", label: "Home Visit Schedule", icon: Calendar },
+    { id: "wallet", label: "Wallet & Earnings", icon: Wallet },
     { id: "profile", label: "Nurse Profile", icon: User },
   ];
 
@@ -1654,7 +1735,71 @@ export default function NurseDashboard() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-          TAB 5: NURSE PROFILE & CREDENTIALS
+          TAB 5: WALLET, PAYOUTS & COMMISSION RECEIVABLES
+      ══════════════════════════════════════════════════════════════════════ */}
+      {activeTab === "wallet" && (
+        <div className="cm-nurse-container">
+          <section className="cm-nsvc" aria-labelledby="nurse-wallet-title">
+            <ProviderWalletPanel
+              roleLabel="nurse"
+              title="Payout ledger & cash-on-visit dues"
+              subtitle="Verified prepaid nursing visits credit your wallet automatically. Direct cash collections log platform commission below."
+              extraSection={
+                <>
+                  {receivablesError && (
+                    <Banner tone="urgent">
+                      {receivablesError}{" "}
+                      <button type="button" onClick={loadWallet} className="cm-nsvc-btn cm-nsvc-btn--ghost">
+                        Retry
+                      </button>
+                    </Banner>
+                  )}
+
+                  <h3 className="cm-nurse-roster-title">
+                    Cash-on-Visit Commission Receivables
+                    {!receivablesError && receivablesPendingTotal !== null
+                      ? ` (${receivablesPendingCount} pending · ${formatInr(receivablesPendingTotal)})`
+                      : ""}
+                  </h3>
+                  {receivablesError ? (
+                    <p className="cm-nsvc-empty">Receivables unavailable right now. Please retry.</p>
+                  ) : receivables.length === 0 ? (
+                    <p className="cm-nsvc-empty">No cash-on-visit commission receivables recorded yet.</p>
+                  ) : (
+                    <div className="cm-table-responsive">
+                      <table className="cm-physio-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Booking</th>
+                            <th>Gross Cash</th>
+                            <th>Commission</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {receivables.map((r) => (
+                            <tr key={r.id}>
+                              <td>{r.created_at ? new Date(r.created_at).toLocaleString("en-IN") : "—"}</td>
+                              <td>{r.booking_id ? r.booking_id.slice(0, 8).toUpperCase() : "—"}</td>
+                              <td>{formatInr(r.gross_amount)}</td>
+                              <td>{formatInr(r.commission_amount)} ({r.commission_pct}%)</td>
+                              <td>{r.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              }
+            />
+          </section>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          TAB 6: NURSE PROFILE & CREDENTIALS
       ══════════════════════════════════════════════════════════════════════ */}
       {activeTab === "profile" && (
         <div className="cm-nurse-container">

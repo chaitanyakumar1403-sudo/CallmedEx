@@ -843,6 +843,18 @@ class TelemedicineService:
                                 "status": "completed",
                                 "updated_at": now,
                             }).eq("id", bk_id).execute()
+                            c_role = str(result.data[0].get("provider_role") or "").strip().lower()
+                            c_kind = str(result.data[0].get("consultation_kind") or "").strip().lower()
+                            doc_uid = result.data[0].get("doctor_id") or ""
+                            if not c_role and doc_uid:
+                                _, c_role = TelemedicineService._resolve_provider_identity_and_role(doc_uid)
+                            if c_role != "physiotherapist" and c_kind != "physiotherapy":
+                                from app.services.wallet_accrual import accrue_booking_completion
+                                accrue_booking_completion(
+                                    bk_id,
+                                    actor_id=ended_by,
+                                    reason_label="Video Consultation",
+                                )
                         except Exception as bk_err:
                             logger.error(f"Consult ended but booking {bk_id} not completed: {bk_err}")
                     return {"success": True, "message": "Consultation ended"}
@@ -1924,15 +1936,28 @@ OUTPUT STRICTLY IN JSON FORMAT:
                         "status": "completed",
                         "updated_at": now,
                     }).eq("id", bk_id).execute()
+                    from app.services.wallet_accrual import accrue_booking_completion
+                    payout_summary = accrue_booking_completion(
+                        bk_id,
+                        actor_id=doctor_id or None,
+                        reason_label=(
+                            "Nutrition Consultation"
+                            if c_role == "dietitian" or c_kind == "dietetics"
+                            else "Video Consultation"
+                        ),
+                    )
             except Exception as e:
                 logger.error(f"Failed to finalize consultation in DB: {e}")
 
-        return {
+        result_payload = {
             "success": True,
             "consultation_id": consultation_id,
             "ai_analysis": ai_output,
             "prescription": prescription_payload,
         }
+        if "payout_summary" in locals():
+            result_payload["payout"] = payout_summary
+        return result_payload
 
     @staticmethod
     async def persist_sent_prescription(

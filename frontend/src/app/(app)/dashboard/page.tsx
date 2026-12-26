@@ -40,6 +40,7 @@ export default function UniversalDashboardDispatcher() {
         organization: "/dashboard/organization",
         pharmacy: "/dashboard/pharmacy",
         staff: "/dashboard/staff",
+        accounts: "/dashboard/accounts",
         admin: "/dashboard/admin",
         supervisor: "/dashboard/supervisor",
         processing_center: "/dashboard/processing-center",

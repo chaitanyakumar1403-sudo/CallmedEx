@@ -147,6 +147,9 @@ export default function ProviderDispatchTracker({
   const [showVitalsModal, setShowVitalsModal] = useState(false);
   const [vitals, setVitals] = useState<Vitals>({ bp: "120/80", pulse: "72", temp: "98.6", spo2: "99" });
   const [procedureNotes, setProcedureNotes] = useState("");
+  const [nurseCashCollected, setNurseCashCollected] = useState(false);
+  // Guard against duplicate clinical notes rows when retrying completion after notes saved
+  const nurseVitalsSavedRef = useRef<Record<string, boolean>>({});
 
   // Physiotherapist Session Notes & ROM/VAS State
   const [showPhysioModal, setShowPhysioModal] = useState(false);
@@ -690,25 +693,70 @@ export default function ProviderDispatchTracker({
     setActionLoading("clinical_notes");
     const token = getToken();
     try {
-      const res = await fetch(`${apiBase}/api/dispatch/${activeTask.id}/clinical-notes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          blood_pressure: vitals.bp,
-          pulse_rate: vitals.pulse,
-          temperature_f: vitals.temp,
-          spo2_percent: vitals.spo2,
-          procedure_notes: procedureNotes || "Standard nursing procedure completed with full infection control protocol.",
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setStatusMsg({ tone: "done", text: "Clinical Vitals & Notes recorded successfully!" });
+      // 1. Save doorstep vitals & procedure note once per task (retry-safe)
+      if (!nurseVitalsSavedRef.current[activeTask.id]) {
+        const res = await fetch(`${apiBase}/api/dispatch/${activeTask.id}/clinical-notes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            blood_pressure: vitals.bp,
+            pulse_rate: vitals.pulse,
+            temperature_f: vitals.temp,
+            spo2_percent: vitals.spo2,
+            procedure_notes: procedureNotes || "Standard nursing procedure completed with full infection control protocol.",
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          setStatusMsg({ tone: "urgent", text: data.detail || "Submission failed" });
+          return;
+        }
+        nurseVitalsSavedRef.current[activeTask.id] = true;
+      }
+
+      // 2. For nursing visits with a linked booking, complete via unified session
+      //    endpoint so OTP proof, optimistic lock, wallet payout, cash receivables,
+      //    and patient rating notifications all run consistently.
+      if (providerType === "nurse" && activeTask.booking_id) {
+        const completeRes = await fetch(`${apiBase}/api/nurse/sessions/${activeTask.booking_id}/complete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            procedure_notes: procedureNotes || "Standard nursing procedure completed with full infection control protocol.",
+            ...(isActiveCashOnVisit ? { cash_collected: Boolean(nurseCashCollected) } : {}),
+          }),
+        });
+        const completeData = await completeRes.json().catch(() => ({}));
+        if (!completeRes.ok || !completeData.success) {
+          setStatusMsg({
+            tone: "urgent",
+            text: completeData.detail || "Vitals saved, but visit completion failed. Please retry.",
+          });
+          return;
+        }
+        const completionText =
+          completeData.payout?.mode === "cash_on_visit"
+            ? nurseCashCollected
+              ? completeData.already_completed
+                ? "Visit already completed — cash collection & platform commission receivable recorded."
+                : "Cash collection & platform commission receivable recorded."
+              : "Visit completed — cash payment marked pending."
+            : completeData.already_completed
+            ? "Clinical vitals saved (visit was already completed)."
+            : "Nursing visit completed — vitals, payout & patient notification recorded.";
+        setStatusMsg({ tone: "done", text: completionText });
+        delete nurseVitalsSavedRef.current[activeTask.id];
+        setNurseCashCollected(false);
         setShowVitalsModal(false);
-        // Complete the task
-        handleUpdateStatus(activeTask.id, "completed");
+        setActiveTask(null);
+        await fetchTasks();
+        fetchEarnings();
       } else {
-        setStatusMsg({ tone: "urgent", text: data.detail || "Submission failed" });
+        setStatusMsg({ tone: "done", text: "Clinical Vitals & Notes recorded successfully!" });
+        delete nurseVitalsSavedRef.current[activeTask.id];
+        setShowVitalsModal(false);
+        // Legacy fallback when no booking_id is linked
+        handleUpdateStatus(activeTask.id, "completed");
       }
     } catch (e) {
       setStatusMsg({ tone: "urgent", text: "Network error saving clinical notes" });
@@ -727,6 +775,7 @@ export default function ProviderDispatchTracker({
 
   useEffect(() => {
     setPhysioForm((prev) => (prev.cashCollected ? { ...prev, cashCollected: false } : prev));
+    setNurseCashCollected(false);
   }, [activeTask?.id]);
 
   // ─── Physiotherapist Session Notes & ROM/VAS Submit ─────────────────────
@@ -1099,6 +1148,10 @@ export default function ProviderDispatchTracker({
           onNotesChange={setProcedureNotes}
           onSubmit={handleClinicalNotesSubmit}
           loading={actionLoading === "clinical_notes"}
+          isCashOnVisit={isActiveCashOnVisit}
+          payableAmount={activeTask?.payable_amount ?? null}
+          cashCollected={nurseCashCollected}
+          onCashCollectedChange={setNurseCashCollected}
         />
 
         {/* ─── PHYSIO SESSION NOTES & ROM/VAS MODAL (Physiotherapist) ─── */}

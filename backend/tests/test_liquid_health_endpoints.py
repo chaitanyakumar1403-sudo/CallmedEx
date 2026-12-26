@@ -354,6 +354,7 @@ def test_nurse_visit_vitals_log():
             "id": "nursing-book-1",
             "patient_id": "patient-uuid-1234",
             "assigned_nurse_id": "nurse-uuid-5678",
+            "service_type": "nurse_visit",
             "status": "in_progress",
         }
         mock_sb.table("bookings").select.return_value.eq.return_value.limit.return_value.execute.return_value = MagicMock(data=[mock_booking])

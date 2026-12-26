@@ -194,7 +194,16 @@ async def update_order_status(order_id: str, req: OrderStatusUpdate, current_use
         "status": req.status,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }).eq("id", order_id).execute()
-    return {"success": True, "message": "Order status updated", "status": req.status}
+
+    resp = {"success": True, "message": "Order status updated", "status": req.status}
+    if req.status == "delivered":
+        try:
+            from app.services.wallet_accrual import accrue_pharmacy_order_completion
+            resp["payout"] = accrue_pharmacy_order_completion(order_id, actor_id=current_user.get("sub"))
+        except Exception as accrual_err:
+            logger.error(f"Pharmacy wallet accrual failed for order {order_id}: {accrual_err}")
+            resp["payout"] = {"success": False, "wallet_credited": False, "error": str(accrual_err)}
+    return resp
 
 
 @router.get("/track/{order_id}")

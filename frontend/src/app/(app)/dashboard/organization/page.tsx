@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import DashboardProfile from "../components/DashboardProfile";
 import SampleIntakeQueue from "../components/SampleIntakeQueue";
 import LabTeamPanel from "../components/LabTeamPanel";
+import ProviderWalletPanel from "../components/ProviderWalletPanel";
 import DashboardShell from "../components/DashboardShell";
 import {
   BarChart3,
@@ -17,6 +18,7 @@ import {
   ClipboardList,
   User,
   DollarSign,
+  Wallet,
   Sparkles,
   UploadCloud,
   CheckCircle2,
@@ -800,11 +802,11 @@ export default function OrganizationDashboard() {
   // clinic has neither packages nor a sample workflow. Each type therefore gets
   // its own tab set and its own vocabulary.
   const TAB_MATRIX: Record<string, string[]> = {
-    diagnostic_center:    ["overview", "intake", "collectors", "branches", "pending", "services", "timings", "bookings", "profile"],
-    physiotherapy_center: ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
-    hospital:             ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
-    polyclinic:           ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "profile"],
-    clinic:               ["overview", "branches", "pending", "doctors", "services", "timings", "bookings", "profile"],
+    diagnostic_center:    ["overview", "intake", "collectors", "branches", "pending", "services", "timings", "bookings", "wallet", "profile"],
+    physiotherapy_center: ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "wallet", "profile"],
+    hospital:             ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "wallet", "profile"],
+    polyclinic:           ["overview", "branches", "pending", "doctors", "services", "packages", "timings", "bookings", "wallet", "profile"],
+    clinic:               ["overview", "branches", "pending", "doctors", "services", "timings", "bookings", "wallet", "profile"],
   };
 
   const servicesLabel = isDiagnosticCentre ? "Tests & Pricing" : "Services & Fees";
@@ -820,6 +822,7 @@ export default function OrganizationDashboard() {
     { id: "packages", label: `Packages (${orgPackages.length})`, icon: Package },
     { id: "timings", label: "Timings", icon: Clock },
     { id: "bookings", label: `Bookings${orgBookings.length > 0 ? ` (${orgBookings.length})` : ""}`, icon: ClipboardList },
+    { id: "wallet", label: "Wallet & Payouts", icon: Wallet },
     { id: "profile", label: "Profile Details", icon: User },
   ];
 
@@ -1260,6 +1263,15 @@ export default function OrganizationDashboard() {
           </div>
         )}
 
+        {/* ═══ WALLET & PAYOUTS TAB ═══ */}
+        {currentTab === "wallet" && (
+          <ProviderWalletPanel
+            roleLabel="organization"
+            title="Organization Wallet & Payout Ledger"
+            subtitle="Authoritative earnings from completed diagnostic reports and bookings, pending UPI QR verifications, queued settlements, and adjustments."
+          />
+        )}
+
         {/* ═══ SAMPLE INTAKE TAB (diagnostic centres only) ═══ */}
         {currentTab === "intake" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -1329,38 +1341,13 @@ export default function OrganizationDashboard() {
                 </div>
               </div>
 
-              {/* Ledger Summary Grid */}
-              <div className="cm-org-revenue-grid">
-                {/*
-                  Only gross revenue is shown, because only gross revenue is real:
-                  the backend sums it from actual booking prices
-                  (provider_management.py:1084). The payout and commission cards
-                  that used to sit here multiplied it by a hardcoded 0.85 / 0.15
-                  in the browser — no such split exists anywhere in the backend,
-                  and no settlement had run. A partner could have planned against
-                  a rate this screen invented. They return when settlement
-                  supplies real figures.
-                */}
-                <div className="cm-org-revenue-subcard">
-                  <div className="cm-org-revenue-subcard-label">Total Gross Revenue</div>
-                  <div className="cm-org-revenue-subcard-value">
-                    {typeof orgStats?.total_revenue === "number"
-                      ? `₹${orgStats.total_revenue.toFixed(2)}`
-                      : "—"}
-                  </div>
-                  <div className="cm-org-revenue-subcard-meta">Gross patient payments</div>
-                </div>
-
-                <div className="cm-org-revenue-subcard">
-                  <div className="cm-org-revenue-subcard-label">Payout &amp; commission</div>
-                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#ffffff", marginTop: 4 }}>
-                    Not yet settled
-                  </div>
-                  <div className="cm-org-revenue-subcard-meta">
-                    Your share and the platform fee appear here once your MOU rate is
-                    configured and the first settlement runs.
-                  </div>
-                </div>
+              {/* Authoritative Wallet Ledger (replaces hardcoded payout placeholder) */}
+              <div style={{ marginTop: 18, background: "white", borderRadius: 12, padding: 20 }}>
+                <ProviderWalletPanel
+                  roleLabel="organization"
+                  title="Organization Payout Wallet"
+                  subtitle="Real-time verified payouts, pending bank verifications, settlements, and adjustments from the platform ledger."
+                />
               </div>
             </div>
 

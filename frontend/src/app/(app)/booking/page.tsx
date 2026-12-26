@@ -901,7 +901,14 @@ function BookingPageContent() {
           // provider_id + slot_id (not PENDING_REVIEW).
           // Family member booking: if selected, use their address for dispatch
           family_member_id: selectedFamilyMember?.id || undefined,
-          payment_method: !payConfig.payments_enabled || paymentMethod === "test_bypass" ? "test_bypass" : paymentMethod === "cash" ? "cash_on_visit" : "online",
+          payment_method:
+            !payConfig.payments_enabled || paymentMethod === "test_bypass"
+              ? "test_bypass"
+              : paymentMethod === "cash"
+              ? "cash_on_visit"
+              : paymentMethod === "merchant_upi_qr"
+              ? "merchant_upi_qr"
+              : "online",
           // Collection coordinates for phlebotomist dispatch (home collection)
           collection_lat: (coords?.lat && coords.lat !== 0) ? coords.lat : undefined,
           collection_lng: (coords?.lng && coords.lng !== 0) ? coords.lng : undefined,
@@ -946,6 +953,17 @@ function BookingPageContent() {
           return;
         }
         if (payRes.redirected) return; // gateway page takes over; /payment/return confirms
+        if (payRes.paymentStatus === "qr_submitted_unverified") {
+          setBookingResult({
+            ...data.data,
+            status: payRes.bookingStatus || data.data?.status,
+            payment_status: "qr_submitted_unverified",
+            utr_number: payRes.utrNumber,
+            allow_immediate_access: payRes.allowImmediateAccess,
+          });
+          setStep(10);
+          return;
+        }
       }
 
       setBookingResult(data.data);
@@ -1000,8 +1018,19 @@ function BookingPageContent() {
       let createdBookingId = null;
       try {
         const now = new Date();
-        const yyyymmdd = now.toISOString().split("T")[0];
-        const hhmm = now.toTimeString().split(" ")[0].substring(0, 5);
+        // Format date and time strictly in IST (Asia/Kolkata) — never UTC toISOString()
+        const yyyymmdd = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Kolkata",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(now);
+        const hhmm = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Kolkata",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(now);
 
         const docHomeProviderId = bookingType === "home_doctor" && selectedDoctor
           ? (selectedDoctor.doctor_user_id || selectedDoctor.id || selectedDoctor.doctor_id || "on_demand")
@@ -1025,11 +1054,48 @@ function BookingPageContent() {
             collection_address: dispatchAddress.trim(),
             collection_lat: lat,
             collection_lng: lng,
+            payment_method:
+              !payConfig.payments_enabled || paymentMethod === "test_bypass"
+                ? "test_bypass"
+                : paymentMethod === "cash"
+                ? "cash_on_visit"
+                : paymentMethod === "merchant_upi_qr"
+                ? "merchant_upi_qr"
+                : "online",
           }),
         });
         if (bookingRes.ok) {
           const bData = await bookingRes.json();
           createdBookingId = bData.data?.id;
+          const payableDispatch = Number(bData.data?.total_price) || dispatchFee;
+          if (createdBookingId && payableDispatch > 0 && paymentMethod !== "cash" && payConfig.payments_enabled) {
+            const payRes = await settleBookingPayment({
+              bookingId: createdBookingId,
+              amount: payableDispatch,
+              description: `CallMedex Urgent Visit (${serviceTypeStr})`,
+              method: paymentMethod,
+              payConfig,
+              token,
+            });
+            if (!payRes.ok) {
+              setError(payRes.error || "Payment step did not complete.");
+              setLoading(false);
+              return;
+            }
+            if (payRes.redirected) return;
+            if (payRes.paymentStatus === "qr_submitted_unverified" && payRes.allowImmediateAccess === false) {
+              setBookingResult({
+                ...bData.data,
+                status: payRes.bookingStatus || "pending_payment",
+                payment_status: "qr_submitted_unverified",
+                utr_number: payRes.utrNumber,
+                allow_immediate_access: false,
+              });
+              setStep(10);
+              setLoading(false);
+              return;
+            }
+          }
         }
       } catch (e) {
         console.warn("Failed to log booking, proceeding with dispatch", e);
@@ -2968,8 +3034,18 @@ function BookingPageContent() {
         {step === 10 && bookingResult && (
           <div className="card" style={{ padding: 40, textAlign: "center" }}>
             <div style={{ fontSize: "3rem", marginBottom: 12 }}>🎉</div>
-            <h3 style={{ fontSize: "1.4rem", color: "#0f172a", fontWeight: 800, marginBottom: 8 }}>Booking Confirmed Successfully!</h3>
-            <p style={{ fontSize: "0.9rem", color: "#64748b", marginBottom: 24 }}>Your appointment has been registered on CallMedex.</p>
+            <h3 style={{ fontSize: "1.4rem", color: "#0f172a", fontWeight: 800, marginBottom: 8 }}>
+              {bookingResult.payment_status === "qr_submitted_unverified"
+                ? "Payment Submitted — Bank Verification Pending"
+                : "Booking Confirmed Successfully!"}
+            </h3>
+            <p style={{ fontSize: "0.9rem", color: "#64748b", marginBottom: 24 }}>
+              {bookingResult.payment_status === "qr_submitted_unverified"
+                ? bookingResult.allow_immediate_access === false
+                  ? "Your UTR has been recorded. Your booking will activate once our accounts team verifies the transfer against the bank statement."
+                  : "Your UTR has been recorded and is awaiting bank statement verification by our accounts team. You can proceed with your appointment now."
+                : "Your appointment has been registered on CallMedex."}
+            </p>
 
             <div style={{ backgroundColor: "#f8fafc", padding: 20, borderRadius: 12, border: "1px solid #e2e8f0", textAlign: "left", marginBottom: 24 }}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
@@ -2980,9 +3056,17 @@ function BookingPageContent() {
                 <span style={{ color: "#64748b" }}>Date & Time</span>
                 <span style={{ fontWeight: 700, color: "#0f172a" }}>{selectedDate || "Today"} at {formatSlotLabel(selectedSlot || "09:00")}</span>
               </div>
+              {bookingResult.utr_number && (
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                  <span style={{ color: "#64748b" }}>Submitted UTR</span>
+                  <span style={{ fontWeight: 700, color: "#0f4c5c" }}>{bookingResult.utr_number}</span>
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#64748b" }}>Amount Paid</span>
-                <span style={{ fontWeight: 800, color: "#059669" }}>₹{fee}</span>
+                <span style={{ color: "#64748b" }}>
+                  {bookingResult.payment_status === "qr_submitted_unverified" ? "Amount (Pending Bank Verification)" : "Amount Paid"}
+                </span>
+                <span style={{ fontWeight: 800, color: bookingResult.payment_status === "qr_submitted_unverified" ? "#b45309" : "#059669" }}>₹{fee}</span>
               </div>
             </div>
 

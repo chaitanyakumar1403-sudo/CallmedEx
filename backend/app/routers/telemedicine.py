@@ -393,7 +393,14 @@ async def start_consultation(
                 detail="This booking is not an online video consultation.",
             )
 
-        # Enforce upfront payment when testing bypass is off and live payments require it.
+        # Enforce merchant_qr_allow_immediate_access=False & pending_payment/rejected
+        # even when global require_upfront_payment is False, plus upfront payment when ON.
+        from app.services.payment_controls import is_booking_payment_access_allowed
+
+        access_ok, access_reason = is_booking_payment_access_allowed(booking)
+        if not access_ok:
+            raise HTTPException(status_code=402, detail=access_reason)
+
         controls = _get_payment_controls()
         payments_on = bool(controls.get("payments_enabled", True))
         bypass_on = bool(controls.get("testing_bypass_enabled", False))
@@ -401,10 +408,23 @@ async def start_consultation(
         upfront_required = bool((controls.get("require_upfront_payment") or {}).get(service_key, False))
         if payments_on and not bypass_on and upfront_required:
             pay_status = (booking.get("payment_status") or "").strip().lower()
-            if pay_status not in ("paid", "captured", "waived", "test_bypass"):
+            qr_access_allowed = (
+                pay_status == "qr_submitted_unverified"
+                and bool(controls.get("merchant_qr_enabled", False))
+                and bool(controls.get("merchant_qr_allow_immediate_access", True))
+            )
+            if pay_status not in ("paid", "captured", "waived", "test_bypass") and not qr_access_allowed:
                 raise HTTPException(
                     status_code=402,
-                    detail="Payment is required before starting this video consultation.",
+                    detail=(
+                        "Payment is awaiting bank verification by our accounts team before this video consultation can start."
+                        if pay_status == "qr_submitted_unverified"
+                        else (
+                            "Payment verification failed. Please retry payment before starting this video consultation."
+                            if pay_status == "payment_rejected"
+                            else "Payment is required before starting this video consultation."
+                        )
+                    ),
                 )
 
         if not is_provider_caller and timing.get("window_status") == "too_early" and not timing.get("can_join_now"):

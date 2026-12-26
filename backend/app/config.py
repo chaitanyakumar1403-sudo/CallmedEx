@@ -73,6 +73,12 @@ class Settings:
     PHONEPE_ENV: str = os.getenv("PHONEPE_ENV", "production" if os.getenv("APP_ENV", "development").lower() == "production" else "sandbox").lower()
     PHONEPE_WEBHOOK_USERNAME: str = os.getenv("PHONEPE_WEBHOOK_USERNAME", "")
     PHONEPE_WEBHOOK_PASSWORD: str = os.getenv("PHONEPE_WEBHOOK_PASSWORD", "")
+
+    # ─── Static Merchant UPI QR Two-Step Verification SLA & Abuse Guards ──
+    MERCHANT_QR_SLA_WARNING_HOURS: float = float(os.getenv("MERCHANT_QR_SLA_WARNING_HOURS", "2"))
+    MERCHANT_QR_SLA_CRITICAL_HOURS: float = float(os.getenv("MERCHANT_QR_SLA_CRITICAL_HOURS", "24"))
+    MERCHANT_QR_MAX_REJECTED_ATTEMPTS: int = int(os.getenv("MERCHANT_QR_MAX_REJECTED_ATTEMPTS", "5"))
+    MERCHANT_QR_REJECTED_GRACE_HOURS: float = float(os.getenv("MERCHANT_QR_REJECTED_GRACE_HOURS", "24"))
     ABDM_CLIENT_ID: str = os.getenv("ABDM_CLIENT_ID", "")
     ABDM_CLIENT_SECRET: str = os.getenv("ABDM_CLIENT_SECRET", "")
     ABDM_SANDBOX_URL: str = os.getenv(
@@ -130,6 +136,11 @@ class Settings:
     ]
     VERIFICATION_BUCKET: str = os.getenv("VERIFICATION_BUCKET", "verification-docs")
     REPORTS_BUCKET: str = os.getenv("REPORTS_BUCKET", "lab-reports")
+    # Dedicated symmetric encryption key for provider bank account numbers stored
+    # in public.provider_payout_accounts.account_number_enc (Fernet). If unset,
+    # the backend refuses to store or decrypt raw bank account numbers (UPI VPA
+    # remains usable without this key).
+    PAYOUT_ENCRYPTION_KEY: str = os.getenv("PAYOUT_ENCRYPTION_KEY", "")
 
     # ─── MediAssist AI Integration ─────────────────────────────────────
     # MediAssist AI owns OCR, AI report interpretation, and all WhatsApp

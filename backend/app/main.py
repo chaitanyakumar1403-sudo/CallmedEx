@@ -303,6 +303,8 @@ from app.routers import admin_verification
 app.include_router(admin_verification.router)
 app.include_router(payments.router)
 app.include_router(payments.wallet_router)
+from app.routers import finance
+app.include_router(finance.router)
 from app.routers import samples
 app.include_router(samples.router)
 from app.routers import lab_team

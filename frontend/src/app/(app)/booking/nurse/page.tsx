@@ -12,16 +12,20 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  CreditCard,
   HeartPulse,
   Repeat,
   ShieldCheck,
   Users,
-  Wallet,
   Zap,
 } from "lucide-react";
 
-import { gatewayAvailable, settleBookingPayment, type PlatformPaymentConfig } from "@/components/PaymentModeSelector";
+import {
+  PaymentModeSelector,
+  defaultLiveMethod,
+  settleBookingPayment,
+  usePaymentConfig,
+  type SelectedPaymentMethod,
+} from "@/components/PaymentModeSelector";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -82,21 +86,13 @@ interface FamilyMember {
   is_self?: boolean;
 }
 
-interface PaymentConfig {
-  payments_enabled: boolean;
-  testing_bypass_enabled: boolean;
-  online_razorpay_enabled: boolean;
-  cashfree_enabled?: boolean;
-  phonepe_enabled?: boolean;
-  cash_on_visit_enabled: boolean;
-  show_payment_options: boolean;
-  show_price_breakdown: boolean;
-  razorpay_configured?: boolean;
-  cashfree_configured?: boolean;
-  phonepe_configured?: boolean;
-  require_upfront_payment?: {
-    nurse_visit?: boolean;
-  };
+interface UnpaidHold {
+  bookingId: string;
+  totalAmount: number;
+  description: string;
+  holdExpiresAt: string | null;
+  error: string;
+  bookingData: NurseBookingResult;
 }
 
 interface BookingDispatchItem {
@@ -117,6 +113,8 @@ interface NurseBookingResult {
   all_candidates?: number | NearbyNursePreview[];
   days_count: number;
   dispatches?: BookingDispatchItem[];
+  status?: string;
+  payment_status?: string;
   message?: string;
 }
 
@@ -250,25 +248,6 @@ function formatShortDateLabel(dateStr: string): string {
   return d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
 }
 
-function loadRazorpayScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === "undefined") {
-      resolve(false);
-      return;
-    }
-    if ((window as unknown as { Razorpay?: unknown }).Razorpay) {
-      resolve(true);
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
 export default function NurseBookingPage() {
   const router = useRouter();
   const [step, setStep] = useState<number>(1);
@@ -303,16 +282,10 @@ export default function NurseBookingPage() {
   const [seriesDays, setSeriesDays] = useState<number>(5);
   const [notes, setNotes] = useState("");
 
-  // Step 4: Payment & Submission
-  const [payConfig, setPayConfig] = useState<PaymentConfig>({
-    payments_enabled: true,
-    testing_bypass_enabled: true,
-    online_razorpay_enabled: true,
-    cash_on_visit_enabled: true,
-    show_payment_options: true,
-    show_price_breakdown: true,
-  });
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cashfree" | "phonepe" | "cash" | "test_bypass">("razorpay");
+  // Step 4: Payment & Submission (shared PaymentModeSelector + hold retry/cancel)
+  const payConfig = usePaymentConfig();
+  const [paymentMethod, setPaymentMethod] = useState<SelectedPaymentMethod>("razorpay");
+  const [unpaidHold, setUnpaidHold] = useState<UnpaidHold | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   // The banner sits at the top of a long page; on phones a failed submit far
@@ -328,28 +301,23 @@ export default function NurseBookingPage() {
   const [patientOtp, setPatientOtp] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!payConfig.payments_enabled) return;
+    if (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured) {
+      setPaymentMethod((prev) => (prev === "razorpay" ? "test_bypass" : prev));
+      return;
+    }
+    if (!payConfig.testing_bypass_enabled && (!payConfig.online_razorpay_enabled || payConfig.razorpay_configured === false) && paymentMethod === "razorpay") {
+      setPaymentMethod(defaultLiveMethod(payConfig));
+    }
+  }, [payConfig, paymentMethod]);
+
+  useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     fetch(`${API_BASE}/api/nurse/services`)
       .then((r) => r.json())
       .then((data) => {
         if (data?.success && Array.isArray(data.services) && data.services.length > 0) {
           setServices(data.services);
-        }
-      })
-      .catch(() => {});
-
-    fetch(`${API_BASE}/api/payments/config`)
-      .then((r) => r.json())
-      .then((cfg) => {
-        if (cfg?.success) {
-          setPayConfig(cfg);
-          if (!cfg.payments_enabled || cfg.testing_bypass_enabled) {
-            setPaymentMethod(cfg.testing_bypass_enabled && !cfg.razorpay_configured ? "test_bypass" : "razorpay");
-          } else if (!cfg.online_razorpay_enabled) {
-            const live = (["cashfree", "phonepe"] as const).find((g) => gatewayAvailable(cfg, g));
-            if (live) setPaymentMethod(live);
-            else if (cfg.cash_on_visit_enabled) setPaymentMethod("cash");
-          }
         }
       })
       .catch(() => {});
@@ -495,6 +463,33 @@ export default function NurseBookingPage() {
     return false;
   }, [location, coverage, targetDate, todayStr, bookingMode, selectedSlot]);
 
+  const finalizeNurseDispatchTracking = useCallback(
+    async (data: NurseBookingResult, token: string) => {
+      if (data.booking_id) {
+        try {
+          const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (fbRes.ok) {
+            const fbData = await fbRes.json();
+            if (fbData?.dispatch_id) {
+              data.dispatch_id = fbData.dispatch_id;
+              data.dispatch_mode = fbData.assignment_mode === "advance" ? "advance_assign" : "urgent_radar";
+            }
+          }
+        } catch {
+          // Patient dashboard tracker picks it up
+        }
+      }
+      if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
+      if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
+      setUnpaidHold(null);
+      setBookingResult(data);
+      setStep(5);
+    },
+    []
+  );
+
   const handleConfirmAndBook = async () => {
     if (!selectedService || !location) return;
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -525,6 +520,8 @@ export default function NurseBookingPage() {
             ? "test_bypass"
             : paymentMethod === "cash"
             ? "cash_on_visit"
+            : paymentMethod === "merchant_upi_qr"
+            ? "merchant_upi_qr"
             : "online",
         notes,
       };
@@ -540,180 +537,141 @@ export default function NurseBookingPage() {
       const data = await res.json();
       if (!res.ok) {
         setError(data?.detail || "Could not create nursing visit booking.");
-        setSubmitting(false);
         return;
       }
 
-      if (data.requires_payment && (paymentMethod === "cashfree" || paymentMethod === "phonepe")) {
+      const amountDue = Number(data.total_amount || totalAmount);
+      const description = `CallMedex Home Nursing: ${selectedService.service_name} (${totalDays} day${totalDays > 1 ? "s" : ""})`;
+
+      if (data.requires_payment && amountDue > 0 && paymentMethod !== "cash" && payConfig.payments_enabled) {
         const payRes = await settleBookingPayment({
           bookingId: data.booking_id,
-          amount: data.total_amount || totalAmount,
-          description: `CallMedex Home Nursing: ${selectedService.service_name} (${totalDays} day${totalDays > 1 ? "s" : ""})`,
+          amount: amountDue,
+          description,
           method: paymentMethod,
-          payConfig: payConfig as PlatformPaymentConfig,
+          payConfig,
           token,
         });
         if (!payRes.ok) {
-          setError(payRes.error || "Payment was not completed.");
-          setSubmitting(false);
+          const msg = payRes.error || "Payment was not completed.";
+          setUnpaidHold({
+            bookingId: data.booking_id,
+            totalAmount: amountDue,
+            description,
+            holdExpiresAt: data.hold_expires_at || null,
+            error: msg,
+            bookingData: data,
+          });
+          setError(msg);
           return;
         }
         if (payRes.redirected) return;
-        try {
-          const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
-            headers: { Authorization: `Bearer ${token}` },
+        if (payRes.paymentStatus === "qr_submitted_unverified" && payRes.allowImmediateAccess === false) {
+          setUnpaidHold(null);
+          setBookingResult({
+            ...data,
+            status: "pending_payment",
+            payment_status: "qr_submitted_unverified",
+            message: payRes.message || "Payment Submitted — Bank Verification Pending.",
           });
-          if (fbRes.ok) {
-            const fbData = await fbRes.json();
-            if (fbData?.dispatch_id) {
-              data.dispatch_id = fbData.dispatch_id;
-              data.dispatch_mode = fbData.assignment_mode === "advance" ? "advance_assign" : "urgent_radar";
-            }
-          }
-        } catch {
-          // Dashboard tracker picks it up
+          setStep(5);
+          return;
         }
-        if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
-        if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
-        setBookingResult(data);
-        setStep(5);
+        await finalizeNurseDispatchTracking(data, token);
         return;
       }
 
-      if (data.requires_payment && paymentMethod === "razorpay") {
-        // In Testing Mode without live Razorpay keys, cleanly complete via server-verified test bypass
-        if (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured) {
-          const testRes = await fetch(`${API_BASE}/api/payments/test-confirm`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ booking_id: data.booking_id }),
-          });
-          const testData = await testRes.json();
-          if (testRes.ok && testData?.data?.verified) {
-            try {
-              const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
-                headers: { Authorization: `Bearer ${token}` },
-              });
-              if (fbRes.ok) {
-                const fbData = await fbRes.json();
-                if (fbData?.dispatch_id) {
-                  data.dispatch_id = fbData.dispatch_id;
-                  data.dispatch_mode = fbData.assignment_mode === "advance" ? "advance_assign" : "urgent_radar";
-                }
-              }
-            } catch {
-              // Fallback cleanly
-            }
-            if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
-            if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
-            setBookingResult(data);
-            setStep(5);
-            return;
-          }
-          setError(testData?.detail || "Test payment confirmation failed.");
-          setSubmitting(false);
-          return;
-        }
-        const orderRes = await fetch(`${API_BASE}/api/payments/create-order`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            booking_id: data.booking_id,
-            amount: data.total_amount || totalAmount,
-            description: `CallMedex Home Nursing: ${selectedService.service_name} (${totalDays} day${totalDays > 1 ? "s" : ""})`,
-          }),
-        });
-        const orderJson = await orderRes.json();
-        if (!orderRes.ok || !orderJson?.order) {
-          setError(
-            orderJson?.detail ||
-              "Online payment gateway is currently unavailable. Please choose 'Pay After Visit (Cash / UPI)' to proceed immediately."
-          );
-          setSubmitting(false);
-          return;
-        }
-
-        const order = orderJson.order;
-        const scriptOk = await loadRazorpayScript();
-        const RazorpayCtor = (window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void } }).Razorpay;
-        if (!scriptOk || !RazorpayCtor) {
-          setError("Unable to load Razorpay Checkout. You can select 'Pay After Visit' instead.");
-          setSubmitting(false);
-          return;
-        }
-
-        await new Promise<void>((resolve, reject) => {
-          const rzp = new RazorpayCtor({
-            key: order.key_id,
-            amount: order.amount_paise,
-            currency: order.currency || "INR",
-            name: "CallMedex Healthcare",
-            description: `${selectedService.service_name} (${totalDays} visit${totalDays > 1 ? "s" : ""})`,
-            order_id: order.razorpay_order_id,
-            handler: async (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-              try {
-                const verifyRes = await fetch(`${API_BASE}/api/payments/verify`, {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${token}`,
-                  },
-                  body: JSON.stringify({
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                  }),
-                });
-                const verifyData = await verifyRes.json();
-                if (verifyRes.ok && verifyData?.data?.verified) {
-                  try {
-                    const fbRes = await fetch(`${API_BASE}/api/dispatch/for-booking/${data.booking_id}`, {
-                      headers: { Authorization: `Bearer ${token}` },
-                    });
-                    if (fbRes.ok) {
-                      const fbData = await fbRes.json();
-                      if (fbData?.dispatch_id) {
-                        data.dispatch_id = fbData.dispatch_id;
-                        data.dispatch_mode = fbData.assignment_mode === "advance" ? "advance_assign" : "urgent_radar";
-                      }
-                    }
-                  } catch {
-                    // Fallback to Patient Dashboard
-                  }
-                  if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
-                  if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
-                  setBookingResult(data);
-                  setStep(5);
-                  resolve();
-                } else {
-                  reject(new Error(verifyData?.detail || "Payment verification failed."));
-                }
-              } catch (err) {
-                reject(err);
-              }
-            },
-            modal: {
-              ondismiss: () => reject(new Error("Payment cancelled before completion.")),
-            },
-            theme: { color: "#0F4C5C" },
-          });
-          rzp.open();
-        });
-      } else {
-        if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
-        if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
-        setBookingResult(data);
-        setStep(5);
-      }
+      if (data.dispatch_id) localStorage.setItem("activeDispatchId", data.dispatch_id);
+      if (data.booking_id) localStorage.setItem("activeBookingId", data.booking_id);
+      setUnpaidHold(null);
+      setBookingResult(data);
+      setStep(5);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to submit nursing booking.";
       setError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRetryHoldPayment = async () => {
+    if (!unpaidHold) return;
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    if (!token) {
+      router.push("/auth/login");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const payRes = await settleBookingPayment({
+        bookingId: unpaidHold.bookingId,
+        amount: unpaidHold.totalAmount,
+        description: unpaidHold.description,
+        method: paymentMethod,
+        payConfig,
+        token,
+      });
+      if (!payRes.ok) {
+        const msg = payRes.error || "Payment failed again.";
+        setUnpaidHold({ ...unpaidHold, error: msg });
+        setError(msg);
+        return;
+      }
+      if (payRes.redirected) return;
+      if (payRes.paymentStatus === "qr_submitted_unverified" && payRes.allowImmediateAccess === false) {
+        setUnpaidHold(null);
+        setBookingResult({
+          ...unpaidHold.bookingData,
+          status: "pending_payment",
+          payment_status: "qr_submitted_unverified",
+          message: payRes.message || "Payment Submitted — Bank Verification Pending.",
+        });
+        setStep(5);
+        return;
+      }
+      await finalizeNurseDispatchTracking(unpaidHold.bookingData, token);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Payment retry failed.";
+      setUnpaidHold({ ...unpaidHold, error: msg });
+      setError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelUnpaidHold = async () => {
+    if (!unpaidHold) return;
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    if (!token) {
+      router.push("/auth/login");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/nurse/bookings/${unpaidHold.bookingId}/cancel`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cancel_series: true,
+          reason: "Cancelled unpaid hold after payment failure",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data?.detail || "Could not cancel unpaid hold.");
+        return;
+      }
+      setUnpaidHold(null);
+      setError("");
+      if (location) {
+        await fetchCoverage(location.lat, location.lng, targetDate, location.city, selectedService?.id);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not cancel unpaid hold.");
     } finally {
       setSubmitting(false);
     }
@@ -1215,90 +1173,41 @@ export default function NurseBookingPage() {
                   </div>
                 </div>
 
-                {(payConfig.testing_bypass_enabled || !payConfig.payments_enabled) && (
-                  <div className="cm-nb-coverage">
+                <PaymentModeSelector
+                  serviceKey="nurse_visit"
+                  amount={totalAmount}
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                  config={payConfig}
+                />
+
+                {unpaidHold && (
+                  <div className="cm-nb-coverage cm-nb-coverage--empty" role="alert">
                     <div className="cm-nb-coverage__head">
-                      <strong>
-                        {!payConfig.payments_enabled
-                          ? "Payments Waived by Platform Admin (Pilot / Testing Mode)"
-                          : "Testing Mode Active — Payment Options Displayed Without Real Charge"}
-                      </strong>
+                      <strong>Payment incomplete — slot held temporarily</strong>
                       <span className="cm-nurse-series-tag">
-                        {payConfig.razorpay_configured ? "Razorpay Test/Live Ready" : "Simulated Checkout Active"}
+                        Ref: {unpaidHold.bookingId.slice(0, 8).toUpperCase()} · Due: ₹{unpaidHold.totalAmount}
                       </span>
                     </div>
-                  </div>
-                )}
-
-                {payConfig.show_payment_options && payConfig.payments_enabled && (
-                  <div className="cm-nb-pay-grid">
-                    {payConfig.online_razorpay_enabled && (
+                    <p className="cm-nb-card__sub">{unpaidHold.error}</p>
+                    <div className="cm-nb-actions">
                       <button
                         type="button"
-                        onClick={() => setPaymentMethod("razorpay")}
-                        aria-pressed={paymentMethod === "razorpay"}
-                        className={paymentMethod === "razorpay" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                        disabled={submitting}
+                        onClick={handleRetryHoldPayment}
+                        className="cm-btn cm-btn--primary cm-btn--sm"
                       >
-                        <strong>
-                          <CreditCard size={16} /> Pay Online (Razorpay)
-                        </strong>
-                        <p className="cm-nb-card__sub">
-                          {payConfig.testing_bypass_enabled && !payConfig.razorpay_configured
-                            ? "UPI, Card, NetBanking · Simulates instant checkout while in Testing Mode"
-                            : "UPI, Card, NetBanking · Dispatches nearby nurse immediately after verification"}
-                        </p>
+                        Retry Payment (₹{unpaidHold.totalAmount})
                       </button>
-                    )}
-
-                    {(["cashfree", "phonepe"] as const)
-                      .filter((g) => gatewayAvailable(payConfig as PlatformPaymentConfig, g))
-                      .map((g) => (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => setPaymentMethod(g)}
-                          aria-pressed={paymentMethod === g}
-                          className={paymentMethod === g ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
-                        >
-                          <strong>
-                            <CreditCard size={16} /> {g === "cashfree" ? "Pay Online (Cashfree)" : "Pay with PhonePe"}
-                          </strong>
-                          <p className="cm-nb-card__sub">UPI, Card, NetBanking · Dispatches nurse after verified payment</p>
-                        </button>
-                      ))}
-
-                    {payConfig.cash_on_visit_enabled &&
-                      (!payConfig.require_upfront_payment?.nurse_visit || payConfig.testing_bypass_enabled) && (
                       <button
                         type="button"
-                        onClick={() => setPaymentMethod("cash")}
-                        aria-pressed={paymentMethod === "cash"}
-                        className={paymentMethod === "cash" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
+                        disabled={submitting}
+                        onClick={handleCancelUnpaidHold}
+                        className="cm-btn cm-btn--secondary cm-btn--sm"
                       >
-                        <strong>
-                          <Wallet size={16} /> Pay After Visit (Cash / UPI)
-                        </strong>
-                        <p className="cm-nb-card__sub">
-                          Dispatches nearby nurse now · Pay directly at your doorstep after completion
-                        </p>
+                        Cancel Unpaid Hold
                       </button>
-                    )}
-
-                    {payConfig.testing_bypass_enabled && (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod("test_bypass")}
-                        aria-pressed={paymentMethod === "test_bypass"}
-                        className={paymentMethod === "test_bypass" ? "cm-nb-pay-card cm-nb-pay-card--active" : "cm-nb-pay-card"}
-                      >
-                        <strong>
-                          <CheckCircle2 size={16} /> Test Mode Confirm (Zero Charge)
-                        </strong>
-                        <p className="cm-nb-card__sub">
-                          Admin Testing Bypass ON · Marks test_bypass paid and triggers full dispatch immediately
-                        </p>
-                      </button>
-                    )}
+                    </div>
                   </div>
                 )}
 
@@ -1310,25 +1219,23 @@ export default function NurseBookingPage() {
                   >
                     Back
                   </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={handleConfirmAndBook}
-                    className="cm-btn cm-btn--primary"
-                  >
-                    <Bell size={16} />
-                    {submitting
-                      ? "Confirming & Dispatching…"
-                      : !payConfig.payments_enabled || paymentMethod === "test_bypass"
-                      ? "Confirm Test Booking & Dispatch Nurse"
-                      : paymentMethod === "cashfree" || paymentMethod === "phonepe"
-                      ? `Pay ₹${totalAmount} & Dispatch Nurse`
-                      : paymentMethod === "razorpay"
-                      ? payConfig.testing_bypass_enabled && !payConfig.razorpay_configured
-                        ? `Simulate ₹${totalAmount} Payment & Dispatch Nurse`
-                        : `Pay ₹${totalAmount} & Dispatch Nurse`
-                      : "Confirm & Dispatch Nurse"}
-                  </button>
+                  {!unpaidHold && (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleConfirmAndBook}
+                      className="cm-btn cm-btn--primary"
+                    >
+                      <Bell size={16} />
+                      {submitting
+                        ? "Confirming & Dispatching…"
+                        : !payConfig.payments_enabled || paymentMethod === "test_bypass"
+                        ? "Confirm Test Booking & Dispatch Nurse"
+                        : paymentMethod === "cash"
+                        ? "Confirm & Dispatch Nurse"
+                        : `Pay ₹${totalAmount} & Dispatch Nurse`}
+                    </button>
+                  )}
                 </div>
               </section>
             )}

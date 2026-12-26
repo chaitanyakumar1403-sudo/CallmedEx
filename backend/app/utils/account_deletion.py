@@ -21,6 +21,7 @@ PROTECTED_RETENTION_TABLES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("physio_session_logs", ("patient_id", "physio_user_id")),
     ("payment_refunds", ("patient_id",)),
     ("provider_commission_receivables", ("provider_user_id",)),
+    ("provider_payout_accounts", ("provider_user_id",)),
 )
 
 PROVIDER_ONLINE_TABLES: tuple[str, ...] = (
@@ -84,7 +85,8 @@ def check_protected_retention_records(supabase_client: Any, user_id: str) -> Dic
 
     for table_name, cols in PROTECTED_RETENTION_TABLES:
         try:
-            q = supabase_client.table(table_name).select("id")
+            pk_col = "provider_user_id" if table_name == "provider_payout_accounts" else "id"
+            q = supabase_client.table(table_name).select(pk_col)
             if len(cols) > 1:
                 expr = ",".join(f"{col}.eq.{user_id}" for col in cols)
                 res = q.or_(expr).execute()

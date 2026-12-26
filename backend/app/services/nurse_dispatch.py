@@ -13,6 +13,7 @@ Handles:
 """
 import asyncio
 import logging
+import math
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -36,9 +37,67 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 URGENT_LOOKAHEAD_MINUTES = 90
 ADVANCE_OFFER_WINDOW_MINUTES = 30
+PENDING_PAYMENT_HOLD_MINUTES = 15
 FULL_TIME_NURSE_RADIUS_KM = FULL_TIME_PHLEBO_RADIUS_KM  # 20 km
 PART_TIME_NURSE_RADIUS_KM = DEFAULT_SEARCH_RADIUS_KM     # 15 km
 CITY_FALLBACK_RADIUS_KM = 35.0
+CLOSED_DISPATCH_STATUSES = frozenset({
+    "cancelled", "completed", "no_provider", "needs_manual_assignment",
+    "expired", "slot_rejected", "no_show",
+})
+
+
+class NurseServiceError(ValueError):
+    """Domain error carrying an HTTP status code while staying ValueError-compatible."""
+
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def _is_stale_pending_payment(booking: dict, ref_utc: Optional[datetime] = None) -> bool:
+    """True when a `pending_payment` (or unpaid `pending`) nursing hold has expired."""
+    st = (booking.get("status") or "").lower()
+    if st not in ("pending_payment", "pending"):
+        return False
+    if st == "pending" and (booking.get("payment_status") or "").lower() != "pending":
+        return False
+    created = booking.get("created_at")
+    if not created:
+        return False
+    try:
+        c_dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+        if c_dt.tzinfo is None:
+            c_dt = c_dt.replace(tzinfo=timezone.utc)
+        now = ref_utc or datetime.now(timezone.utc)
+        return (now - c_dt).total_seconds() >= PENDING_PAYMENT_HOLD_MINUTES * 60
+    except Exception:
+        return False
+
+
+def _unlisted_nurse_ids(user_ids: List[str]) -> set:
+    """Batch-check provider_settings.is_listed = False; fail closed on DB outage."""
+    if not user_ids or not supabase:
+        return set()
+    try:
+        rows = _rows(
+            supabase.table("provider_settings")
+            .select("provider_user_id, is_listed")
+            .in_("provider_user_id", list({u for u in user_ids if u}))
+            .execute()
+        )
+        return {
+            r["provider_user_id"]
+            for r in rows
+            if r.get("provider_user_id") and r.get("is_listed") is False
+        }
+    except Exception as e:
+        logger.error(f"provider_settings visibility lookup failed for nurses: {e}")
+        raise NurseServiceError(
+            "Could not verify nurse directory visibility. Please retry.",
+            status_code=503,
+        )
 
 # Legacy short service IDs mapped cleanly onto canonical NURSE_MASTER_CATALOG entries
 LEGACY_SERVICE_ALIASES: Dict[str, Dict[str, Any]] = {
@@ -176,15 +235,20 @@ def _load_verified_nurses() -> List[dict]:
     if not nurse_rows:
         return []
 
-    uids = [n["user_id"] for n in nurse_rows if n.get("user_id")]
+    uids = list({n["user_id"] for n in nurse_rows if n.get("user_id")})
     if not uids:
         return []
+
+    unlisted = _unlisted_nurse_ids(uids)
 
     users_by_id: Dict[str, dict] = {}
     try:
         u_rows = _rows(
             supabase.table("users")
-            .select("id, full_name, mobile, email, role, city, district, address, pincode, is_active")
+            .select(
+                "id, full_name, mobile, email, owner_email, registrant_role, role, "
+                "city, district, address, pincode, is_active, registration_status"
+            )
             .in_("id", uids)
             .execute()
         )
@@ -211,10 +275,12 @@ def _load_verified_nurses() -> List[dict]:
     enriched: List[dict] = []
     for n in nurse_rows:
         uid = n.get("user_id")
-        if not uid:
+        if not uid or uid in unlisted:
             continue
         u = users_by_id.get(uid) or {}
         if u and u.get("is_active") is False:
+            continue
+        if u and (u.get("registration_status") or "").lower() == "suspended":
             continue
         if u and (u.get("role") or "").lower() not in ("", "nurse"):
             continue
@@ -707,7 +773,7 @@ class NurseDispatchService:
         repeat_frequency: str = "daily",  # "daily" | "alternate_days"
         family_member_id: Optional[str] = None,
         notes: str = "",
-        payment_method: str = "online",   # "online" | "cash_on_visit"
+        payment_method: str = "online",   # "online" | "cash_on_visit" | "test_bypass" | "merchant_upi_qr"
     ) -> dict:
         if not supabase:
             raise RuntimeError("Database connection unavailable")
@@ -757,33 +823,59 @@ class NurseDispatchService:
         total_amount = round(unit_price * days_count, 2)
         dur_mins = int(svc.get("duration_minutes") or 45)
 
-        # Resolve family member address if chosen
-        resolved_lat, resolved_lng = float(patient_lat), float(patient_lng)
+        def _validate_coords(lat_val: float, lng_val: float) -> Tuple[float, float]:
+            try:
+                fl_lat = float(lat_val)
+                fl_lng = float(lng_val)
+            except (TypeError, ValueError):
+                raise NurseServiceError("Valid numeric doorstep coordinates are required.", status_code=422)
+            if not (math.isfinite(fl_lat) and math.isfinite(fl_lng)):
+                raise NurseServiceError("Valid finite doorstep coordinates are required.", status_code=422)
+            if not (-90.0 <= fl_lat <= 90.0 and -180.0 <= fl_lng <= 180.0):
+                raise NurseServiceError("Coordinates are out of valid latitude/longitude range.", status_code=422)
+            if fl_lat == 0.0 and fl_lng == 0.0:
+                raise NurseServiceError("Please pin your actual doorstep location on the map.", status_code=422)
+            return fl_lat, fl_lng
+
+        # Validate patient-submitted coordinates immediately
+        resolved_lat, resolved_lng = _validate_coords(patient_lat, patient_lng)
         resolved_addr = patient_address
         resolved_city = city or (patient_address_details or {}).get("city") or ""
         resolved_district = district or ""
+
+        # Verify family_member_id belongs strictly to patient_id (fail closed with 403/503)
         if family_member_id:
             try:
                 fm = _rows(
                     supabase.table("family_members")
-                    .select("address, city, district, lat, lng")
+                    .select("id, user_id, address, city, district, lat, lng")
                     .eq("id", family_member_id)
                     .eq("user_id", patient_id)
                     .limit(1)
                     .execute()
                 )
-                if fm and fm[0]:
-                    fm_row = fm[0]
-                    if fm_row.get("lat") and fm_row.get("lng"):
-                        resolved_lat, resolved_lng = float(fm_row["lat"]), float(fm_row["lng"])
-                    if fm_row.get("address"):
-                        resolved_addr = fm_row["address"]
-                    if fm_row.get("city"):
-                        resolved_city = fm_row["city"]
-                    if fm_row.get("district"):
-                        resolved_district = fm_row["district"]
-            except Exception:
-                pass
+            except Exception as fm_err:
+                logger.error(f"family_members verification failed for {family_member_id}: {fm_err}")
+                raise NurseServiceError("Could not verify selected family member. Please retry.", status_code=503)
+            if not fm:
+                raise NurseServiceError("Selected family member does not belong to your account.", status_code=403)
+            fm_row = fm[0]
+            if fm_row.get("lat") is not None and fm_row.get("lng") is not None:
+                fm_lat, fm_lng = float(fm_row["lat"]), float(fm_row["lng"])
+                if fm_lat != 0.0 or fm_lng != 0.0:
+                    resolved_lat, resolved_lng = _validate_coords(fm_lat, fm_lng)
+            if fm_row.get("address"):
+                resolved_addr = fm_row["address"]
+            if fm_row.get("city"):
+                resolved_city = fm_row["city"]
+            if fm_row.get("district"):
+                resolved_district = fm_row["district"]
+
+        # Hard-lock test_bypass OFF in production before touching coverage/DB
+        from app.services.payment_controls import PaymentControlsService, is_production_env
+
+        if payment_method == "test_bypass" and is_production_env():
+            raise NurseServiceError("Test payment bypass is permanently disabled in production.", status_code=403)
 
         # Pre-check registered nurse pool
         all_verified = await asyncio.to_thread(_load_verified_nurses)
@@ -801,12 +893,13 @@ class NurseDispatchService:
             }
 
         # Enforce Platform Admin payment & testing bypass toggles from platform_settings
-        from app.services.payment_controls import PaymentControlsService
-
         pay_controls = PaymentControlsService.get_controls()
         payments_on = bool(pay_controls.get("payments_enabled", True))
-        bypass_on = bool(pay_controls.get("testing_bypass_enabled", False))
+        bypass_on = (not is_production_env()) and bool(pay_controls.get("testing_bypass_enabled", False))
         online_on = bool(pay_controls.get("online_razorpay_enabled", True))
+        cashfree_on = bool(pay_controls.get("cashfree_enabled", False))
+        phonepe_on = bool(pay_controls.get("phonepe_enabled", False))
+        merchant_qr_on = bool(pay_controls.get("merchant_qr_enabled", False))
         cash_on = bool(pay_controls.get("cash_on_visit_enabled", True))
         upfront_required = bool(
             (pay_controls.get("require_upfront_payment") or {}).get("nurse_visit", False)
@@ -818,21 +911,27 @@ class NurseDispatchService:
             pay_status = "waived"
         elif payment_method == "test_bypass":
             if not bypass_on:
-                raise ValueError("Test payment bypass is disabled by Platform Admin.")
+                raise NurseServiceError("Test payment bypass is disabled by Platform Admin.", status_code=403)
             is_pay_now = False
             initial_booking_status = "confirmed"
             pay_status = "test_bypass"
-        elif payment_method == "online":
-            if not online_on:
-                raise ValueError("Online payment is currently disabled by Platform Admin.")
+        elif payment_method == "merchant_upi_qr":
+            if not merchant_qr_on:
+                raise NurseServiceError("Merchant UPI QR payment is currently disabled by Platform Admin.", status_code=400)
             is_pay_now = True
-            initial_booking_status = "pending"
+            initial_booking_status = "pending_payment"
+            pay_status = "pending"
+        elif payment_method == "online":
+            if not (online_on or cashfree_on or phonepe_on or merchant_qr_on):
+                raise NurseServiceError("Online payment is currently disabled by Platform Admin.", status_code=400)
+            is_pay_now = True
+            initial_booking_status = "pending_payment"
             pay_status = "pending"
         else:
             if not cash_on:
-                raise ValueError("Pay After Visit (Cash/UPI) is currently disabled by Platform Admin.")
+                raise NurseServiceError("Pay After Visit (Cash/UPI) is currently disabled by Platform Admin.", status_code=400)
             if upfront_required and not bypass_on:
-                raise ValueError("Upfront online payment is required for Home Nursing visits.")
+                raise NurseServiceError("Upfront online payment is required for Home Nursing visits.", status_code=400)
             is_pay_now = False
             initial_booking_status = "confirmed"
             pay_status = "pay_on_visit"
@@ -840,92 +939,117 @@ class NurseDispatchService:
         created_bookings: List[dict] = []
         created_dispatches: List[dict] = []
 
-        for idx in range(days_count):
-            visit_date = (start_date_obj + timedelta(days=idx * step_days)).strftime("%Y-%m-%d")
-            # Day 1 may be urgent (<1 hr); subsequent days in a series are always scheduled advance slots
-            day_is_urgent = (idx == 0 and is_urgent)
-            day_hhmm = effective_hhmm if not day_is_urgent else now_ist.strftime("%H:%M")
+        try:
+            for idx in range(days_count):
+                visit_date = (start_date_obj + timedelta(days=idx * step_days)).strftime("%Y-%m-%d")
+                # Day 1 may be urgent (<1 hr); subsequent days in a series are always scheduled advance slots
+                day_is_urgent = (idx == 0 and is_urgent)
+                day_hhmm = effective_hhmm if not day_is_urgent else now_ist.strftime("%H:%M")
 
-            slot_id = f"nurse|{visit_date}|{'NOW' if day_is_urgent else day_hhmm}|{svc['id']}"
-            slot_start_iso = f"{visit_date}T{day_hhmm}:00+05:30"
-            end_dt = datetime.fromisoformat(slot_start_iso) + timedelta(minutes=dur_mins)
-            slot_end_iso = end_dt.isoformat()
+                slot_id = f"nurse|{visit_date}|{'NOW' if day_is_urgent else day_hhmm}|{svc['id']}"
+                slot_start_iso = f"{visit_date}T{day_hhmm}:00+05:30"
+                end_dt = datetime.fromisoformat(slot_start_iso) + timedelta(minutes=dur_mins)
+                slot_end_iso = end_dt.isoformat()
 
-            # Duplicate guard: identical patient + live nurse slot + service
-            try:
-                dup = _rows(
-                    supabase.table("bookings")
-                    .select("*")
-                    .eq("patient_id", patient_id)
-                    .eq("slot_id", slot_id)
-                    .eq("service_type", "nurse_visit")
-                    .not_.in_("status", ["cancelled", "slot_rejected", "completed"])
-                    .limit(1)
-                    .execute()
-                )
-                if dup:
-                    if idx == 0:
-                        return {
-                            "success": True,
-                            "duplicate_suppressed": True,
-                            "message": "You already have an active nursing booking for this time slot.",
-                            "booking_id": dup[0]["id"],
-                            "booking_ids": [dup[0]["id"]],
-                            "total_amount": total_amount,
-                            "payment_method": payment_method,
-                            "requires_payment": False,
-                        }
+                # Duplicate guard: identical patient + live nurse slot + service (ignore expired & stale holds)
+                try:
+                    dup = _rows(
+                        supabase.table("bookings")
+                        .select("*")
+                        .eq("patient_id", patient_id)
+                        .eq("slot_id", slot_id)
+                        .eq("service_type", "nurse_visit")
+                        .not_.in_("status", ["cancelled", "slot_rejected", "expired", "completed"])
+                        .limit(1)
+                        .execute()
+                    )
+                    if dup and not _is_stale_pending_payment(dup[0], now_utc):
+                        if idx == 0:
+                            is_hold = (
+                                dup[0].get("status") in ("pending_payment", "pending")
+                                and (dup[0].get("payment_status") or "").lower() == "pending"
+                            )
+                            return {
+                                "success": True,
+                                "duplicate_suppressed": True,
+                                "message": "You already have an active nursing booking for this time slot.",
+                                "booking_id": dup[0]["id"],
+                                "booking_ids": [dup[0]["id"]],
+                                "status": dup[0].get("status"),
+                                "total_amount": total_amount,
+                                "payment_method": payment_method,
+                                "requires_payment": is_hold,
+                            }
+                        continue
+                except Exception:
+                    pass
+
+                b_id = str(uuid.uuid4())
+                addr_tag = f"\nCollection address: {resolved_addr}" if resolved_addr else ""
+                series_tag = f" (Day {idx + 1} of {days_count})" if days_count > 1 else ""
+                full_notes = f"{svc['service_name']}{series_tag}" + (f" — {notes}" if notes else "") + addr_tag
+
+                booking_row = {
+                    "id": b_id,
+                    "patient_id": patient_id,
+                    "provider_id": None,
+                    "provider_type": "nurse",
+                    "service_type": "nurse_visit",
+                    "service_subtype": svc["id"],
+                    "booking_kind": "nurse_visit",
+                    "consultation_mode": "home_visit",
+                    "slot_id": slot_id,
+                    "slot_start": slot_start_iso,
+                    "slot_end": slot_end_iso,
+                    "collection_date": visit_date,
+                    "collection_lat": resolved_lat,
+                    "collection_lng": resolved_lng,
+                    "collection_address": resolved_addr,
+                    "collection_city": resolved_city,
+                    "collection_district": resolved_district,
+                    "total_price": unit_price,
+                    "final_amount": unit_price,
+                    "payment_method": payment_method,
+                    "payment_status": pay_status,
+                    "priority": "urgent" if day_is_urgent else "normal",
+                    "status": initial_booking_status,
+                    "notes": full_notes,
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }
+                if series_id:
+                    booking_row["series_id"] = series_id
+                    booking_row["series_day"] = idx + 1
+                    booking_row["series_total_days"] = days_count
+
+                inserted = await asyncio.to_thread(_safe_insert_booking, booking_row)
+                created_bookings.append(inserted)
+        except Exception as ins_err:
+            # Compensating rollback: remove or cancel Sessions 1..k-1 so no orphan series rows linger
+            for prev_b in created_bookings:
+                prev_id = prev_b.get("id")
+                if not prev_id:
                     continue
-            except Exception:
-                pass
-
-            b_id = str(uuid.uuid4())
-            addr_tag = f"\nCollection address: {resolved_addr}" if resolved_addr else ""
-            series_tag = f" (Day {idx + 1} of {days_count})" if days_count > 1 else ""
-            full_notes = f"{svc['service_name']}{series_tag}" + (f" — {notes}" if notes else "") + addr_tag
-
-            booking_row = {
-                "id": b_id,
-                "patient_id": patient_id,
-                "provider_id": None,
-                "provider_type": "nurse",
-                "service_type": "nurse_visit",
-                "service_subtype": svc["id"],
-                "booking_kind": "nurse_visit",
-                "consultation_mode": "home_visit",
-                "slot_id": slot_id,
-                "slot_start": slot_start_iso,
-                "slot_end": slot_end_iso,
-                "collection_date": visit_date,
-                "collection_lat": resolved_lat,
-                "collection_lng": resolved_lng,
-                "collection_address": resolved_addr,
-                "collection_city": resolved_city,
-                "collection_district": resolved_district,
-                "total_price": unit_price,
-                "final_amount": unit_price,
-                "payment_method": payment_method,
-                "payment_status": pay_status,
-                "priority": "urgent" if day_is_urgent else "normal",
-                "status": initial_booking_status,
-                "notes": full_notes,
-                "created_at": now_iso,
-                "updated_at": now_iso,
-            }
-            if series_id:
-                booking_row["series_id"] = series_id
-                booking_row["series_day"] = idx + 1
-                booking_row["series_total_days"] = days_count
-
-            inserted = await asyncio.to_thread(_safe_insert_booking, booking_row)
-            created_bookings.append(inserted)
+                try:
+                    supabase.table("bookings").delete().eq("id", prev_id).execute()
+                except Exception:
+                    try:
+                        supabase.table("bookings").update({
+                            "status": "cancelled",
+                            "notes": ((prev_b.get("notes") or "") + "\n[Rollback] Series insert failed mid-loop.").strip(),
+                            "updated_at": datetime.now(timezone.utc).isoformat(),
+                        }).eq("id", prev_id).execute()
+                    except Exception as rb_err:
+                        logger.error(f"Series rollback failed for nurse booking {prev_id}: {rb_err}")
+            logger.error(f"create_nurse_booking series loop failed (rolled back {len(created_bookings)} row(s)): {ins_err}")
+            raise
 
         if not created_bookings:
             raise RuntimeError("Could not create nursing booking")
 
-        # For Cash on Visit, trigger dispatch immediately.
-        # For Online payment, dispatch triggers after Razorpay /verify succeeds
-        # (via trigger_dispatches_for_nurse_bookings).
+        # For Cash on Visit / Waiver / Test Bypass, trigger dispatch immediately.
+        # For Online payment, dispatch triggers after payment verify succeeds
+        # (via activate_paid_nurse_bookings).
         preferred_nurse_id: Optional[str] = None
         if not is_pay_now:
             preferred_nurse_id, created_dispatches = await NurseDispatchService.dispatch_bookings(
@@ -943,6 +1067,11 @@ class NurseDispatchService:
 
         primary_b = created_bookings[0]
         primary_d = created_dispatches[0] if created_dispatches else {}
+        hold_expires_at = (
+            (now_utc + timedelta(minutes=PENDING_PAYMENT_HOLD_MINUTES)).isoformat()
+            if is_pay_now
+            else None
+        )
 
         return {
             "success": True,
@@ -950,6 +1079,8 @@ class NurseDispatchService:
             "booking_ids": [b["id"] for b in created_bookings],
             "series_id": series_id,
             "days_count": len(created_bookings),
+            "status": initial_booking_status,
+            "hold_expires_at": hold_expires_at,
             "unit_price": unit_price,
             "total_amount": round(unit_price * len(created_bookings), 2),
             "payment_method": payment_method,
@@ -961,7 +1092,7 @@ class NurseDispatchService:
             "assigned_nurse_name": primary_d.get("assigned_nurse_name"),
             "service": svc,
             "message": (
-                f"Booking created — complete ₹{total_amount:.0f} payment to notify nurses."
+                f"Slot held for {PENDING_PAYMENT_HOLD_MINUTES} minutes — complete ₹{total_amount:.0f} payment to notify nurses."
                 if is_pay_now
                 else (
                     f"Urgent radar sent to {primary_d.get('all_candidates', 0)} nearby nurse(s)!"
@@ -1074,8 +1205,15 @@ class NurseDispatchService:
         return preferred_nurse_id, dispatches_out
 
     @staticmethod
-    async def activate_paid_nurse_bookings(booking_id: str) -> None:
-        """Called after Razorpay payment succeeds to confirm & dispatch a booking (or full series)."""
+    async def activate_paid_nurse_bookings(
+        booking_id: str,
+        target_payment_status: str = "paid",
+    ) -> None:
+        """Called after payment capture (or UTR submission with immediate access) to confirm & dispatch a booking (or full series).
+
+        Pass `target_payment_status='qr_submitted_unverified'` so Merchant UPI QR
+        submissions never falsely mark a booking as 'paid'.
+        """
         if not supabase:
             return
         try:
@@ -1093,6 +1231,7 @@ class NurseDispatchService:
                 return
 
             now_iso = datetime.now(timezone.utc).isoformat()
+            eff_pay_status = target_payment_status if target_payment_status in ("paid", "qr_submitted_unverified") else "paid"
             series_id = primary.get("series_id")
             if series_id:
                 series_rows = _rows(
@@ -1107,21 +1246,38 @@ class NurseDispatchService:
 
             to_dispatch = []
             for b in series_rows:
-                try:
-                    supabase.table("bookings").update({
-                        "status": "confirmed",
-                        "payment_status": "paid",
-                        "updated_at": now_iso,
-                    }).eq("id", b["id"]).execute()
-                    b["status"] = "confirmed"
-                    b["payment_status"] = "paid"
-                except Exception:
-                    pass
-                # Check if dispatch already exists
+                st = (b.get("status") or "").lower()
+                if st in ("cancelled", "expired", "completed"):
+                    continue
+                cur_pay = (b.get("payment_status") or "").lower()
+                was_paid_confirmed = (st == "confirmed" and cur_pay in ("paid", eff_pay_status))
+                if not was_paid_confirmed:
+                    next_pay = "paid" if cur_pay == "paid" else eff_pay_status
+                    try:
+                        upd_res = (
+                            supabase.table("bookings")
+                            .update({
+                                "status": "confirmed",
+                                "payment_status": next_pay,
+                                "updated_at": now_iso,
+                            })
+                            .eq("id", b["id"])
+                            .not_.in_("status", ["cancelled", "expired", "completed"])
+                            .execute()
+                        )
+                        if not _rows(upd_res):
+                            continue
+                        b["status"] = "confirmed"
+                        b["payment_status"] = next_pay
+                    except Exception as upd_err:
+                        logger.warning(f"Failed updating paid nurse booking {b['id']}: {upd_err}")
+                        continue
+                # Ignore closed dispatches (cancelled/expired/etc.) when checking for an active dispatch
                 existing_d = _rows(
                     supabase.table("dispatch_requests")
                     .select("id")
                     .eq("booking_id", b["id"])
+                    .not_.in_("status", list(CLOSED_DISPATCH_STATUSES))
                     .limit(1)
                     .execute()
                 )

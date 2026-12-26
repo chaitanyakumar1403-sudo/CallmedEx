@@ -7,6 +7,7 @@ import uuid
 import hmac
 import hashlib
 import logging
+from urllib.parse import quote
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 from app.config import settings
@@ -46,6 +47,22 @@ def _get_razorpay_client():
 
 
 class PaymentService:
+
+    @staticmethod
+    def build_upi_intent_uri(
+        upi_id: str,
+        merchant_name: str,
+        amount: float,
+        order_ref: str,
+        note: str = "",
+    ) -> str:
+        """Build an NPCI-compatible `upi://pay?...` deep link with strict %20 encoding."""
+        pa = quote((upi_id or "").strip(), safe="@._-")
+        pn = quote((merchant_name or "CallMedex").strip()[:80], safe="")
+        am = f"{round(float(amount), 2):.2f}"
+        tr = quote((order_ref or "").strip()[:35], safe="-_")
+        tn = quote((note or f"CallMedex {order_ref}").strip()[:60], safe="")
+        return f"upi://pay?pa={pa}&pn={pn}&am={am}&cu=INR&tr={tr}&tn={tn}"
 
     @staticmethod
     def signature_is_valid(order_id, payment_id, signature, secret) -> bool:
@@ -508,6 +525,19 @@ class PaymentService:
                             ).result(timeout=15)
                     except RuntimeError:
                         asyncio.run(PhysioDispatchService.activate_paid_physio_bookings(booking_id))
+                elif b_meta and b_meta[0].get("service_type") == "home_collection":
+                    import asyncio
+                    from concurrent.futures import ThreadPoolExecutor
+                    from app.routers.bookings import activate_home_collection_booking
+                    try:
+                        asyncio.get_running_loop()
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            pool.submit(
+                                asyncio.run,
+                                activate_home_collection_booking(booking_id),
+                            ).result(timeout=15)
+                    except RuntimeError:
+                        asyncio.run(activate_home_collection_booking(booking_id))
             except Exception as e:
                 logger.error(f"Failed to update booking {booking_id}: {e}")
 
@@ -563,36 +593,116 @@ class PaymentService:
             return []
 
     @staticmethod
-    def get_provider_earnings(provider_id: str, limit: int = 20) -> Dict[str, Any]:
-        """Get earnings summary and recent transactions for a provider."""
+    def get_provider_earnings(provider_id: str, limit: int = 50) -> Dict[str, Any]:
+        """Get authoritative earnings summary aligned with `WalletService.get_summary`.
+
+        - Computes totals across ALL verified real-money rows (NO `limit=20` truncation).
+        - Strictly excludes `test_bypass`, `waived`, `cash`, `cash_on_visit`,
+          `pay_on_visit`, `verification_pending`, `rejected`, `failed`, `created`,
+          and `refunded` rows from earnings totals.
+        - Raises `WalletLedgerError` on database errors so callers surface HTTP 503
+          instead of returning fake ₹0.
+        """
+        from app.services.wallet import WalletLedgerError, WalletService, _fetch_all_rows
+        from app.services.wallet_accrual import is_cash_payment, is_test_or_waived_payment
+
         if not supabase:
-            return {"total_earned": 0, "pending_settlement": 0, "transactions": []}
+            return {
+                "total_earned": 0.0,
+                "settled": 0.0,
+                "pending_settlement": 0.0,
+                "available_to_settle": 0.0,
+                "pending_bank_verification": 0.0,
+                "pending_payout_queued": 0.0,
+                "cash_commission_owed": 0.0,
+                "balance": 0.0,
+                "lifetime_earned": 0.0,
+                "lifetime_paid": 0.0,
+                "on_hold": False,
+                "hold_reason": "",
+                "platform_fee_pct": 20.0,
+                "transaction_count": 0,
+                "transactions": [],
+            }
+
+        wallet_summary = WalletService.get_summary(provider_id, limit=limit)
 
         try:
-            # Get all captured payments for this provider
-            result = (
+            all_payments = _fetch_all_rows(
                 supabase.table("payments")
-                .select("id, amount, provider_payout, platform_fee, status, description, created_at")
+                .select("*")
                 .eq("provider_id", provider_id)
                 .in_("status", ["captured", "settled"])
                 .order("created_at", desc=True)
-                .limit(limit)
-                .execute()
             )
+        except Exception as exc:
+            logger.error(f"Could not fetch provider payments for {provider_id}: {exc}")
+            raise WalletLedgerError("Unable to load provider payment history right now. Please retry.") from exc
 
-            transactions = result.data or []
-            total_earned = sum(t.get("provider_payout", 0) for t in transactions)
-            settled = sum(t.get("provider_payout", 0) for t in transactions if t["status"] == "settled")
+        verified_payments = [
+            p for p in all_payments
+            if not is_test_or_waived_payment(p) and not is_cash_payment(p)
+        ]
 
-            return {
-                "total_earned": round(total_earned, 2),
-                "settled": round(settled, 2),
-                "pending_settlement": round(total_earned - settled, 2),
-                "transactions": transactions,
+        payments_total = round(sum(float(p.get("provider_payout") or 0) for p in verified_payments), 2)
+        payments_settled = round(
+            sum(
+                float(p.get("provider_payout") or 0)
+                for p in verified_payments
+                if str(p.get("status") or "").strip().lower() == "settled"
+            ),
+            2,
+        )
+
+        # Align headline summary directly with authoritative wallet ledger when credited;
+        # fallback to verified captured/settled payments total if ledger has no entries yet.
+        has_wallet_entries = (
+            float(wallet_summary.get("lifetime_earned") or 0) > 0
+            or float(wallet_summary.get("settled_amount") or 0) > 0
+            or bool(wallet_summary.get("transactions"))
+        )
+        total_earned = round(float(wallet_summary["lifetime_earned"]), 2) if has_wallet_entries else payments_total
+        settled = round(float(wallet_summary["settled_amount"]), 2) if has_wallet_entries else payments_settled
+        pending_settlement = (
+            round(float(wallet_summary["available_to_settle"]), 2)
+            if has_wallet_entries
+            else round(max(0.0, payments_total - payments_settled), 2)
+        )
+
+        safe_limit = max(1, min(int(limit or 50), 200))
+        tx_out = [
+            {
+                "id": t.get("id"),
+                "amount": t.get("amount"),
+                "provider_payout": t.get("provider_payout"),
+                "platform_fee": t.get("platform_fee"),
+                "status": t.get("status"),
+                "gateway": t.get("gateway"),
+                "payment_method": t.get("payment_method"),
+                "description": t.get("description"),
+                "booking_id": t.get("booking_id"),
+                "created_at": t.get("created_at"),
             }
-        except Exception as e:
-            logger.warning(f"Could not fetch earnings: {e}")
-            return {"total_earned": 0, "pending_settlement": 0, "transactions": []}
+            for t in verified_payments[:safe_limit]
+        ]
+
+        return {
+            "total_earned": total_earned,
+            "settled": settled,
+            "pending_settlement": pending_settlement,
+            "available_to_settle": round(float(wallet_summary.get("available_to_settle") or 0), 2),
+            "pending_bank_verification": round(float(wallet_summary.get("pending_bank_verification") or 0), 2),
+            "pending_payout_queued": round(float(wallet_summary.get("pending_payout_queued") or 0), 2),
+            "cash_commission_owed": round(float(wallet_summary.get("cash_commission_owed") or 0), 2),
+            "balance": round(float(wallet_summary.get("balance") or 0), 2),
+            "lifetime_earned": round(float(wallet_summary.get("lifetime_earned") or 0), 2),
+            "lifetime_paid": round(float(wallet_summary.get("lifetime_paid") or 0), 2),
+            "on_hold": bool(wallet_summary.get("on_hold")),
+            "hold_reason": wallet_summary.get("hold_reason") or "",
+            "platform_fee_pct": float(wallet_summary.get("platform_fee_pct") or 20.0),
+            "transaction_count": len(verified_payments),
+            "transactions": tx_out,
+        }
 
     # ─── Razorpay Webhook (HMAC-SHA256, fail-closed, idempotent) ─────────
 
@@ -861,6 +971,104 @@ class PaymentService:
 
         payment = PaymentService._find_captured_payment_for_booking(booking)
         if not payment:
+            # Check if there is an unverified Merchant UPI QR submission waiting in queue.
+            pending_qr_rows = (
+                supabase.table("payments")
+                .select("*")
+                .eq("booking_id", booking_id)
+                .eq("status", "verification_pending")
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            ).data or []
+            if not pending_qr_rows and booking.get("series_id"):
+                sibs = (
+                    supabase.table("bookings")
+                    .select("id")
+                    .eq("series_id", booking["series_id"])
+                    .execute()
+                ).data or []
+                sib_ids = [s["id"] for s in sibs if s.get("id")]
+                if sib_ids:
+                    pending_qr_rows = (
+                        supabase.table("payments")
+                        .select("*")
+                        .in_("booking_id", sib_ids)
+                        .eq("status", "verification_pending")
+                        .order("created_at", desc=True)
+                        .limit(1)
+                        .execute()
+                    ).data or []
+
+            if pending_qr_rows:
+                pq = pending_qr_rows[0]
+                now_iso = datetime.now(timezone.utc).isoformat()
+                # CRITICAL REAL-MONEY SAFETY:
+                # NEVER silently flip a verification_pending QR payment to 'rejected'
+                # on cancellation — if funds actually arrived on the bank statement,
+                # Accounts MUST still see it in the active Pending Verification queue
+                # so it can be verified straight into a `manual_pending` refund (never
+                # swallowed and never crediting the provider wallet).
+                upd_payload = {
+                    "cancelled_while_pending": True,
+                    "updated_at": now_iso,
+                }
+                for _ in range(2):
+                    try:
+                        supabase.table("payments").update(upd_payload).eq(
+                            "id", pq["id"]
+                        ).eq("status", "verification_pending").execute()
+                        break
+                    except Exception as flag_err:
+                        if "cancelled_while_pending" in str(flag_err).lower() and "cancelled_while_pending" in upd_payload:
+                            upd_payload.pop("cancelled_while_pending", None)
+                            continue
+                        logger.warning(f"Could not flag cancelled_while_pending on QR payment {pq['id']}: {flag_err}")
+                        break
+                try:
+                    existing_alerts = (
+                        supabase.table("ops_alerts")
+                        .select("id")
+                        .eq("entity_type", "payment")
+                        .eq("entity_id", pq["id"])
+                        .eq("alert_type", "merchant_qr_cancelled_unverified")
+                        .eq("status", "open")
+                        .limit(1)
+                        .execute()
+                    ).data or []
+                    if not existing_alerts:
+                        from app.services.ops_alerts import OpsAlertService
+                        OpsAlertService.create_alert(
+                            alert_type="merchant_qr_cancelled_unverified",
+                            entity_type="payment",
+                            entity_id=pq["id"],
+                            severity="warning",
+                            details={
+                                "booking_id": booking_id,
+                                "utr_number": pq.get("utr_number"),
+                                "amount": float(pq.get("amount") or 0),
+                                "reason": reason or "Cancelled before UTR verification",
+                                "action_required": (
+                                    "Booking cancelled while UTR pending. Verify on bank statement: "
+                                    "if funds arrived, click Verify Received (routes to manual_pending refund, zero provider credit); "
+                                    "if no funds arrived, reject with 'cancelled_no_funds'."
+                                ),
+                            },
+                        )
+                except Exception:
+                    pass
+                return {
+                    "success": True,
+                    "skipped": True,
+                    "gateway": "merchant_upi_qr",
+                    "payment_id": pq["id"],
+                    "payment_status": "verification_pending",
+                    "cancelled_while_pending": True,
+                    "reason": "unverified_qr_flagged_check_bank",
+                    "manual_check_required": True,
+                    "amount": 0.0,
+                }
+
             return {
                 "success": True,
                 "skipped": True,
@@ -893,7 +1101,7 @@ class PaymentService:
                 .select("*")
                 .eq("payment_id", payment_id)
                 .eq("booking_id", booking_id)
-                .in_("status", ["initiated", "processing", "completed"])
+                .in_("status", ["initiated", "processing", "completed", "manual_pending"])
                 .limit(1)
                 .execute()
             ).data or []
@@ -926,7 +1134,7 @@ class PaymentService:
                 supabase.table("payment_refunds")
                 .select("amount, status")
                 .eq("payment_id", payment_id)
-                .in_("status", ["initiated", "processing", "completed"])
+                .in_("status", ["initiated", "processing", "completed", "manual_pending"])
                 .execute()
             ).data or []
             already_refunded = round(sum(float(r.get("amount") or 0) for r in prior_all), 2)
@@ -970,11 +1178,11 @@ class PaymentService:
             "payment_id": payment_id,
             "booking_id": booking_id,
             "patient_id": booking.get("patient_id") or payment.get("patient_id"),
-            "gateway": gateway if gateway in ("razorpay", "cashfree", "phonepe") else "razorpay",
+            "gateway": gateway if gateway in ("razorpay", "cashfree", "phonepe", "merchant_upi_qr") else "razorpay",
             "gateway_refund_id": None,
             "amount": refund_amount,
             "reason": clean_reason,
-            "status": "initiated",
+            "status": "manual_pending" if gateway == "merchant_upi_qr" else "initiated",
             "created_at": now,
             "updated_at": now,
         }
@@ -982,9 +1190,44 @@ class PaymentService:
             supabase.table("payment_refunds").insert(refund_row).execute()
         except Exception as ins_err:
             if "23505" in str(ins_err) or "duplicate key" in str(ins_err).lower():
-                return {"success": True, "duplicate": True, "status": "initiated", "amount": refund_amount}
+                return {"success": True, "duplicate": True, "status": refund_row["status"], "amount": refund_amount}
             logger.error(f"Could not insert payment_refunds row for booking {booking_id}: {ins_err}")
             return {"success": False, "status": "failed", "error": "Could not record refund request"}
+
+        # Static Bank Merchant UPI QR payments have NO gateway API — NEVER call
+        # Razorpay/Cashfree/PhonePe SDKs; alert Accounts Staff for manual bank/UPI refund!
+        if gateway == "merchant_upi_qr":
+            try:
+                from app.services.ops_alerts import OpsAlertService
+                OpsAlertService.create_alert(
+                    alert_type="manual_upi_qr_refund_required",
+                    entity_type="payment_refund",
+                    entity_id=refund_id,
+                    severity="critical",
+                    details={
+                        "booking_id": booking_id,
+                        "payment_id": payment_id,
+                        "utr_number": payment.get("utr_number"),
+                        "payer_upi_id": payment.get("payer_upi_id"),
+                        "amount": refund_amount,
+                        "fee_amount": fee_amount,
+                        "reason": clean_reason,
+                    },
+                )
+            except Exception as al_err:
+                logger.error(f"Could not create manual UPI QR refund alert for {booking_id}: {al_err}")
+            return {
+                "success": True,
+                "manual_refund_required": True,
+                "refund_id": refund_id,
+                "payment_id": payment_id,
+                "booking_id": booking_id,
+                "gateway": "merchant_upi_qr",
+                "gateway_refund_id": None,
+                "amount": refund_amount,
+                "fee_amount": fee_amount,
+                "status": "manual_pending",
+            }
 
         # Execute upstream gateway refund honestly
         gw_refund_id: Optional[str] = None

@@ -1888,8 +1888,8 @@ class PhysioDispatchService:
         if not provider_id and norm_mode != "home_visit":
             raise ValidationRuleError("provider_id is required for online and in-person physiotherapy bookings.")
 
-        if payment_method not in ("online", "cash_on_visit", "test_bypass"):
-            raise ValidationRuleError("Invalid payment_method. Use online, cash_on_visit, or test_bypass.")
+        if payment_method not in ("online", "cash_on_visit", "test_bypass", "merchant_upi_qr"):
+            raise ValidationRuleError("Invalid payment_method. Use online, cash_on_visit, merchant_upi_qr, or test_bypass.")
 
         sessions_count = max(1, min(30, int(repeat_sessions or 1)))
         ist_now_dt = now_ist()
@@ -2048,6 +2048,9 @@ class PhysioDispatchService:
         payments_on = bool(pay_controls.get("payments_enabled", True))
         bypass_on = (not is_production_env()) and bool(pay_controls.get("testing_bypass_enabled", False))
         online_on = bool(pay_controls.get("online_razorpay_enabled", True))
+        cashfree_on = bool(pay_controls.get("cashfree_enabled", False))
+        phonepe_on = bool(pay_controls.get("phonepe_enabled", False))
+        merchant_qr_on = bool(pay_controls.get("merchant_qr_enabled", False))
         cash_on = bool(pay_controls.get("cash_on_visit_enabled", True))
         upfront_required = bool((pay_controls.get("require_upfront_payment") or {}).get("therapy", False))
 
@@ -2061,8 +2064,14 @@ class PhysioDispatchService:
             is_pay_now = False
             initial_status = "confirmed"
             pay_status = "test_bypass"
+        elif payment_method == "merchant_upi_qr":
+            if not merchant_qr_on:
+                raise ValidationRuleError("Merchant UPI QR payment is currently disabled by Platform Admin.")
+            is_pay_now = True
+            initial_status = "pending_payment"
+            pay_status = "pending"
         elif payment_method == "online":
-            if not online_on:
+            if not (online_on or cashfree_on or phonepe_on or merchant_qr_on):
                 raise ValidationRuleError("Online payment is currently disabled by Platform Admin.")
             is_pay_now = True
             initial_status = "pending_payment"
@@ -2423,8 +2432,15 @@ class PhysioDispatchService:
         return dispatches_out
 
     @staticmethod
-    async def activate_paid_physio_bookings(booking_id: str) -> dict:
-        """Idempotently confirm pending_payment booking(s) (single or series) and raise dispatches/alerts."""
+    async def activate_paid_physio_bookings(
+        booking_id: str,
+        target_payment_status: str = "paid",
+    ) -> dict:
+        """Idempotently confirm pending_payment booking(s) (single or series) and raise dispatches/alerts.
+
+        Pass `target_payment_status='qr_submitted_unverified'` when activating via
+        static Merchant UPI QR UTR submission so the booking is NEVER falsely marked 'paid'.
+        """
         if not supabase:
             return {"success": False, "activated_count": 0, "message": "Database unavailable"}
 
@@ -2450,22 +2466,34 @@ class PhysioDispatchService:
         now_iso = datetime.now(timezone.utc).isoformat()
         to_activate: List[dict] = []
         mode = normalize_mode(primary.get("consultation_mode") or "home_visit")
+        eff_pay_status = target_payment_status if target_payment_status in ("paid", "qr_submitted_unverified") else "paid"
 
         for b in series_rows:
             st = (b.get("status") or "").lower()
             if st in ("cancelled", "expired", "completed"):
                 continue
-            was_paid_confirmed = (st == "confirmed" and (b.get("payment_status") or "").lower() == "paid")
+            cur_pay = (b.get("payment_status") or "").lower()
+            was_paid_confirmed = (st == "confirmed" and cur_pay in ("paid", eff_pay_status))
 
             if not was_paid_confirmed:
+                # Never downgrade an already verified 'paid' booking back to 'qr_submitted_unverified'.
+                next_pay = "paid" if cur_pay == "paid" else eff_pay_status
                 supabase.table("bookings").update({
                     "status": "confirmed",
-                    "payment_status": "paid",
+                    "payment_status": next_pay,
                     "updated_at": now_iso,
                 }).eq("id", b["id"]).execute()
                 b["status"] = "confirmed"
-                b["payment_status"] = "paid"
-                _record_booking_history(b["id"], st, "confirmed", "payment_capture", "Payment captured; booking confirmed.")
+                b["payment_status"] = next_pay
+                _record_booking_history(
+                    b["id"],
+                    st,
+                    "confirmed",
+                    "payment_capture" if next_pay == "paid" else "merchant_qr_utr_submit",
+                    "Payment captured; booking confirmed."
+                    if next_pay == "paid"
+                    else "UTR submitted (unverified); booking activated pending bank verification.",
+                )
 
             if mode == "home_visit":
                 existing_d = _rows(
@@ -2724,19 +2752,21 @@ class PhysioDispatchService:
                 "message": "Booking was already cancelled.",
             }
 
-        # Initiate refunds automatically for eligible paid bookings (idempotent & fail-honest).
+        # Initiate refunds automatically for eligible paid bookings (idempotent & fail-honest),
+        # and flag unverified Merchant UPI QR submissions so Accounts verifies bank receipts.
         # Never rolls back a cancellation if an upstream payment gateway fails.
         refund_results: List[dict] = []
         from app.services.payment import PaymentService
         for b, policy in transitioned_cancellable:
-            if float(policy.get("refund_eligible_amount") or 0) > 0:
+            b_pay_st = (b.get("payment_status") or "").lower()
+            if float(policy.get("refund_eligible_amount") or 0) > 0 or b_pay_st == "qr_submitted_unverified":
                 try:
                     rf = PaymentService.initiate_refund(
                         booking_id=b["id"],
                         reason=clean_reason,
                         actor_id=actor_user_id,
                         actor_role=effective_role,
-                        cancel_fee_override=float(policy.get("fee_amount") or 0),
+                        cancel_fee_override=float(policy.get("fee_amount") or 0) if b_pay_st == "paid" else 0.0,
                     )
                     refund_results.append(rf)
                 except Exception as rf_err:
