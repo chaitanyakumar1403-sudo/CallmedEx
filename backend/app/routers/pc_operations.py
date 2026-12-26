@@ -34,16 +34,31 @@ from app.services.processing_center import create_canonical_report_job_for_sampl
 from app.services.report_submission import submit_report_job_to_mediassist
 from app.services.samples import validate_sample_transition
 from app.services.storage import StorageService
+from app.services.wallet import _fetch_all_rows
 from app.utils.db_helpers import _rows
+from app.utils.personas import is_test_persona
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/pc", tags=["Processing Center Operations"])
 
-REJECTION_CODES = {
-    "wrong_tube", "barcode_missing", "label_missing", "broken_tube",
-    "leaking_tube", "hemolyzed", "insufficient_sample", "other",
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+REJECTION_LABELS = {
+    "wrong_tube": "Wrong tube type",
+    "barcode_missing": "Barcode missing",
+    "label_missing": "Label missing",
+    "broken_tube": "Broken tube",
+    "leaking_tube": "Leaking tube",
+    "hemolyzed": "Hemolyzed sample",
+    "insufficient_sample": "Insufficient sample volume",
+    "other": "Rejected during intake inspection",
 }
+REJECTION_CODES = set(REJECTION_LABELS.keys())
+
+CLOSED_BOOKING_STATUSES = {"cancelled", "expired", "slot_rejected", "no_show"}
+DONE_SAMPLE_STATUSES = {"report_ready", "delivered", "completed"}
+PENDING_RECEIPT_STATUSES = ("pending_collection", "collected", "in_transit", "handover_requested")
 
 
 def _first(result) -> dict:
@@ -53,6 +68,189 @@ def _first(result) -> dict:
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _now_ist() -> datetime:
+    return datetime.now(timezone.utc).astimezone(_IST)
+
+
+def _parse_iso_dt(raw: Optional[str]) -> Optional[datetime]:
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+def _ist_date_str(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-" and "T" not in s[:11]:
+        return s[:10]
+    dt = _parse_iso_dt(s)
+    if dt is not None:
+        return dt.astimezone(_IST).strftime("%Y-%m-%d")
+    if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+        return s[:10]
+    return None
+
+
+def _fetch_bookings_map(booking_ids: List[str]) -> Dict[str, dict]:
+    """Batch-load parent booking metadata for samples without PostgREST URL blow-up."""
+    unique_ids = [bid for bid in dict.fromkeys(booking_ids) if bid]
+    if not unique_ids or not supabase:
+        return {}
+    out: Dict[str, dict] = {}
+    for i in range(0, len(unique_ids), 200):
+        chunk = unique_ids[i : i + 200]
+        try:
+            rows = _rows(
+                supabase.table("bookings")
+                .select("id, status, collection_date, slot_start, payment_status, created_at")
+                .in_("id", chunk)
+                .execute()
+            )
+            for r in rows:
+                if r.get("id"):
+                    out[r["id"]] = r
+        except Exception as exc:
+            logger.warning(f"Could not batch-load parent bookings for PC view: {exc}")
+    return out
+
+
+def _enrich_sample_tests_map(sample_ids: List[str]) -> Dict[str, List[str]]:
+    """Resolve test names from sample_tests -> booking_tests -> home_services."""
+    unique_ids = [sid for sid in dict.fromkeys(sample_ids) if sid]
+    if not unique_ids or not supabase:
+        return {}
+    sample_tests_map: Dict[str, List[str]] = {}
+    try:
+        st_rows = _rows(
+            supabase.table("sample_tests")
+            .select("sample_id, booking_test_id")
+            .in_("sample_id", unique_ids)
+            .execute()
+        )
+        bt_ids = list({st["booking_test_id"] for st in st_rows if st.get("booking_test_id")})
+        bt_map: Dict[str, dict] = {}
+        if bt_ids:
+            bt_rows = _rows(
+                supabase.table("booking_tests")
+                .select("id, home_service_id")
+                .in_("id", bt_ids)
+                .execute()
+            )
+            hs_ids = list({bt["home_service_id"] for bt in bt_rows if bt.get("home_service_id")})
+            hs_map: Dict[str, dict] = {}
+            if hs_ids:
+                hs_rows = _rows(
+                    supabase.table("home_services")
+                    .select("id, name, code")
+                    .in_("id", hs_ids)
+                    .execute()
+                )
+                hs_map = {h["id"]: h for h in hs_rows}
+            bt_map = {bt["id"]: hs_map.get(bt.get("home_service_id", ""), {}) for bt in bt_rows}
+        for st in st_rows:
+            svc = bt_map.get(st.get("booking_test_id", ""), {})
+            label = svc.get("name") or svc.get("code", "")
+            if label:
+                sample_tests_map.setdefault(st["sample_id"], []).append(label)
+    except Exception as exc:
+        logger.warning(f"Could not enrich PC samples with test names: {exc}")
+    return sample_tests_map
+
+
+def _is_parent_booking_closed(booking: Optional[dict]) -> bool:
+    if not booking:
+        return False
+    b_status = str(booking.get("status") or "").strip().lower()
+    if b_status in CLOSED_BOOKING_STATUSES:
+        return True
+    if b_status == "pending_payment":
+        pay_status = str(booking.get("payment_status") or "").strip().lower()
+        if pay_status != "qr_submitted_unverified":
+            return True
+    return False
+
+
+def _is_active_expected_sample(
+    sample: dict,
+    booking: Optional[dict],
+    today_ist: str,
+    now_utc: Optional[datetime] = None,
+) -> tuple[bool, str]:
+    """Classify a sample for live queue & capacity accounting.
+
+    Returns (is_active_expected, bucket) where bucket is one of:
+      'active' | 'stale_uncollected' | 'cancelled_expired' | 'rejected' | 'completed'
+    """
+    status = str(sample.get("status") or "").strip().lower()
+    if status == "cancelled":
+        return False, "cancelled_expired"
+    if status == "rejected":
+        return False, "rejected"
+    if status in DONE_SAMPLE_STATUSES:
+        return False, "completed"
+
+    if _is_parent_booking_closed(booking):
+        return False, "cancelled_expired"
+
+    if status == "pending_collection":
+        now_ref = now_utc or datetime.now(timezone.utc)
+        col_date = (
+            _ist_date_str(booking.get("collection_date")) or _ist_date_str(booking.get("slot_start"))
+            if booking else None
+        )
+        if col_date:
+            if col_date < today_ist:
+                return False, "stale_uncollected"
+            return True, "active"
+        # Unscheduled booking or sample without collection_date:
+        # keep only if created today IST or within the active 24h window.
+        ref_raw = sample.get("created_at") or (booking.get("created_at") if booking else None)
+        ref_dt = _parse_iso_dt(ref_raw)
+        if ref_dt is not None:
+            ref_ist_day = ref_dt.astimezone(_IST).strftime("%Y-%m-%d")
+            age_secs = (now_ref - ref_dt).total_seconds()
+            if ref_ist_day < today_ist and age_secs > 86400:
+                return False, "stale_uncollected"
+        return True, "active"
+
+    return True, "active"
+
+
+def _sample_target_date_ist(sample: dict, booking: Optional[dict], today_ist: str) -> str:
+    if booking:
+        d = _ist_date_str(booking.get("collection_date")) or _ist_date_str(booking.get("slot_start"))
+        if d:
+            return d
+    return _ist_date_str(sample.get("created_at")) or today_ist
+
+
+def _build_tube_breakdown(samples_list: List[dict], tube_map: Dict[str, dict]) -> List[dict]:
+    tube_counts: Dict[str, int] = {}
+    for s in samples_list:
+        code = s.get("expected_tube_type_code") or "unknown"
+        tube_counts[code] = tube_counts.get(code, 0) + 1
+    out = []
+    for code, count in sorted(tube_counts.items(), key=lambda x: -x[1]):
+        info = tube_map.get(code, {})
+        out.append({
+            "tube_type_code": code,
+            "name": info.get("name", code),
+            "cap_colour": info.get("cap_colour", ""),
+            "count": count,
+        })
+    return out
 
 
 def _log_event(
@@ -78,23 +276,41 @@ def _log_event(
 # ─── Queue tiles ──────────────────────────────────────────────────────────
 
 @router.get("/queue")
-async def queue_summary(staff: dict = Depends(get_current_pc_staff)):
-    """Capacity & queue tiles for the dashboard.
+async def queue_summary(
+    scope: str = Query(default="today"),
+    staff: dict = Depends(get_current_pc_staff),
+):
+    """Capacity & queue tiles for the dashboard (strictly IST Asia/Kolkata).
 
-    Returns today's and tomorrow's expected booking volumes with tube counts
-    by type, so the centre knows what is coming before the courier arrives.
+    Separates live active tubes from cancelled/expired/past-date ghost rows so
+    Daily Capacity and Expected Tubes by Type reflect only real workload.
     """
-    centre_id = staff["processing_center_id"]
-    today = date.today().isoformat()
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    scope_raw = scope if isinstance(scope, str) else "today"
+    scope_norm = (scope_raw or "today").strip().lower()
+    if scope_norm == "all":
+        scope_norm = "upcoming"
+    if scope_norm not in ("today", "tomorrow", "upcoming"):
+        raise HTTPException(400, "scope must be one of: today, tomorrow, upcoming.")
 
-    # All samples for this centre
-    all_samples = _rows(
+    centre_id = staff["processing_center_id"]
+    now_utc = datetime.now(timezone.utc)
+    now_ist = now_utc.astimezone(_IST)
+    today_ist = now_ist.date().isoformat()
+    tomorrow_ist = (now_ist.date() + timedelta(days=1)).isoformat()
+
+    # Paginate so PostgREST's 1,000-row cap never truncates counts.
+    all_samples = _fetch_all_rows(
         supabase.table("samples")
-        .select("id, status, expected_tube_type_code, booking_id, created_at")
+        .select(
+            "id, status, expected_tube_type_code, booking_id, created_at, "
+            "updated_at, collected_at, received_at, verified_at, "
+            "report_uploaded_at, report_delivered_at"
+        )
         .eq("processing_center_id", centre_id)
-        .execute()
     )
+
+    # Batch-load parent booking metadata for ghost-tube & date scoping.
+    bookings_map = _fetch_bookings_map([s.get("booking_id") for s in all_samples if s.get("booking_id")])
 
     # Centre info for capacity
     centre_row = _first(
@@ -114,89 +330,158 @@ async def queue_summary(staff: dict = Depends(get_current_pc_staff)):
     )
     tube_map = {t["code"]: t for t in tube_types}
 
-    # All report_jobs for this centre
-    all_jobs = _rows(
+    # Paginate report_jobs for this centre (optional MediAssist pipeline)
+    all_jobs = _fetch_all_rows(
         supabase.table("report_jobs")
-        .select("id, status, created_at")
+        .select("id, sample_id, status, created_at")
         .eq("processing_center_id", centre_id)
-        .execute()
     ) if supabase else []
 
-    # 10 Laboratory Workflow Widgets (100% DB-driven)
-    # `collected` was missing here, so a tube the collector had already
-    # barcoded at the patient's door counted in no tile at all — the centre
-    # could not see that a run existed until someone scanned it at intake.
-    pending_receipt = len([
-        s for s in all_samples
-        if s.get("status") in
-        ("pending_collection", "collected", "in_transit", "handover_requested")
-    ])
-    # Split out so the dashboard can distinguish "not collected yet" from
-    # "collected and on its way to us".
-    in_hand_of_collector = len([s for s in all_samples if s.get("status") == "collected"])
-    in_transit_to_centre = len([
-        s for s in all_samples if s.get("status") in ("in_transit", "handover_requested")
-    ])
-    received_cnt = len([s for s in all_samples if s.get("status") == "received"])
-    verification_queue = received_cnt
-    verified_cnt = len([s for s in all_samples if s.get("status") in ("verified", "batched", "sent_to_lab")])
+    active_samples: List[dict] = []
+    stale_uncollected: List[dict] = []
+    cancelled_expired: List[dict] = []
 
+    for s in all_samples:
+        bk = bookings_map.get(s.get("booking_id")) if s.get("booking_id") else None
+        is_active, bucket = _is_active_expected_sample(s, bk, today_ist, now_utc=now_utc)
+        if is_active:
+            active_samples.append(s)
+        elif bucket == "stale_uncollected":
+            stale_uncollected.append(s)
+        elif bucket == "cancelled_expired":
+            cancelled_expired.append(s)
+
+    # Live active workflow buckets (ghost/stale/closed tubes excluded!)
+    pending_all_active = [s for s in active_samples if s.get("status") == "pending_collection"]
+    pending_today: List[dict] = []
+    pending_tomorrow: List[dict] = []
+    for s in pending_all_active:
+        bk = bookings_map.get(s.get("booking_id")) if s.get("booking_id") else None
+        t_date = _sample_target_date_ist(s, bk, today_ist)
+        if t_date == today_ist:
+            pending_today.append(s)
+        elif t_date == tomorrow_ist:
+            pending_tomorrow.append(s)
+
+    in_hand_of_collector = len([s for s in active_samples if s.get("status") == "collected"])
+    in_transit_to_centre = len([
+        s for s in active_samples if s.get("status") in ("in_transit", "handover_requested")
+    ])
+    pending_receipt = len([
+        s for s in active_samples
+        if s.get("status") in PENDING_RECEIPT_STATUSES
+    ])
+    pending_receipt_today = len(pending_today) + in_hand_of_collector + in_transit_to_centre
+    received_cnt = len([s for s in active_samples if s.get("status") == "received"])
+    verification_queue = received_cnt
+    verified_active_cnt = len([
+        s for s in active_samples if s.get("status") in ("verified", "batched", "sent_to_lab")
+    ])
+    processing_active_cnt = len([s for s in active_samples if s.get("status") == "processing"])
+
+    # Strictly IST today timestamp metrics (+ explicit all-time totals)
+    verified_today_cnt = len([
+        s for s in all_samples
+        if s.get("status") in ("verified", "batched", "sent_to_lab", "processing", *DONE_SAMPLE_STATUSES)
+        and (_ist_date_str(s.get("verified_at")) == today_ist)
+    ])
+    verified_total_cnt = len([
+        s for s in all_samples
+        if s.get("status") in ("verified", "batched", "sent_to_lab", "processing", *DONE_SAMPLE_STATUSES)
+    ])
+    rejected_all = [s for s in all_samples if s.get("status") == "rejected"]
+    rejected_today_cnt = len([
+        s for s in rejected_all
+        if (_ist_date_str(s.get("updated_at") or s.get("created_at")) == today_ist)
+    ])
+    delivered_direct_all = [s for s in all_samples if s.get("status") in DONE_SAMPLE_STATUSES]
+    delivered_direct_today = len([
+        s for s in delivered_direct_all
+        if (_ist_date_str(s.get("report_delivered_at") or s.get("report_uploaded_at")) == today_ist)
+    ])
+
+    # Optional MediAssist report_jobs pipeline
     submitted_to_mediassist = len([j for j in all_jobs if j.get("status") in ("submitted", "accepted")])
     awaiting_report = len([j for j in all_jobs if j.get("status") in ("queued", "submitted", "accepted", "processing")])
     report_processing = len([j for j in all_jobs if j.get("status") == "processing"])
-    delivered_cnt = len([j for j in all_jobs if j.get("status") == "delivered"])
+    delivered_job_sample_ids = {
+        j.get("sample_id") for j in all_jobs if j.get("status") == "delivered" and j.get("sample_id")
+    }
+    delivered_via_mediassist = len([j for j in all_jobs if j.get("status") == "delivered"])
+    direct_only_delivered = len([
+        s for s in delivered_direct_all if s.get("id") not in delivered_job_sample_ids
+    ])
+    delivered_cnt = delivered_via_mediassist + direct_only_delivered
     corrected_reports = len([j for j in all_jobs if j.get("status") == "corrected"])
     failed_jobs = len([j for j in all_jobs if j.get("status") in ("failed", "dead_letter", "expired")])
 
-    # Pending collection (backward compatibility)
-    pending = [s for s in all_samples if s.get("status") == "pending_collection"]
-    # Samples awaiting verification
-    received = [s for s in all_samples if s.get("status") == "received"]
-    # Already verified
-    verified = [s for s in all_samples if s.get("status") == "verified"]
-    # Rejected
-    rejected = [s for s in all_samples if s.get("status") == "rejected"]
+    # Daily Capacity = today's IST active workload ONLY (never past-date or cancelled ghosts)
+    daily_capacity_used = (
+        len(pending_today)
+        + in_hand_of_collector
+        + in_transit_to_centre
+        + received_cnt
+        + verified_today_cnt
+        + processing_active_cnt
+        + delivered_direct_today
+    )
 
-    # Tube breakdown for pending samples
-    tube_counts: Dict[str, int] = {}
-    for s in pending:
-        code = s.get("expected_tube_type_code") or "unknown"
-        tube_counts[code] = tube_counts.get(code, 0) + 1
-
-    tube_breakdown = []
-    for code, count in sorted(tube_counts.items(), key=lambda x: -x[1]):
-        info = tube_map.get(code, {})
-        tube_breakdown.append({
-            "tube_type_code": code,
-            "name": info.get("name", code),
-            "cap_colour": info.get("cap_colour", ""),
-            "count": count,
-        })
+    tube_breakdown_today = _build_tube_breakdown(pending_today, tube_map)
+    tube_breakdown_tomorrow = _build_tube_breakdown(pending_tomorrow, tube_map)
+    tube_breakdown_upcoming = _build_tube_breakdown(pending_all_active, tube_map)
+    if scope_norm == "today":
+        selected_tube_breakdown = tube_breakdown_today
+    elif scope_norm == "tomorrow":
+        selected_tube_breakdown = tube_breakdown_tomorrow
+    else:
+        selected_tube_breakdown = tube_breakdown_upcoming
 
     return {
         "centre_code": centre_row.get("code", ""),
         "centre_name": centre_row.get("name", ""),
         "daily_capacity": centre_row.get("daily_capacity", 0),
-        # Legacy/Backward compatibility fields
-        "pending_collection": len(pending),
-        "awaiting_verification": len(received),
-        "verified_today": len(verified),
-        "rejected_today": len(rejected),
+        "daily_capacity_used": daily_capacity_used,
+        "today_ist": today_ist,
+        "tomorrow_ist": tomorrow_ist,
+        "scope": scope_norm,
+        "mediassist_enabled": bool(settings.MEDIASSIST_ENABLED),
+        # Active / IST-scoped summary fields
+        "pending_collection": len(pending_all_active),
+        "pending_collection_today": len(pending_today),
+        "tomorrow_expected_count": len(pending_tomorrow),
+        "awaiting_verification": received_cnt,
+        "verified_today": verified_today_cnt,
+        "verified_total": verified_total_cnt,
+        "rejected_today": rejected_today_cnt,
+        "rejected_total": len(rejected_all),
+        "delivered_today": delivered_direct_today,
+        "delivered_direct_total": len(delivered_direct_all),
         "total_samples": len(all_samples),
-        # 10 Canonical Laboratory Workflow Widgets
+        "active_samples_count": len(active_samples),
+        # Separated History / Closed counters (never mixed into live capacity!)
+        "stale_uncollected_count": len(stale_uncollected),
+        "cancelled_expired_count": len(cancelled_expired),
+        "history_total": len(stale_uncollected) + len(cancelled_expired) + len(rejected_all) + len(delivered_direct_all),
+        # Canonical Laboratory Workflow Widgets
         "pending_receipt": pending_receipt,
+        "pending_receipt_today": pending_receipt_today,
         "collected_awaiting_submission": in_hand_of_collector,
         "in_transit_to_centre": in_transit_to_centre,
         "received": received_cnt,
         "verification_queue": verification_queue,
-        "verified": verified_cnt,
+        "verified": verified_active_cnt,
+        "processing": processing_active_cnt,
         "submitted_to_mediassist": submitted_to_mediassist,
         "awaiting_report": awaiting_report,
         "report_processing": report_processing,
         "delivered": delivered_cnt,
+        "delivered_via_mediassist": delivered_via_mediassist,
         "corrected_reports": corrected_reports,
         "failed_jobs": failed_jobs,
-        "tube_breakdown": tube_breakdown,
+        "tube_breakdown": selected_tube_breakdown,
+        "tube_breakdown_today": tube_breakdown_today,
+        "tube_breakdown_tomorrow": tube_breakdown_tomorrow,
+        "tube_breakdown_upcoming": tube_breakdown_upcoming,
     }
 
 
@@ -205,9 +490,14 @@ async def queue_summary(staff: dict = Depends(get_current_pc_staff)):
 @router.get("/samples")
 async def list_samples(
     status: Optional[str] = Query(default=None),
+    include_closed: bool = Query(default=False),
     staff: dict = Depends(get_current_pc_staff),
 ):
-    """All samples for this centre, filterable by status."""
+    """All samples for this centre, filterable by status.
+
+    By default excludes cancelled samples and pending/collected tubes belonging
+    to closed/expired bookings. Pass include_closed=true for history views.
+    """
     centre_id = staff["processing_center_id"]
     query = (
         supabase.table("samples")
@@ -215,11 +505,32 @@ async def list_samples(
         .eq("processing_center_id", centre_id)
         .order("created_at", desc=True)
     )
-    if status:
-        statuses = [s.strip() for s in status.split(",")]
-        query = query.in_("status", statuses)
+    status_val = status if isinstance(status, str) else None
+    include_closed_val = include_closed if isinstance(include_closed, bool) else False
+    requested_statuses: Optional[List[str]] = None
+    if status_val:
+        requested_statuses = [s.strip() for s in status_val.split(",") if s.strip()]
+        query = query.in_("status", requested_statuses)
+    elif not include_closed_val:
+        query = query.neq("status", "cancelled")
 
-    samples = _rows(query.limit(500).execute())
+    samples = _fetch_all_rows(query)
+
+    if not include_closed_val:
+        explicit_cancelled = bool(requested_statuses and "cancelled" in requested_statuses)
+        if not explicit_cancelled:
+            bookings_map = _fetch_bookings_map([s.get("booking_id") for s in samples if s.get("booking_id")])
+            filtered: List[dict] = []
+            for s in samples:
+                st = str(s.get("status") or "").strip().lower()
+                if st == "cancelled":
+                    continue
+                if st in ("pending_collection", "collected", "in_transit", "handover_requested"):
+                    bk = bookings_map.get(s.get("booking_id")) if s.get("booking_id") else None
+                    if _is_parent_booking_closed(bk):
+                        continue
+                filtered.append(s)
+            samples = filtered
 
     # Enrich with booking subject names
     subject_ids = list({s.get("booking_subject_id") for s in samples
@@ -266,43 +577,7 @@ async def list_samples(
             logger.warning(f"Could not enrich PC samples with patient names: {exc}")
 
     # Enrich with test names (sample_tests -> booking_tests -> home_services)
-    sample_tests_map: Dict[str, List[str]] = {}
-    sample_ids = [s["id"] for s in samples if s.get("id")]
-    if sample_ids:
-        try:
-            st_rows = _rows(
-                supabase.table("sample_tests")
-                .select("sample_id, booking_test_id")
-                .in_("sample_id", sample_ids)
-                .execute()
-            )
-            bt_ids = list({st["booking_test_id"] for st in st_rows if st.get("booking_test_id")})
-            bt_map: Dict[str, dict] = {}
-            if bt_ids:
-                bt_rows = _rows(
-                    supabase.table("booking_tests")
-                    .select("id, home_service_id")
-                    .in_("id", bt_ids)
-                    .execute()
-                )
-                hs_ids = list({bt["home_service_id"] for bt in bt_rows if bt.get("home_service_id")})
-                hs_map: Dict[str, dict] = {}
-                if hs_ids:
-                    hs_rows = _rows(
-                        supabase.table("home_services")
-                        .select("id, name, code")
-                        .in_("id", hs_ids)
-                        .execute()
-                    )
-                    hs_map = {h["id"]: h for h in hs_rows}
-                bt_map = {bt["id"]: hs_map.get(bt.get("home_service_id", ""), {}) for bt in bt_rows}
-            for st in st_rows:
-                svc = bt_map.get(st.get("booking_test_id", ""), {})
-                label = svc.get("name") or svc.get("code", "")
-                if label:
-                    sample_tests_map.setdefault(st["sample_id"], []).append(label)
-        except Exception as exc:
-            logger.warning(f"Could not enrich PC samples with test names: {exc}")
+    sample_tests_map = _enrich_sample_tests_map([s["id"] for s in samples if s.get("id")])
 
     # Enrich with tube type info
     tube_types = _rows(
@@ -339,26 +614,25 @@ async def get_sample_by_barcode(
 ):
     """Resolve a scanned barcode to a sample at this centre.
 
-    Returns the sample ONLY if it belongs to the caller's processing centre.
-    404 otherwise — no cross-centre leakage.
-    Includes patient name via users join.
+    Refuses cross-centre hijacking of unassigned samples and blocks closed/
+    cancelled/expired parent bookings. Enriches patient, subject, and test names.
     """
     centre_id = staff["processing_center_id"]
+    clean_barcode = barcode.strip().upper()
 
     rows = _rows(
         supabase.table("samples")
         .select("*")
-        .eq("barcode", barcode.strip().upper())
+        .eq("barcode", clean_barcode)
         .eq("processing_center_id", centre_id)
         .limit(1)
         .execute()
     )
     if not rows:
-        # Check if sample exists globally and is unassigned or routing to this centre
         global_rows = _rows(
             supabase.table("samples")
             .select("*")
-            .eq("barcode", barcode.strip().upper())
+            .eq("barcode", clean_barcode)
             .limit(1)
             .execute()
         )
@@ -368,6 +642,33 @@ async def get_sample_by_barcode(
         cand_center = candidate.get("processing_center_id")
         if cand_center and cand_center != centre_id:
             raise HTTPException(403, "This sample belongs to another processing centre.")
+        # Unassigned sample: only auto-link when parent booking has matching
+        # (or empty) processing_center_id and collection_city.
+        if candidate.get("booking_id"):
+            bk_check = _first(
+                supabase.table("bookings")
+                .select("id, status, collection_city, processing_center_id")
+                .eq("id", candidate["booking_id"])
+                .limit(1)
+                .execute()
+            )
+            if bk_check:
+                bk_pc = bk_check.get("processing_center_id")
+                if bk_pc and bk_pc != centre_id:
+                    raise HTTPException(403, "This sample belongs to another processing centre.")
+                bk_city = (bk_check.get("collection_city") or "").strip().lower()
+                if bk_city:
+                    from app.services.processing_center import normalise_city
+                    my_centre = _first(
+                        supabase.table("processing_centers")
+                        .select("city")
+                        .eq("id", centre_id)
+                        .limit(1)
+                        .execute()
+                    )
+                    my_city = (my_centre.get("city") or "").strip().lower()
+                    if my_city and normalise_city(bk_city) != normalise_city(my_city):
+                        raise HTTPException(403, "This sample belongs to a booking in another city/centre.")
         # Auto-link to this processing centre on intake scan
         supabase.table("samples").update({
             "processing_center_id": centre_id,
@@ -377,6 +678,20 @@ async def get_sample_by_barcode(
         rows = [candidate]
 
     sample = rows[0]
+
+    # Guard against receiving a dead/cancelled/expired booking's tube
+    if sample.get("booking_id"):
+        bk_row = _first(
+            supabase.table("bookings")
+            .select("id, status")
+            .eq("id", sample["booking_id"])
+            .limit(1)
+            .execute()
+        )
+        b_status = str((bk_row or {}).get("status") or "").strip().lower()
+        if b_status in CLOSED_BOOKING_STATUSES:
+            code = "BOOKING_CANCELLED" if b_status == "cancelled" else "BOOKING_EXPIRED"
+            raise HTTPException(409, f"{code}: Cannot receive sample — booking status is '{b_status}'.")
 
     # Enrich with patient name
     patient_name = ""
@@ -399,7 +714,7 @@ async def get_sample_by_barcode(
         .execute()
     )
     tube_map = {t["code"]: t for t in tube_types}
-    expected = sample.get("expected_tube_type_code", "")
+    expected = sample.get("expected_tube_type_code") or sample.get("tube_type_code") or ""
     tube_info = tube_map.get(expected, {})
 
     # Enrich with subject name
@@ -425,12 +740,15 @@ async def get_sample_by_barcode(
                 )
                 subject_name = member.get("full_name", "")
 
+    # Enrich test_names from sample_tests -> booking_tests -> home_services
+    enriched_tests = _enrich_sample_tests_map([sample["id"]]).get(sample["id"]) or (sample.get("test_names") or [])
+
     return {
         "id": sample["id"],
         "barcode": sample.get("barcode", ""),
         "status": sample.get("status", ""),
-        "test_names": sample.get("test_names", []),
-        "tube_type_code": sample.get("tube_type_code", ""),
+        "test_names": enriched_tests,
+        "tube_type_code": sample.get("tube_type_code") or expected,
         "expected_tube_type_code": expected,
         "expected_tube_name": tube_info.get("name", expected),
         "expected_cap_colour": tube_info.get("cap_colour", ""),
@@ -438,7 +756,7 @@ async def get_sample_by_barcode(
         "subject_name": subject_name,
         "booking_id": sample.get("booking_id", ""),
         "processing_center_id": sample.get("processing_center_id", ""),
-        "report_url": sample.get("report_url"),
+        "report_url": StorageService.report_link(sample["report_url"]) if sample.get("report_url") else None,
     }
 
 
@@ -490,6 +808,27 @@ async def verify_incoming_barcode(
             "sample_id": sample["id"],
         }
 
+    # Guard against receiving a dead/cancelled/expired booking's tube
+    if sample.get("booking_id"):
+        bk_row = _first(
+            supabase.table("bookings")
+            .select("id, status")
+            .eq("id", sample["booking_id"])
+            .limit(1)
+            .execute()
+        )
+        b_status = str((bk_row or {}).get("status") or "").strip().lower()
+        if b_status in CLOSED_BOOKING_STATUSES:
+            case_code = "BOOKING_CANCELLED" if b_status == "cancelled" else "BOOKING_EXPIRED"
+            return {
+                "valid": False,
+                "case": case_code,
+                "message": f"Cannot receive sample — booking has been {b_status.replace('_', ' ')}.",
+                "barcode": raw_barcode,
+                "sample_id": sample["id"],
+                "booking_status": b_status,
+            }
+
     # Check status
     if sample.get("status") in ("received", "verified", "processing", "report_ready", "completed"):
         return {
@@ -518,11 +857,32 @@ async def verify_incoming_barcode(
         u = _first(supabase.table("users").select("full_name").eq("id", sample["patient_id"]).limit(1).execute())
         patient_name = u.get("full_name", "Patient")
 
-    expected = sample.get("expected_tube_type_code", "")
+    subject_name = ""
+    if sample.get("booking_subject_id"):
+        subj = _first(
+            supabase.table("booking_subjects")
+            .select("family_member_id")
+            .eq("id", sample["booking_subject_id"])
+            .limit(1)
+            .execute()
+        )
+        if subj.get("family_member_id"):
+            fm = _first(
+                supabase.table("family_members")
+                .select("full_name")
+                .eq("id", subj["family_member_id"])
+                .limit(1)
+                .execute()
+            )
+            subject_name = fm.get("full_name", "")
+
+    expected = sample.get("expected_tube_type_code") or sample.get("tube_type_code") or ""
     tube_info = {}
     if expected:
         t = _first(supabase.table("tube_types").select("name, cap_colour").eq("code", expected).limit(1).execute())
         tube_info = t
+
+    enriched_tests = _enrich_sample_tests_map([sample["id"]]).get(sample["id"]) or (sample.get("test_names") or [])
 
     return {
         "valid": True,
@@ -533,6 +893,8 @@ async def verify_incoming_barcode(
         "booking_id": sample.get("booking_id"),
         "patient_id": sample.get("patient_id"),
         "patient_name": patient_name,
+        "subject_name": subject_name,
+        "test_names": enriched_tests,
         "expected_tube_code": expected,
         "expected_tube_name": tube_info.get("name", expected),
         "expected_cap_colour": tube_info.get("cap_colour", ""),
@@ -774,30 +1136,34 @@ async def verify_sample(
     except Exception:
         pass  # Fall back to default MOCDOC if column doesn't exist yet
 
-    report_job_id, is_new = create_canonical_report_job_for_sample(
-        sample_id, connector_type=centre_connector, return_is_new=True
-    )
-    if report_job_id and is_new and supabase:
-        job_rows = _rows(
-            supabase.table("report_jobs").select("*").eq("id", report_job_id).limit(1).execute()
+    # P1-6: Only create & submit outbound MediAssist report_jobs when the
+    # integration is explicitly enabled & configured, so paused integrations
+    # never spam dead queued/failed jobs on every verified sample.
+    if settings.MEDIASSIST_ENABLED and (settings.MEDIASSIST_BASE_URL or "").strip():
+        report_job_id, is_new = create_canonical_report_job_for_sample(
+            sample_id, connector_type=centre_connector, return_is_new=True
         )
-        if job_rows:
-            job = job_rows[0]
-            try:
-                await submit_report_job_to_mediassist(
-                    report_job_id=report_job_id,
-                    patient_id=job.get("patient_id") or "",
-                    booking_id=job.get("booking_id"),
-                    sample_id=sample_id,
-                    processing_center_id=centre_id,
-                    barcode=job.get("barcode"),
-                    connector_type=job.get("connector_type") or ConnectorType.MOCDOC.value,
-                    idempotency_key=job.get("idempotency_key"),
-                    correlation_id=job.get("correlation_id"),
-                    db=supabase,
-                )
-            except Exception as exc:
-                logger.error(f"Outbound MediAssist submission error for verified sample {sample_id}: {exc}")
+        if report_job_id and is_new and supabase:
+            job_rows = _rows(
+                supabase.table("report_jobs").select("*").eq("id", report_job_id).limit(1).execute()
+            )
+            if job_rows:
+                job = job_rows[0]
+                try:
+                    await submit_report_job_to_mediassist(
+                        report_job_id=report_job_id,
+                        patient_id=job.get("patient_id") or "",
+                        booking_id=job.get("booking_id"),
+                        sample_id=sample_id,
+                        processing_center_id=centre_id,
+                        barcode=job.get("barcode"),
+                        connector_type=job.get("connector_type") or ConnectorType.MOCDOC.value,
+                        idempotency_key=job.get("idempotency_key"),
+                        correlation_id=job.get("correlation_id"),
+                        db=supabase,
+                    )
+                except Exception as exc:
+                    logger.error(f"Outbound MediAssist submission error for verified sample {sample_id}: {exc}")
 
     return {"success": True, "status": "verified", "message": "Sample verified.", "verification": verification}
 
@@ -815,7 +1181,8 @@ async def reject_sample(
     body: RejectRequest,
     staff: dict = Depends(get_current_pc_staff),
 ):
-    """Reject a sample with a standard rejection code."""
+    """Reject a sample with a standard rejection code, notify patient & collector,
+    and raise an ops recollection alert."""
     centre_id = staff["processing_center_id"]
 
     if body.rejection_code not in REJECTION_CODES:
@@ -825,7 +1192,7 @@ async def reject_sample(
 
     rows = _rows(
         supabase.table("samples")
-        .select("id, status, processing_center_id")
+        .select("id, status, processing_center_id, patient_id, phlebotomist_user_id, booking_id, barcode")
         .eq("id", sample_id)
         .limit(1)
         .execute()
@@ -841,14 +1208,101 @@ async def reject_sample(
     except ValueError as e:
         raise HTTPException(409, detail=str(e))
 
+    reason = (body.notes or "").strip() or REJECTION_LABELS[body.rejection_code]
+    now = _now_iso()
     supabase.table("samples").update({
         "status": "rejected",
         "rejection_code": body.rejection_code,
+        "rejection_reason": reason,
+        "updated_at": now,
     }).eq("id", sample_id).execute()
 
-    _log_event(sample_id, "rejected", staff["user_id"], centre_id,
-               f"Rejected: {body.rejection_code}. {body.notes}")
-    return {"success": True, "message": f"Sample rejected: {body.rejection_code}."}
+    _log_event(
+        sample_id,
+        "rejected",
+        staff["user_id"],
+        centre_id,
+        f"Rejected ({body.rejection_code}): {reason}",
+    )
+
+    barcode_label = sample.get("barcode") or sample_id[:8]
+    # Raise ops alert so recollection follow-up is never dropped
+    try:
+        from app.services.ops_alerts import OpsAlertService
+        OpsAlertService.create_alert(
+            alert_type="sample_rejected_recollection_needed",
+            entity_type="sample",
+            entity_id=sample_id,
+            severity="warning",
+            details={
+                "processing_center_id": centre_id,
+                "booking_id": sample.get("booking_id"),
+                "patient_id": sample.get("patient_id"),
+                "phlebotomist_user_id": sample.get("phlebotomist_user_id"),
+                "barcode": barcode_label,
+                "rejection_code": body.rejection_code,
+                "rejection_reason": reason,
+                "rejected_by": staff["user_id"],
+            },
+        )
+    except Exception as alert_err:
+        logger.error(f"Could not create recollection ops alert for rejected sample {sample_id}: {alert_err}")
+
+    # Notify patient honestly about rejection and recollection coordination
+    patient_id = sample.get("patient_id")
+    if patient_id:
+        try:
+            from app.services.notification_engine import NotificationEngine
+            from app.services.push import CHANNEL_APPOINTMENTS
+            await NotificationEngine.send_multi(
+                user_id=patient_id,
+                channels=["in_app", "push", "email"],
+                title="Sample Needs Recollection",
+                body=(
+                    f"Our laboratory could not process sample {barcode_label} ({reason}). "
+                    "Our care team has been notified to arrange a fresh recollection with you."
+                ),
+                data={
+                    "sample_id": sample_id,
+                    "booking_id": sample.get("booking_id"),
+                    "barcode": barcode_label,
+                    "rejection_code": body.rejection_code,
+                    "action_url": "/dashboard/patient/reports",
+                    "channel_id": CHANNEL_APPOINTMENTS,
+                },
+            )
+        except Exception as p_err:
+            logger.warning(f"Failed to notify patient of rejected sample {sample_id}: {p_err}")
+
+    # Notify collecting phlebotomist in-app
+    phlebo_id = sample.get("phlebotomist_user_id")
+    if phlebo_id:
+        try:
+            from app.services.notification_engine import NotificationEngine
+            await NotificationEngine.send_multi(
+                user_id=phlebo_id,
+                channels=["in_app"],
+                title="Sample Rejected at Intake",
+                body=(
+                    f"Sample {barcode_label} was rejected at the processing centre "
+                    f"({body.rejection_code}: {reason})."
+                ),
+                data={
+                    "sample_id": sample_id,
+                    "booking_id": sample.get("booking_id"),
+                    "barcode": barcode_label,
+                    "rejection_code": body.rejection_code,
+                },
+            )
+        except Exception as ph_err:
+            logger.warning(f"Failed to notify phlebotomist {phlebo_id} of rejected sample {sample_id}: {ph_err}")
+
+    return {
+        "success": True,
+        "rejection_code": body.rejection_code,
+        "rejection_reason": reason,
+        "message": f"Sample rejected: {body.rejection_code}.",
+    }
 
 
 # ─── Batches ──────────────────────────────────────────────────────────────
@@ -891,10 +1345,9 @@ async def list_batches(
 
 @router.post("/batches")
 async def create_batch(staff: dict = Depends(get_current_pc_staff)):
-    """Create a new batch. Auto-generates the batch code."""
+    """Create a new batch using IST date and retrying on batch_code collisions."""
     centre_id = staff["processing_center_id"]
 
-    # Get centre code for the batch code
     centre = _first(
         supabase.table("processing_centers")
         .select("code")
@@ -903,29 +1356,47 @@ async def create_batch(staff: dict = Depends(get_current_pc_staff)):
         .execute()
     )
     code = centre.get("code", "PC")
-    today_str = date.today().isoformat()
+    today_str = _now_ist().date().isoformat()
+    prefix = f"{code}/{today_str}/"
 
-    # Count existing batches for today to get sequence
     existing = _rows(
         supabase.table("sample_batches")
-        .select("id")
+        .select("id, batch_code")
         .eq("processing_center_id", centre_id)
         .ilike("batch_code", f"{code}/{today_str}%")
         .execute()
     )
-    seq = len(existing) + 1
-    batch_code = f"{code}/{today_str}/{seq:03d}"
+    max_seq = len(existing)
+    for row in existing:
+        bc = str(row.get("batch_code") or "")
+        if bc.startswith(prefix):
+            tail = bc[len(prefix):]
+            if tail.isdigit():
+                max_seq = max(max_seq, int(tail))
 
     batch_id = str(uuid.uuid4())
-    supabase.table("sample_batches").insert({
-        "id": batch_id,
-        "batch_code": batch_code,
-        "processing_center_id": centre_id,
-        "status": "open",
-        "sample_count": 0,
-        "created_by": staff["user_id"],
-        "created_at": _now_iso(),
-    }).execute()
+    batch_code = ""
+    for offset in range(1, 11):
+        candidate = f"{prefix}{max_seq + offset:03d}"
+        try:
+            supabase.table("sample_batches").insert({
+                "id": batch_id,
+                "batch_code": candidate,
+                "processing_center_id": centre_id,
+                "status": "open",
+                "sample_count": 0,
+                "created_by": staff["user_id"],
+                "created_at": _now_iso(),
+            }).execute()
+            batch_code = candidate
+            break
+        except Exception as exc:
+            err_s = str(exc).lower()
+            if "23505" in err_s or "duplicate key" in err_s or "unique constraint" in err_s:
+                continue
+            raise
+    if not batch_code:
+        raise HTTPException(409, "Could not allocate a unique batch code. Please retry.")
 
     return {
         "success": True,
@@ -983,7 +1454,13 @@ async def add_sample_to_batch(
         "status": "batched",
     }).eq("id", body.sample_id).execute()
 
-    new_count = (batch.get("sample_count") or 0) + 1
+    actual_samples = _rows(
+        supabase.table("samples")
+        .select("id")
+        .eq("batch_id", batch_id)
+        .execute()
+    )
+    new_count = len(actual_samples)
     supabase.table("sample_batches").update({
         "sample_count": new_count,
     }).eq("id", batch_id).execute()
@@ -1014,15 +1491,23 @@ async def seal_batch(
         raise HTTPException(403, "This batch does not belong to your centre.")
     if batch.get("status") != "open":
         raise HTTPException(409, f"Cannot seal a batch that is '{batch.get('status')}'.")
-    if not batch.get("sample_count"):
+
+    actual_count = len(_rows(
+        supabase.table("samples")
+        .select("id")
+        .eq("batch_id", batch_id)
+        .execute()
+    ))
+    if actual_count == 0:
         raise HTTPException(400, "Cannot seal an empty batch.")
 
     supabase.table("sample_batches").update({
         "status": "sealed",
+        "sample_count": actual_count,
         "sealed_at": _now_iso(),
     }).eq("id", batch_id).execute()
 
-    return {"success": True, "message": "Batch sealed."}
+    return {"success": True, "sample_count": actual_count, "message": "Batch sealed."}
 
 
 @router.post("/batches/{batch_id}/send")
@@ -1090,9 +1575,9 @@ async def roster_summary(
     date: Optional[str] = Query(default=None),
     staff: dict = Depends(get_current_pc_staff),
 ):
-    """Roster summary for the dashboard — phlebos + job counts."""
+    """Roster summary for the dashboard — verified, active phlebos + job counts (IST)."""
     centre_id = staff["processing_center_id"]
-    target_date = date or (datetime.now().date() + timedelta(days=1)).isoformat()
+    target_date = date or (_now_ist().date() + timedelta(days=1)).isoformat()
 
     # Roster entries for this date
     roster = _rows(
@@ -1103,25 +1588,35 @@ async def roster_summary(
         .execute()
     )
 
-    # All phlebos of this centre
-    phlebos = _rows(
+    # All phlebos of this centre (exclude unverified collectors)
+    raw_phlebos = _rows(
         supabase.table("phlebotomists")
-        .select("user_id, base_lat, base_lng, base_pincode")
+        .select("user_id, base_lat, base_lng, base_pincode, verification_status")
         .eq("processing_center_id", centre_id)
         .execute()
     )
-
-    # Get user names
-    phlebo_ids = [p["user_id"] for p in phlebos]
-    user_map: Dict[str, str] = {}
-    if phlebo_ids:
+    raw_phlebo_ids = [p["user_id"] for p in raw_phlebos if p.get("user_id")]
+    user_map: Dict[str, dict] = {}
+    if raw_phlebo_ids:
         users = _rows(
             supabase.table("users")
-            .select("id, full_name, mobile")
-            .in_("id", phlebo_ids)
+            .select("id, full_name, mobile, email, owner_email, role, registrant_role, is_active")
+            .in_("id", raw_phlebo_ids)
             .execute()
         )
         user_map = {u["id"]: u for u in users}
+
+    phlebos = []
+    for p in raw_phlebos:
+        if str(p.get("verification_status") or "").strip().lower() != "verified":
+            continue
+        u = user_map.get(p["user_id"], {})
+        if u.get("is_active") is False:
+            continue
+        if is_test_persona(u) or is_test_persona(p):
+            continue
+        phlebos.append(p)
+    phlebo_ids = [p["user_id"] for p in phlebos]
 
     # Dispatch requests for this date, for THIS centre's collectors only.
     # Unscoped, the panel counted every centre's jobs nationally — a Vizag

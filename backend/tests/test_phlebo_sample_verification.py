@@ -50,7 +50,7 @@ def _seed_sample_context(fake_db, **kwargs):
     fake_db.db.setdefault("users", []).append({
         "id": patient_id,
         "full_name": kwargs.get("patient_name", "Jane Doe"),
-        "phone": "+919876543210",
+        "mobile": "+919876543210",
         "role": "patient",
     })
 
@@ -58,8 +58,9 @@ def _seed_sample_context(fake_db, **kwargs):
         "id": booking_id,
         "patient_id": patient_id,
         "status": booking_status,
-        "address": "123 Healthcare Ave",
-        "city": "hyderabad",
+        "collection_address": "123 Healthcare Ave",
+        "collection_city": "hyderabad",
+        "collection_date": "2026-12-27",
     })
 
     fake_db.db.setdefault("tube_types", []).append({
@@ -235,11 +236,13 @@ async def test_confirm_collection_happy_path(fake_db):
     sample = fake_db.db["samples"][0]
     assert sample["status"] == "collected"
     assert sample["phlebotomist_user_id"] == phlebo_id
+    assert sample["collection_lat"] == 17.44
+    assert sample["collection_lng"] == 78.38
 
-    # Verify custody log event created
+    # Verify custody log event created (canonical event='collected')
     events = fake_db.db.get("sample_events", [])
     assert len(events) == 1
-    assert events[0]["event"] == "sample_collected"
+    assert events[0]["event"] == "collected"
     assert events[0]["actor_id"] == phlebo_id
 
 

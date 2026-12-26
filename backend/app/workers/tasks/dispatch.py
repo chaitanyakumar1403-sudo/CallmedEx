@@ -129,16 +129,18 @@ def _alert_no_provider(dispatch: dict) -> None:
     booking_id = dispatch.get("booking_id")
     refund_required = False
     refund_eligible_amount = 0.0
+    refund_result = None
     if booking_id and supabase:
+        now_iso = datetime.now(timezone.utc).isoformat()
         try:
             b_rows = _rows(
                 supabase.table("bookings")
-                .select("id, payment_status, total_price, final_amount, notes")
+                .select("id, payment_status, total_price, final_amount, notes, status")
                 .eq("id", booking_id).limit(1).execute()
             )
-            now_iso = datetime.now(timezone.utc).isoformat()
+            pay_st = (b_rows[0].get("payment_status") or "").strip().lower() if b_rows else ""
             upd_payload = {"status": "cancelled", "updated_at": now_iso}
-            if b_rows and (b_rows[0].get("payment_status") or "").lower() == "paid":
+            if pay_st == "paid":
                 refund_required = True
                 refund_eligible_amount = float(b_rows[0].get("final_amount") or b_rows[0].get("total_price") or 0)
                 upd_payload["notes"] = (
@@ -146,6 +148,60 @@ def _alert_no_provider(dispatch: dict) -> None:
                     + f"\n[Auto-Cancelled] No provider available. Refund eligible: ₹{refund_eligible_amount:.2f} (requires refund processing)."
                 ).strip()
             supabase.table("bookings").update(upd_payload).eq("id", booking_id).execute()
+
+            # Cancel orphaned pending_collection tubes and log canonical custody event.
+            try:
+                pending_samples = _rows(
+                    supabase.table("samples")
+                    .select("id, processing_center_id")
+                    .eq("booking_id", booking_id)
+                    .eq("status", "pending_collection")
+                    .execute()
+                )
+                for s_row in pending_samples:
+                    sid = s_row.get("id")
+                    if not sid:
+                        continue
+                    supabase.table("samples").update({
+                        "status": "cancelled",
+                        "updated_at": now_iso,
+                    }).eq("id", sid).eq("status", "pending_collection").execute()
+                    try:
+                        supabase.table("sample_events").insert({
+                            "id": str(uuid.uuid4()),
+                            "sample_id": sid,
+                            "event": "cancelled",
+                            "actor_role": "system",
+                            "processing_center_id": s_row.get("processing_center_id"),
+                            "location_label": "system",
+                            "notes": "Auto-cancelled: no provider available before dispatch expiry.",
+                            "created_at": now_iso,
+                        }).execute()
+                    except Exception as ev_err:
+                        logger.error(
+                            f"Failed to log cancel event for sample {sid} on dispatch {dispatch_id}: {ev_err}"
+                        )
+            except Exception as samp_err:
+                logger.error(
+                    f"Failed to cancel pending_collection samples for booking {booking_id} "
+                    f"after dispatch {dispatch_id} expired: {samp_err}"
+                )
+
+            # Trigger idempotent refund (for 'paid') or cancelled_while_pending bank-check flag (for QR).
+            if pay_st in ("paid", "qr_submitted_unverified"):
+                try:
+                    from app.services.payment import PaymentService
+                    refund_result = PaymentService.initiate_refund(
+                        booking_id=booking_id,
+                        reason="Auto-cancelled: No provider available before dispatch expiry",
+                        actor_role="system",
+                        cancel_fee_override=0.0,
+                    )
+                except Exception as rf_err:
+                    logger.error(
+                        f"Auto-refund/QR-flag failed for booking {booking_id} after dispatch {dispatch_id} expired: {rf_err}"
+                    )
+                    refund_result = {"success": False, "error": str(rf_err)}
         except Exception as e:
             logger.error(
                 f"Could not cancel booking {booking_id} after dispatch "
@@ -166,6 +222,7 @@ def _alert_no_provider(dispatch: dict) -> None:
                 "reason": "expired without any provider accepting",
                 "refund_required": refund_required,
                 "refund_eligible_amount": refund_eligible_amount,
+                "refund_status": (refund_result or {}).get("status"),
             },
         )
     except Exception as e:

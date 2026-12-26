@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/phlebo", tags=["Phlebotomist Doorstep"])
 
+CLOSED_BOOKING_STATUSES = {"cancelled", "expired", "slot_rejected", "no_show"}
+
 
 def _first(result) -> dict:
     rows = _rows(result)
@@ -392,15 +394,15 @@ async def add_doorstep_test(
     # Validate the booking exists
     booking = _first(
         supabase.table("bookings")
-        .select("id, processing_center_id, patient_id, total_price, selected_tests, status")
+        .select("id, processing_center_id, patient_id, total_price, final_amount, payment_status, selected_tests, status")
         .eq("id", body.booking_id)
         .limit(1)
         .execute()
     )
     if not booking:
         raise HTTPException(404, "Booking not found.")
-    if booking.get("status") == "cancelled":
-        raise HTTPException(400, "Cannot add tests to a cancelled booking.")
+    if str(booking.get("status") or "").strip().lower() in CLOSED_BOOKING_STATUSES:
+        raise HTTPException(400, f"Cannot add tests to a {booking.get('status')} booking.")
     _require_assigned(user, body.booking_id, at_door=True)
 
     # Validate the service exists
@@ -494,6 +496,22 @@ async def add_doorstep_test(
                 "booking_test_id": bt_id,
             }).execute()
 
+            # Canonical custody registration event for addon sample
+            try:
+                supabase.table("sample_events").insert({
+                    "id": str(uuid.uuid4()),
+                    "sample_id": sample_id,
+                    "event": "registered",
+                    "actor_id": phlebo_id,
+                    "actor_role": "phlebotomist",
+                    "processing_center_id": booking.get("processing_center_id"),
+                    "location_label": "doorstep_addon",
+                    "notes": f"Registered via doorstep add-on: {service.get('name', '')}",
+                    "created_at": _now_iso(),
+                }).execute()
+            except Exception as ev_err:
+                logger.error(f"doorstep add-on sample_events insert failed for {sample_id}: {ev_err}")
+
             new_samples.append(sample_id)
             existing_tubes.add(tube_code)
         else:
@@ -515,30 +533,43 @@ async def add_doorstep_test(
 
     # The add-on lived only in booking_tests, so the booking the patient pays
     # against and the centre reads still showed the original test list and
-    # price. Best-effort: the test itself is already recorded above.
+    # price. Sync both total_price AND final_amount cleanly without mutating
+    # already-paid status — flag additional balance honestly if paid.
+    addon_price = round(float(service.get("base_price", 0)), 2)
+    already_paid = str(booking.get("payment_status") or "").strip().lower() == "paid"
     try:
         tests = list(booking.get("selected_tests") or [])
         if service.get("name") and service["name"] not in tests:
             tests.append(service["name"])
+        base_total = float(booking.get("total_price") or 0)
+        base_final = (
+            float(booking.get("final_amount"))
+            if booking.get("final_amount") is not None
+            else base_total
+        )
         supabase.table("bookings").update({
             "selected_tests": tests,
-            "total_price": round(float(booking.get("total_price") or 0)
-                                 + float(service.get("base_price", 0)), 2),
+            "total_price": round(base_total + addon_price, 2),
+            "final_amount": round(base_final + addon_price, 2),
             "updated_at": _now_iso(),
         }).eq("id", body.booking_id).execute()
     except Exception as e:
         logger.error(f"doorstep add-on {bt_id}: booking total not updated: {e}")
 
-    return {
+    resp = {
         "success": True,
         "booking_test_id": bt_id,
         "test_name": service.get("name", ""),
         "new_samples_created": len(new_samples),
+        "addon_price": addon_price,
+        "additional_payment_due": addon_price if already_paid else 0.0,
         "message": (
             f"Added {service.get('name', '')} at the doorstep."
             + (f" {len(new_samples)} new tube(s) required." if new_samples else "")
+            + (f" Additional balance due: ₹{addon_price:.2f} (original booking already paid)." if already_paid and addon_price > 0 else "")
         ),
     }
+    return resp
 
 
 # ── Upsell incentive helpers ───────────────────────────────────────────────────
@@ -782,12 +813,18 @@ async def verify_barcode(
 
     patient_name = "Patient"
     if patient_id:
-        p_row = _first(supabase.table("users").select("full_name, phone").eq("id", patient_id).limit(1).execute())
-        patient_name = p_row.get("full_name") or p_row.get("phone") or "Patient"
+        p_row = _first(supabase.table("users").select("full_name, mobile").eq("id", patient_id).limit(1).execute())
+        patient_name = p_row.get("full_name") or p_row.get("mobile") or "Patient"
 
     booking = {}
     if booking_id:
-        booking = _first(supabase.table("bookings").select("id, status, address, city, scheduled_date").eq("id", booking_id).limit(1).execute())
+        booking = _first(
+            supabase.table("bookings")
+            .select("id, status, collection_address, collection_city, collection_date")
+            .eq("id", booking_id)
+            .limit(1)
+            .execute()
+        )
 
     # CASE 4: BARCODE BELONGS TO DIFFERENT PATIENT
     if body.patient_id and patient_id and str(patient_id) != str(body.patient_id):
@@ -814,16 +851,19 @@ async def verify_barcode(
             "allowed_actions": ["scan_again"],
         }
 
-    # SAFETY CHECK: CANCELLED BOOKING
-    if booking.get("status") == "cancelled":
+    # SAFETY CHECK: CANCELLED / EXPIRED / CLOSED BOOKING
+    b_status = str(booking.get("status") or "").strip().lower()
+    if b_status in CLOSED_BOOKING_STATUSES:
+        closed_case = "BOOKING_CANCELLED" if b_status == "cancelled" else "BOOKING_EXPIRED"
         return {
-            "case": "BOOKING_CANCELLED",
+            "case": closed_case,
             "valid": False,
-            "reason": "BOOKING_CANCELLED",
-            "message": "This booking has been cancelled.",
+            "reason": closed_case,
+            "message": f"This booking has been {b_status.replace('_', ' ')}.",
             "barcode": raw_barcode,
             "patient_name": patient_name,
             "booking_id": booking_id,
+            "booking_status": b_status,
             "allowed_actions": ["scan_again"],
         }
 
@@ -885,7 +925,9 @@ async def verify_barcode(
         "expected_tube_name": tube_info.get("name", expected_code),
         "expected_cap_colour": tube_info.get("cap_colour", ""),
         "ordered_tests": ordered_tests,
-        "collection_address": booking.get("address", ""),
+        "collection_address": booking.get("collection_address", ""),
+        "collection_city": booking.get("collection_city", ""),
+        "collection_date": booking.get("collection_date"),
         "collection_status": sample.get("status", "pending_collection"),
         "collected_at": None,
         "processing_center_name": pc_name,
@@ -946,11 +988,12 @@ async def confirm_sample_collection(
         raise HTTPException(404, "Sample not found.")
     _require_assigned(user, sample.get("booking_id"), at_door=True)
 
-    # Prevent collection if booking is cancelled
+    # Prevent collection if booking is cancelled/expired/closed
     if sample.get("booking_id"):
         booking = _first(supabase.table("bookings").select("status").eq("id", sample["booking_id"]).limit(1).execute())
-        if booking.get("status") == "cancelled":
-            raise HTTPException(400, "Cannot collect sample for a cancelled booking.")
+        b_status = str(booking.get("status") or "").strip().lower()
+        if b_status in CLOSED_BOOKING_STATUSES:
+            raise HTTPException(400, f"Cannot collect sample for a {b_status.replace('_', ' ')} booking.")
 
     # Idempotency check: if already collected with same barcode by same phlebo, return success
     if sample.get("status") == "collected" and sample.get("barcode") == raw_barcode:
@@ -988,6 +1031,7 @@ async def confirm_sample_collection(
         if other_sample:
             raise HTTPException(409, f"Barcode {raw_barcode} is already assigned to another sample.")
 
+    prev_status = sample.get("status")
     now_ts = _now_iso()
 
     # Update sample record atomically (locking barcode to prevent reassignment)
@@ -1000,42 +1044,72 @@ async def confirm_sample_collection(
         "barcode_locked_at": now_ts,
     }
     if body.lat is not None:
-        update_data["lat"] = body.lat
+        update_data["collection_lat"] = body.lat
     if body.lng is not None:
-        update_data["lng"] = body.lng
+        update_data["collection_lng"] = body.lng
+
+    def _run_update(payload: dict):
+        q = supabase.table("samples").update(payload).eq("id", body.sample_id)
+        if prev_status:
+            q = q.eq("status", prev_status)
+        return q.execute()
 
     try:
-        supabase.table("samples").update(update_data).eq("id", body.sample_id).execute()
+        _run_update(update_data)
     except Exception as e:
-        if "23505" in str(e) or "duplicate key" in str(e).lower() or "unique constraint" in str(e).lower():
+        err_l = str(e).lower()
+        if "23505" in err_l or "duplicate key" in err_l or "unique constraint" in err_l:
             raise HTTPException(409, f"Barcode '{raw_barcode}' is already registered to another sample.")
-        # Fall back if barcode_locked columns do not exist in database table schema yet
-        update_data.pop("barcode_locked", None)
-        update_data.pop("barcode_locked_at", None)
-        try:
-            supabase.table("samples").update(update_data).eq("id", body.sample_id).execute()
-        except Exception as retry_err:
-            if "23505" in str(retry_err) or "duplicate key" in str(retry_err).lower() or "unique constraint" in str(retry_err).lower():
-                raise HTTPException(409, f"Barcode '{raw_barcode}' is already registered to another sample.")
-            raise retry_err
+        # Only fall back when the missing-column error specifically names barcode_locked*
+        if "barcode_locked" in err_l:
+            update_data.pop("barcode_locked", None)
+            update_data.pop("barcode_locked_at", None)
+            try:
+                _run_update(update_data)
+            except Exception as retry_err:
+                r_err_l = str(retry_err).lower()
+                if "23505" in r_err_l or "duplicate key" in r_err_l or "unique constraint" in r_err_l:
+                    raise HTTPException(409, f"Barcode '{raw_barcode}' is already registered to another sample.")
+                raise
+        else:
+            raise
 
     # Extended device metadata for custody log
     device_info_str = ""
     if body.device_id or body.device_model or body.app_version:
         device_info_str = f" [Device: {body.device_model or body.device_id or 'unknown'}, OS: {body.os_version or 'unknown'}, App: {body.app_version or 'unknown'}]"
 
-    # Custody log event (failures propagate to guarantee atomicity)
-    supabase.table("sample_events").insert({
-        "id": str(uuid.uuid4()),
-        "sample_id": body.sample_id,
-        "event": "sample_collected",
-        "actor_id": phlebo_id,
-        "actor_role": "phlebotomist",
-        "lat": body.lat,
-        "lng": body.lng,
-        "notes": f"Sample collection confirmed with barcode {raw_barcode}{device_info_str}",
-        "created_at": now_ts,
-    }).execute()
+    # Canonical custody log event — roll back sample state if event insert fails
+    try:
+        supabase.table("sample_events").insert({
+            "id": str(uuid.uuid4()),
+            "sample_id": body.sample_id,
+            "event": "collected",
+            "actor_id": phlebo_id,
+            "actor_role": "phlebotomist",
+            "lat": body.lat,
+            "lng": body.lng,
+            "notes": f"Sample collection confirmed with barcode {raw_barcode}{device_info_str}",
+            "created_at": now_ts,
+        }).execute()
+    except Exception as ev_err:
+        logger.error(f"Custody event write failed for sample {body.sample_id}; rolling back status: {ev_err}")
+        rollback = {
+            "status": prev_status or "pending_collection",
+            "barcode": sample.get("barcode"),
+            "collected_at": sample.get("collected_at"),
+            "phlebotomist_user_id": sample.get("phlebotomist_user_id"),
+            "collection_lat": sample.get("collection_lat"),
+            "collection_lng": sample.get("collection_lng"),
+        }
+        if "barcode_locked" in update_data:
+            rollback["barcode_locked"] = bool(sample.get("barcode_locked", False))
+            rollback["barcode_locked_at"] = sample.get("barcode_locked_at")
+        try:
+            supabase.table("samples").update(rollback).eq("id", body.sample_id).execute()
+        except Exception as rb_err:
+            logger.error(f"Rollback failed for sample {body.sample_id}: {rb_err}")
+        raise
 
     # Auto-decrement stock best-effort
     tube_code = sample.get("tube_type_code") or sample.get("expected_tube_type_code")
@@ -1107,12 +1181,15 @@ async def get_kit_requirements(
     """
     _require_phlebo(user)
 
-    samples = _rows(
-        supabase.table("samples")
-        .select("id, expected_tube_type_code, status")
-        .eq("booking_id", booking_id)
-        .execute()
-    )
+    samples = [
+        s for s in _rows(
+            supabase.table("samples")
+            .select("id, expected_tube_type_code, status")
+            .eq("booking_id", booking_id)
+            .execute()
+        )
+        if str(s.get("status") or "").strip().lower() != "cancelled"
+    ]
     if not samples:
         return {
             "booking_id": booking_id,

@@ -28,11 +28,14 @@ export default function PCRosterPanel() {
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Date picker
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const [selectedDate, setSelectedDate] = useState(
-    tomorrow.toISOString().split("T")[0]
+  // Date picker (IST Asia/Kolkata — never UTC!)
+  const [selectedDate, setSelectedDate] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(Date.now() + 24 * 60 * 60 * 1000))
   );
 
   // Local roster edits (user_id → status)

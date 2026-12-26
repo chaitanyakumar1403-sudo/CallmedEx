@@ -299,9 +299,9 @@ def expire_stale_active_dispatches(
         b_id = d.get("booking_id")
         booking_row = _resolve_dispatch_booking(client, d, booking_cache)
 
-        # Case 1: Parent booking is already closed (completed or cancelled/no_show)
+        # Case 1: Parent booking is already closed (completed or cancelled/expired/no_show)
         b_status = (booking_row or {}).get("status")
-        if b_status in ("completed", "cancelled", "slot_rejected", "no_show"):
+        if b_status in ("completed", "cancelled", "expired", "slot_rejected", "no_show"):
             new_d_status = "completed" if b_status == "completed" else "cancelled"
             try:
                 payload = {"status": new_d_status, "updated_at": now_iso}
@@ -310,6 +310,38 @@ def expire_stale_active_dispatches(
                 client.table("dispatch_requests").update(payload).eq("id", d_id).execute()
             except Exception as exc:
                 logger.warning(f"Could not sync closed booking dispatch {d_id}: {exc}")
+            if new_d_status == "cancelled" and b_id:
+                try:
+                    p_samples = (
+                        client.table("samples")
+                        .select("id, processing_center_id")
+                        .eq("booking_id", b_id)
+                        .eq("status", "pending_collection")
+                        .execute()
+                    ).data or []
+                    for s_row in p_samples:
+                        sid = s_row.get("id")
+                        if not sid:
+                            continue
+                        client.table("samples").update({
+                            "status": "cancelled",
+                            "updated_at": now_iso,
+                        }).eq("id", sid).eq("status", "pending_collection").execute()
+                        try:
+                            client.table("sample_events").insert({
+                                "id": str(uuid.uuid4()),
+                                "sample_id": sid,
+                                "event": "cancelled",
+                                "actor_role": "system",
+                                "processing_center_id": s_row.get("processing_center_id"),
+                                "location_label": "system",
+                                "notes": f"Closed with parent booking status '{b_status}'.",
+                                "created_at": now_iso,
+                            }).execute()
+                        except Exception as ev_err:
+                            logger.error(f"Could not log cancel event for sample {sid} (booking {b_id}): {ev_err}")
+                except Exception as s_err:
+                    logger.error(f"Could not void pending_collection samples for closed booking {b_id}: {s_err}")
             expired_ids.append(d_id)
             continue
 
@@ -333,7 +365,7 @@ def expire_stale_active_dispatches(
             valid.append(d)
             continue
 
-        if b_id and booking_row and b_status not in ("completed", "cancelled", "slot_rejected", "no_show"):
+        if b_id and booking_row and b_status not in ("completed", "cancelled", "expired", "slot_rejected", "no_show"):
             notes = ((booking_row.get("notes") or "").strip() + f"\n[Auto-Refuted] {reason}").strip()
             try:
                 client.table("bookings").update({
@@ -356,11 +388,36 @@ def expire_stale_active_dispatches(
             except Exception:
                 pass
             try:
-                client.table("samples").update({"status": "cancelled"}).eq("booking_id", b_id).eq(
-                    "status", "pending_collection"
-                ).execute()
-            except Exception:
-                pass
+                p_samples = (
+                    client.table("samples")
+                    .select("id, processing_center_id")
+                    .eq("booking_id", b_id)
+                    .eq("status", "pending_collection")
+                    .execute()
+                ).data or []
+                for s_row in p_samples:
+                    sid = s_row.get("id")
+                    if not sid:
+                        continue
+                    client.table("samples").update({
+                        "status": "cancelled",
+                        "updated_at": now_iso,
+                    }).eq("id", sid).eq("status", "pending_collection").execute()
+                    try:
+                        client.table("sample_events").insert({
+                            "id": str(uuid.uuid4()),
+                            "sample_id": sid,
+                            "event": "cancelled",
+                            "actor_role": "system",
+                            "processing_center_id": s_row.get("processing_center_id"),
+                            "location_label": "system",
+                            "notes": reason,
+                            "created_at": now_iso,
+                        }).execute()
+                    except Exception as ev_err:
+                        logger.error(f"Could not log cancel event for sample {sid} (booking {b_id}): {ev_err}")
+            except Exception as s_err:
+                logger.error(f"Could not cancel pending_collection samples for stale dispatch booking {b_id}: {s_err}")
             p_id = booking_row.get("patient_id") or d.get("patient_id")
             if p_id:
                 try:

@@ -277,6 +277,34 @@ class WalletService:
             except Exception as chk_err:
                 logger.warning(f"Wallet booking idempotency pre-check failed for {booking_id}: {chk_err}")
 
+        # Idempotent guard for sample-linked credits (e.g. collection_payout, incentive)
+        # matching the DB unique constraint on (sample_id, reason).
+        if sample_id and direction == "credit":
+            try:
+                existing_sample_tx = _rows(
+                    supabase.table("wallet_transactions")
+                    .select("id, amount, provider_user_id")
+                    .eq("sample_id", sample_id)
+                    .eq("reason", reason)
+                    .eq("direction", "credit")
+                    .limit(1)
+                    .execute()
+                )
+                if existing_sample_tx:
+                    logger.info(
+                        f"Wallet credit already recorded for sample={sample_id} "
+                        f"reason={reason}; treating as idempotent success"
+                    )
+                    return {
+                        "success": True,
+                        "duplicate": True,
+                        "transaction_id": existing_sample_tx[0].get("id"),
+                        "amount": _num(existing_sample_tx[0].get("amount")),
+                        "message": "Already credited for this sample",
+                    }
+            except Exception as chk_err:
+                logger.warning(f"Wallet sample idempotency pre-check failed for {sample_id}: {chk_err}")
+
         tx_id = str(uuid.uuid4())
         record = {
             "id": tx_id,

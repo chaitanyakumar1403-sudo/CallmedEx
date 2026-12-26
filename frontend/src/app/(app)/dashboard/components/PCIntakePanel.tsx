@@ -79,7 +79,7 @@ export default function PCIntakePanel() {
 
   const load = useCallback(async () => {
     try {
-      const statusParam = filter === "incoming" ? "collected,in_transit" : filter;
+      const statusParam = filter === "incoming" ? "collected,in_transit,handover_requested" : filter;
       const data = await pcAPI.getSamples(statusParam);
       setSamples(data.samples || []);
     } catch (e: any) {
@@ -106,30 +106,23 @@ export default function PCIntakePanel() {
     setMsg(null);
     setServerVerified(false);
     try {
-      // First try server-side by-barcode lookup
+      // Authoritative server-side by-barcode lookup — surfaces 403/404/409/5xx honestly
       const sample = await pcAPI.getSampleByBarcode(code);
       setScannedSample(sample);
       setServerVerified(true);
-      setChecks(prev => ({ ...prev, tube_received: true, barcode_match: true }));
-    } catch (_serverErr: any) {
-      // Server 404 — fall back to client-side match against received list
-      try {
-        const allData = await pcAPI.getSamples("received");
-        const found = (allData.samples || []).find(
-          (s: any) => (s.barcode || "").toUpperCase() === code.trim().toUpperCase()
-        );
-        if (!found) {
-          setMsg({
-            kind: "err",
-            text: `No sample found with barcode "${code}" at this centre.`,
-          });
-          return;
-        }
-        setScannedSample(found);
-        setChecks(prev => ({ ...prev, tube_received: true }));
-      } catch (e: any) {
-        setMsg({ kind: "err", text: e.message || "Scan failed" });
-      }
+      setChecks({
+        tube_received: true,
+        barcode_match: true,
+        tube_type_correct: false,
+        label_present: false,
+        quality_acceptable: false,
+      });
+    } catch (serverErr: any) {
+      setScannedSample(null);
+      setMsg({
+        kind: "err",
+        text: serverErr?.message || `No sample found with barcode "${code}" at this centre.`,
+      });
     } finally {
       setBusy(false);
     }
@@ -260,9 +253,18 @@ export default function PCIntakePanel() {
                 {scannedSample.barcode}
               </div>
               <div style={{ fontSize: "0.85rem", color: "#475569", marginTop: 4 }}>
-                {scannedSample.subject_name && <span>{scannedSample.subject_name} • </span>}
+                {scannedSample.patient_name && <strong>{scannedSample.patient_name}</strong>}
+                {scannedSample.subject_name && scannedSample.subject_name !== scannedSample.patient_name && (
+                  <span> (For: {scannedSample.subject_name})</span>
+                )}
+                {(scannedSample.patient_name || scannedSample.subject_name) && " • "}
                 {scannedSample.expected_tube_name}
               </div>
+              {Array.isArray(scannedSample.test_names) && scannedSample.test_names.length > 0 && (
+                <div style={{ fontSize: "0.8rem", color: "#64748b", marginTop: 2 }}>
+                  Tests: {scannedSample.test_names.join(", ")}
+                </div>
+              )}
             </div>
             <div style={{
               display: "flex", alignItems: "center", gap: 8,
@@ -413,13 +415,21 @@ export default function PCIntakePanel() {
                     boxShadow: "0 0 2px rgba(0,0,0,0.15)",
                   }} />
                   <div>
-                    <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: "0.9rem" }}>
-                      {s.barcode || "No barcode"}
-                    </span>
-                    <span style={{ fontSize: "0.78rem", color: "#64748b", marginLeft: 8 }}>
-                      {s.expected_tube_name}
-                      {s.subject_name ? ` • ${s.subject_name}` : ""}
-                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: "0.9rem" }}>
+                        {s.barcode || "No barcode"}
+                      </span>
+                      <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                        {s.expected_tube_name}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "#475569", marginTop: 2 }}>
+                      {s.patient_name || "Patient"}
+                      {s.subject_name && s.subject_name !== s.patient_name ? ` (For: ${s.subject_name})` : ""}
+                      {Array.isArray(s.test_names) && s.test_names.length > 0
+                        ? ` • ${s.test_names.join(", ")}`
+                        : ""}
+                    </div>
                   </div>
                 </div>
                 <div className="cm-pc-row__side" style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -448,10 +458,11 @@ export default function PCIntakePanel() {
                       onClick={() => {
                         setScannedSample(s);
                         setScanInput(s.barcode || "");
-                        setServerVerified(true);
+                        // Do NOT pre-check barcode_match or tube_received until physically scanned/confirmed
+                        setServerVerified(false);
                         setChecks({
-                          tube_received: true,
-                          barcode_match: true,
+                          tube_received: false,
+                          barcode_match: false,
                           tube_type_correct: false,
                           label_present: false,
                           quality_acceptable: false,

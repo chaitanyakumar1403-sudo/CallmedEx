@@ -1785,7 +1785,7 @@ async def create_booking(
                                     f"Creating advance dispatch request and notifying phlebotomist."
                                 )
                                 try:
-                                    scheduled_date = booking_data.get("collection_date") or (slot_parts[1] if len(slot_parts) >= 2 else now.split("T")[0])
+                                    scheduled_date = booking_data.get("collection_date") or (slot_parts[1] if len(slot_parts) >= 2 else datetime.now(_IST).strftime("%Y-%m-%d"))
                                     col_slot_time = slot_parts[2] if len(slot_parts) >= 3 and ":" in slot_parts[2] else (slot_start_str.split("T")[1][:5] if "T" in slot_start_str else "07:00")
 
                                     # Full-time first, nearest, least loaded, not on
@@ -2665,10 +2665,36 @@ def auto_expire_stale_bookings(patient_id: Optional[str] = None) -> int:
                 logger.debug(f"Could not cancel dispatch for stale booking {b_id}: {d_err}")
             # Undrawn tubes leave the processing centre's expected list too.
             try:
-                supabase.table("samples").update({"status": "cancelled"}) \
-                    .eq("booking_id", b_id).eq("status", "pending_collection").execute()
+                stale_samples = _rows(
+                    supabase.table("samples")
+                    .select("id, processing_center_id")
+                    .eq("booking_id", b_id)
+                    .eq("status", "pending_collection")
+                    .execute()
+                )
+                for s_row in stale_samples:
+                    sid = s_row.get("id")
+                    if not sid:
+                        continue
+                    supabase.table("samples").update({
+                        "status": "cancelled",
+                        "updated_at": now_iso,
+                    }).eq("id", sid).eq("status", "pending_collection").execute()
+                    try:
+                        supabase.table("sample_events").insert({
+                            "id": str(uuid.uuid4()),
+                            "sample_id": sid,
+                            "event": "cancelled",
+                            "actor_role": "system",
+                            "processing_center_id": s_row.get("processing_center_id"),
+                            "location_label": "system",
+                            "notes": reason,
+                            "created_at": now_iso,
+                        }).execute()
+                    except Exception as ev_err:
+                        logger.error(f"Could not log cancel event for stale sample {sid} (booking {b_id}): {ev_err}")
             except Exception as s_err:
-                logger.debug(f"Could not cancel pending samples for stale booking {b_id}: {s_err}")
+                logger.error(f"Could not cancel pending samples for stale booking {b_id}: {s_err}")
 
             _record_booking_history(
                 booking_id=b_id,
@@ -4468,7 +4494,7 @@ async def cancel_booking(booking_id: str, current_user: dict = Depends(get_curre
                         "created_at": datetime.now(timezone.utc).isoformat(),
                     }).execute()
                 except Exception as ev_err:
-                    logger.warning(f"Cancel custody event failed for {sid}: {ev_err}")
+                    logger.error(f"Cancel custody event failed for {sid}: {ev_err}")
             if sample_ids_to_cancel:
                 logger.info(
                     f"Cancelled {len(sample_ids_to_cancel)} uncollected sample(s) for booking {booking_id}"

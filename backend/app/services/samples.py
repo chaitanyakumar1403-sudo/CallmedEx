@@ -390,6 +390,27 @@ class SampleService:
         profile = SampleService._phlebo_profile(phlebotomist_user_id)
         destination = destination_org_user_id or profile.get("home_lab_org_user_id")
 
+        # P1-11: Populate processing_center_id from parent booking (falling back
+        # to the collector's bound processing centre) and derive tube code when
+        # possible so manually registered tubes appear cleanly in the PC queue.
+        processing_center_id = None
+        if booking_id:
+            try:
+                bk_row = _first(
+                    supabase.table("bookings")
+                    .select("processing_center_id")
+                    .eq("id", booking_id)
+                    .limit(1)
+                    .execute()
+                )
+                processing_center_id = bk_row.get("processing_center_id")
+            except Exception as e:
+                logger.warning(f"Could not resolve booking processing_center_id for {booking_id}: {e}")
+        if not processing_center_id:
+            processing_center_id = profile.get("processing_center_id")
+
+        expected_tube_type_code = SampleService._derive_tube_type_code(container_type)
+
         barcode = (barcode or "").strip().upper() or SampleService.generate_barcode()
 
         sample_id = str(uuid.uuid4())
@@ -402,6 +423,7 @@ class SampleService:
             "patient_id": patient_id,
             "phlebotomist_user_id": phlebotomist_user_id,
             "destination_org_user_id": destination,
+            "processing_center_id": processing_center_id,
             "sample_type": sample_type,
             "container_type": container_type,
             "test_names": test_names or [],
@@ -412,6 +434,9 @@ class SampleService:
             "collection_photo_url": photo_url,
             "notes": notes,
         }
+        if expected_tube_type_code:
+            record["expected_tube_type_code"] = expected_tube_type_code
+            record["tube_type_code"] = expected_tube_type_code
 
         try:
             supabase.table("samples").insert(record).execute()
@@ -421,8 +446,14 @@ class SampleService:
                     "success": False,
                     "message": f"Barcode {barcode} is already registered to another sample.",
                 }
-            logger.error(f"sample collect failed: {e}")
-            return {"success": False, "message": f"Failed to register sample: {e}"}
+            # Fallback if derived expected_tube_type_code violates an FK in tube_types
+            if expected_tube_type_code and ("tube_type_code" in str(e) or "23503" in str(e)):
+                record.pop("expected_tube_type_code", None)
+                record.pop("tube_type_code", None)
+                supabase.table("samples").insert(record).execute()
+            else:
+                logger.error(f"sample collect failed: {e}")
+                return {"success": False, "message": f"Failed to register sample: {e}"}
 
         SampleService._log_event(
             sample_id, "collected",
@@ -442,8 +473,54 @@ class SampleService:
             "sample_id": sample_id,
             "barcode": barcode,
             "destination_org_user_id": destination,
-            "has_destination": bool(destination),
+            "processing_center_id": processing_center_id,
+            "has_destination": bool(destination or processing_center_id),
         }
+
+    @staticmethod
+    def _derive_tube_type_code(container_type: Optional[str]) -> Optional[str]:
+        """Match a free-text container description to an active tube_types.code if unique."""
+        raw = (container_type or "").strip().lower()
+        if not raw or not supabase:
+            return None
+        try:
+            tube_rows = _rows(
+                supabase.table("tube_types")
+                .select("code, name, cap_colour")
+                .eq("is_active", True)
+                .execute()
+            )
+            for t in tube_rows:
+                code = str(t.get("code") or "").strip().lower()
+                if code and raw == code:
+                    return t["code"]
+            for t in tube_rows:
+                code = str(t.get("code") or "").strip().lower()
+                name = str(t.get("name") or "").strip().lower()
+                if (code and code in raw) or (name and name in raw):
+                    return t["code"]
+            keyword_map = (
+                ("edta", "edta"),
+                ("lavender", "edta"),
+                ("purple", "edta"),
+                ("sst", "sst"),
+                ("gold", "sst"),
+                ("fluoride", "fluoride"),
+                ("grey", "fluoride"),
+                ("gray", "fluoride"),
+                ("citrate", "citrate"),
+                ("light blue", "citrate"),
+                ("blue", "citrate"),
+                ("urine", "urine"),
+            )
+            for kw, target in keyword_map:
+                if kw in raw:
+                    for t in tube_rows:
+                        if target in str(t.get("code") or "").lower():
+                            return t["code"]
+        except Exception:
+            pass
+        return None
 
     # ── 2. Handover request ───────────────────────────────────────────────
 

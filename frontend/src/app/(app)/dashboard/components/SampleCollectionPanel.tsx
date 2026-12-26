@@ -150,8 +150,8 @@ export default function SampleCollectionPanel() {
         return String(a.created_at || "").localeCompare(String(b.created_at || ""));
       });
       setTasks(list);
-      if (list.length > 0 && !activeTask) {
-        setActiveTask(list[0]);
+      if (list.length > 0) {
+        setActiveTask((prev: any) => prev || list[0]);
       }
       setSamples(sampleData.samples || []);
     } catch (e) {
@@ -159,7 +159,7 @@ export default function SampleCollectionPanel() {
     } finally {
       setLoading(false);
     }
-  }, [authHeaders, activeTask]);
+  }, [authHeaders]);
 
   useEffect(() => {
     loadAll();

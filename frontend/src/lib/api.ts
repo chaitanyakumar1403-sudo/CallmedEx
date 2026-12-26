@@ -1284,9 +1284,15 @@ export const walletAPI = {
 // ─── Processing Centre API (Spec 2) ──────────────────────────────────────
 export const pcAPI = {
   getMe: () => api.get('/pc/me'),
-  getQueue: () => api.get('/pc/queue'),
-  getSamples: (status?: string) =>
-    api.get(`/pc/samples${status ? `?status=${status}` : ''}`),
+  getQueue: (scope?: 'today' | 'tomorrow' | 'upcoming') =>
+    api.get(`/pc/queue${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`),
+  getSamples: (status?: string, includeClosed?: boolean) => {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (includeClosed) params.set('include_closed', 'true');
+    const qs = params.toString();
+    return api.get(`/pc/samples${qs ? `?${qs}` : ''}`);
+  },
   getSampleByBarcode: (barcode: string) =>
     api.get(`/pc/samples/by-barcode/${encodeURIComponent(barcode)}`),
   receiveSample: (sampleId: string) =>

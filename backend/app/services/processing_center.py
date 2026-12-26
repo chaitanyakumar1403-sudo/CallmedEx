@@ -223,31 +223,43 @@ def assign_booking(booking_id: str) -> Optional[str]:
         return None
     booking = booking_rows[0]
 
-    if booking.get("processing_center_id"):
-        return booking["processing_center_id"]
+    existing_centre_id = booking.get("processing_center_id")
+    if existing_centre_id:
+        existing_samples = _rows(
+            supabase.table("samples")
+            .select("id")
+            .eq("booking_id", booking_id)
+            .limit(1)
+            .execute()
+        )
+        if existing_samples:
+            return existing_centre_id
+        # Partial prior failure: booking has processing_center_id set but zero
+        # sample rows. Continue below to provision tubes/sample_tests/events.
+        centre_id = existing_centre_id
+    else:
+        centre = resolve_center(
+            city=booking.get("collection_city"),
+            pincode=booking.get("collection_pincode"),
+            lat=booking.get("collection_lat"),
+            lng=booking.get("collection_lng"),
+            # Key absent until the collection_district migration + booking-form
+            # wiring land — .get returns None and resolution is unchanged.
+            district=booking.get("collection_district"),
+        )
+        if centre is None:
+            # Coverage is checked at the location step, long before this. Reaching
+            # here means the centre was paused between search and payment.
+            logger.warning("No processing centre for booking %s", booking_id)
+            return None
 
-    centre = resolve_center(
-        city=booking.get("collection_city"),
-        pincode=booking.get("collection_pincode"),
-        lat=booking.get("collection_lat"),
-        lng=booking.get("collection_lng"),
-        # Key absent until the collection_district migration + booking-form
-        # wiring land — .get returns None and resolution is unchanged.
-        district=booking.get("collection_district"),
-    )
-    if centre is None:
-        # Coverage is checked at the location step, long before this. Reaching
-        # here means the centre was paused between search and payment.
-        logger.warning("No processing centre for booking %s", booking_id)
-        return None
+        centre_id = centre["id"]
 
-    centre_id = centre["id"]
-
-    supabase.table("bookings").update({
-        "processing_center_id": centre_id,
-        "provider_id": centre_id,          # keeps the existing NOT NULL satisfied
-        "provider_type": "processing_center",
-    }).eq("id", booking_id).execute()
+        supabase.table("bookings").update({
+            "processing_center_id": centre_id,
+            "provider_id": centre_id,          # keeps the existing NOT NULL satisfied
+            "provider_type": "processing_center",
+        }).eq("id", booking_id).execute()
 
     subjects = _rows(
         supabase.table("booking_subjects").select("*").eq("booking_id", booking_id).execute()

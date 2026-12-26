@@ -10,7 +10,8 @@ import PhleboPerformancePanel from "../components/PhleboPerformancePanel";
 import AttendanceCard from "../components/AttendanceCard";
 import DoorstepScanPanel from "../components/DoorstepScanPanel";
 import { useRouter } from "next/navigation";
-import { Button, Icon } from "@/components/ui";
+import { Banner, Button, Icon } from "@/components/ui";
+import { phleboAPI } from "@/lib/api";
 import {
   MapPin, TestTube, Wallet, User, ScanLine, Package, CalendarDays,
   Camera, Search, X, ShieldCheck, Check
@@ -59,7 +60,40 @@ export default function PhlebotomistDashboard() {
   }, [router]);
 
   const [collectionBookingId, setCollectionBookingId] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [scanResolving, setScanResolving] = useState(false);
   const [activeTasks, setActiveTasks] = useState<any[]>([]);
+
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const handleGlobalScan = async (rawCode: string) => {
+    const code = rawCode.trim();
+    setBarcodeScannerOpen(false);
+    setScanError("");
+    if (!code) return;
+    if (UUID_PATTERN.test(code)) {
+      setCollectionBookingId(code);
+      setActiveTab("collection");
+      return;
+    }
+    setScanResolving(true);
+    setActiveTab("collection");
+    try {
+      const res: any = await phleboAPI.verifyBarcode({ barcode: code });
+      if (res?.booking_id) {
+        setCollectionBookingId(res.booking_id);
+        if (!res.valid && res.message) {
+          setScanError(res.message);
+        }
+      } else {
+        setScanError(res?.message || `Barcode "${code}" is not linked to an assigned booking.`);
+      }
+    } catch (e: any) {
+      setScanError(e?.message || `Could not verify barcode "${code}".`);
+    } finally {
+      setScanResolving(false);
+    }
+  };
 
   useEffect(() => {
     const fetchTasks = async () => {
@@ -144,11 +178,7 @@ export default function PhlebotomistDashboard() {
       <BarcodeScannerModal
         open={barcodeScannerOpen}
         onClose={() => setBarcodeScannerOpen(false)}
-        onScan={(code) => {
-          setCollectionBookingId(code);
-          setActiveTab("collection");
-          setBarcodeScannerOpen(false);
-        }}
+        onScan={handleGlobalScan}
         title="Scan Patient Barcode"
       />
 
@@ -213,6 +243,16 @@ export default function PhlebotomistDashboard() {
               </div>
             </div>
 
+            {/* ── Scan Resolution Feedback ──────────────────────────── */}
+            {scanResolving && (
+              <Banner tone="active">Looking up scanned tube barcode…</Banner>
+            )}
+            {scanError && (
+              <Banner tone="urgent" onDismiss={() => setScanError("")}>
+                {scanError}
+              </Banner>
+            )}
+
             {/* ── Active Run Selector ───────────────────────────────── */}
             {activeTasks.length > 0 && (
               <div className="card cm-phlebo-card">
@@ -221,12 +261,21 @@ export default function PhlebotomistDashboard() {
                 </div>
                 <div className="cm-phlebo-run-grid">
                   {activeTasks.map((t: any) => {
-                    const isSelected = collectionBookingId === (t.booking_id || t.id);
+                    const hasBooking = Boolean(t.booking_id);
+                    const isSelected = hasBooking && collectionBookingId === t.booking_id;
                     return (
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => setCollectionBookingId(t.booking_id || t.id)}
+                        disabled={!hasBooking}
+                        onClick={() => {
+                          if (!t.booking_id) {
+                            setScanError("This run is missing a linked booking ID and cannot open specimen collection yet.");
+                            return;
+                          }
+                          setScanError("");
+                          setCollectionBookingId(t.booking_id);
+                        }}
                         className={`cm-phlebo-run-card ${isSelected ? "cm-phlebo-run-card--selected" : ""}`}
                       >
                         <div className="cm-phlebo-run-card__header">
@@ -241,10 +290,12 @@ export default function PhlebotomistDashboard() {
                         </div>
                         <div className="cm-phlebo-run-card__footer">
                           <span className="cm-phlebo-run-card__pill">
-                            ID: {t.booking_id ? t.booking_id.slice(0, 8) : t.id?.slice(0, 8)}
+                            {hasBooking ? `Booking: ${t.booking_id.slice(0, 8)}` : "Pending booking link"}
                           </span>
                           <span className={`cm-phlebo-run-card__pill ${isSelected ? "cm-phlebo-run-card__pill--selected" : ""}`}>
-                            {isSelected ? (
+                            {!hasBooking ? (
+                              "Unavailable"
+                            ) : isSelected ? (
                               <>
                                 <Icon as={Check} size={14} /> Active Target
                               </>
