@@ -15,6 +15,7 @@ import { PhysioSessionModal, type PhysioSessionForm } from "./dispatch/PhysioSes
 import { serviceLabel } from "./dispatch/serviceLabel";
 import CollectionKitWidget from "./CollectionKitWidget";
 import { physioAPI } from "@/lib/api";
+import { parseAndValidateVitals } from "@/lib/nurseBookingHelpers.mjs";
 
 const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const getToken = () => typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -688,49 +689,37 @@ export default function ProviderDispatchTracker({
   };
 
   // ─── Clinical Notes Submit ──────────────────────────────────────────────
+  const [vitalsError, setVitalsError] = useState("");
   const handleClinicalNotesSubmit = async () => {
     if (!activeTask) return;
+    const parsed = parseAndValidateVitals(vitals);
+    if (!parsed.ok) {
+      setVitalsError(parsed.error || "Please enter valid vital signs.");
+      return;
+    }
+    setVitalsError("");
     setActionLoading("clinical_notes");
     const token = getToken();
+    const notesText = procedureNotes || "Standard nursing procedure completed with full infection control protocol.";
     try {
-      // 1. Save doorstep vitals & procedure note once per task (retry-safe)
-      if (!nurseVitalsSavedRef.current[activeTask.id]) {
-        const res = await fetch(`${apiBase}/api/dispatch/${activeTask.id}/clinical-notes`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            blood_pressure: vitals.bp,
-            pulse_rate: vitals.pulse,
-            temperature_f: vitals.temp,
-            spo2_percent: vitals.spo2,
-            procedure_notes: procedureNotes || "Standard nursing procedure completed with full infection control protocol.",
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success) {
-          setStatusMsg({ tone: "urgent", text: data.detail || "Submission failed" });
-          return;
-        }
-        nurseVitalsSavedRef.current[activeTask.id] = true;
-      }
-
-      // 2. For nursing visits with a linked booking, complete via unified session
-      //    endpoint so OTP proof, optimistic lock, wallet payout, cash receivables,
-      //    and patient rating notifications all run consistently.
+      // Unified nursing completion endpoint: validates & persists vitals + procedure
+      // notes into nurse_visit_logs, syncs all 6 biomarkers, and runs 80/20 settlement.
       if (providerType === "nurse" && activeTask.booking_id) {
         const completeRes = await fetch(`${apiBase}/api/nurse/sessions/${activeTask.booking_id}/complete`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({
-            procedure_notes: procedureNotes || "Standard nursing procedure completed with full infection control protocol.",
+            vitals: parsed.vitals,
+            procedure_notes: notesText,
             ...(isActiveCashOnVisit ? { cash_collected: Boolean(nurseCashCollected) } : {}),
           }),
         });
         const completeData = await completeRes.json().catch(() => ({}));
         if (!completeRes.ok || !completeData.success) {
+          setVitalsError(completeData.detail || "Visit completion failed. Please retry.");
           setStatusMsg({
             tone: "urgent",
-            text: completeData.detail || "Vitals saved, but visit completion failed. Please retry.",
+            text: completeData.detail || "Visit completion failed. Please retry.",
           });
           return;
         }
@@ -743,22 +732,47 @@ export default function ProviderDispatchTracker({
               : "Visit completed — cash payment marked pending."
             : completeData.already_completed
             ? "Clinical vitals saved (visit was already completed)."
+            : Array.isArray(completeData.warnings) && completeData.warnings.length > 0
+            ? `Nursing visit completed with warning: ${completeData.warnings[0]}`
             : "Nursing visit completed — vitals, payout & patient notification recorded.";
         setStatusMsg({ tone: "done", text: completionText });
         delete nurseVitalsSavedRef.current[activeTask.id];
         setNurseCashCollected(false);
+        setVitalsError("");
         setShowVitalsModal(false);
         setActiveTask(null);
         await fetchTasks();
         fetchEarnings();
       } else {
+        // Legacy fallback ONLY for dispatches lacking a linked booking_id
+        if (!nurseVitalsSavedRef.current[activeTask.id]) {
+          const res = await fetch(`${apiBase}/api/dispatch/${activeTask.id}/clinical-notes`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              blood_pressure: vitals.bp,
+              pulse_rate: vitals.pulse,
+              temperature_f: vitals.temp,
+              spo2_percent: vitals.spo2,
+              procedure_notes: notesText,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            setVitalsError(data.detail || "Submission failed");
+            setStatusMsg({ tone: "urgent", text: data.detail || "Submission failed" });
+            return;
+          }
+          nurseVitalsSavedRef.current[activeTask.id] = true;
+        }
         setStatusMsg({ tone: "done", text: "Clinical Vitals & Notes recorded successfully!" });
         delete nurseVitalsSavedRef.current[activeTask.id];
+        setVitalsError("");
         setShowVitalsModal(false);
-        // Legacy fallback when no booking_id is linked
         handleUpdateStatus(activeTask.id, "completed");
       }
-    } catch (e) {
+    } catch {
+      setVitalsError("Network error saving clinical notes");
       setStatusMsg({ tone: "urgent", text: "Network error saving clinical notes" });
     } finally {
       setActionLoading("");
@@ -1141,13 +1155,14 @@ export default function ProviderDispatchTracker({
         {/* ─── CLINICAL VITALS & NOTES MODAL (Nurse) ─── */}
         <VitalsModal
           open={showVitalsModal}
-          onClose={() => setShowVitalsModal(false)}
+          onClose={() => { setShowVitalsModal(false); setVitalsError(""); }}
           vitals={vitals}
-          onChange={setVitals}
+          onChange={(next) => { setVitals(next); if (vitalsError) setVitalsError(""); }}
           notes={procedureNotes}
           onNotesChange={setProcedureNotes}
           onSubmit={handleClinicalNotesSubmit}
           loading={actionLoading === "clinical_notes"}
+          error={vitalsError}
           isCashOnVisit={isActiveCashOnVisit}
           payableAmount={activeTask?.payable_amount ?? null}
           cashCollected={nurseCashCollected}

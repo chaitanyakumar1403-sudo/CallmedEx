@@ -1923,33 +1923,58 @@ class PhysioDispatchService:
                 if (slot_dt - ist_now_dt).total_seconds() / 60.0 <= URGENT_LOOKAHEAD_MINUTES:
                     is_urgent = (urgency != "scheduled")
 
-        # 1. Resolve family member ownership & address for home visits
-        resolved_lat = float(patient_lat) if patient_lat is not None else None
-        resolved_lng = float(patient_lng) if patient_lng is not None else None
+        # 1. Resolve family member ownership (account_user_id) & optional address fallback for home visits
+        has_req_coords = (
+            patient_lat is not None
+            and patient_lng is not None
+            and not (float(patient_lat) == 0.0 and float(patient_lng) == 0.0)
+        )
+        resolved_lat = float(patient_lat) if has_req_coords else None
+        resolved_lng = float(patient_lng) if has_req_coords else None
         resolved_addr = (patient_address or "").strip()
         resolved_city = (city or "").strip()
         resolved_district = (district or "").strip()
 
         if family_member_id:
-            fm_rows = _rows(
-                supabase.table("family_members")
-                .select("id, user_id, address, city, district, lat, lng")
-                .eq("id", family_member_id)
-                .eq("user_id", patient_id)
-                .limit(1)
-                .execute()
-            )
+            try:
+                fm_rows = _rows(
+                    supabase.table("family_members")
+                    .select("id, account_user_id")
+                    .eq("id", family_member_id)
+                    .eq("account_user_id", patient_id)
+                    .limit(1)
+                    .execute()
+                )
+            except Exception as fm_err:
+                logger.error(f"family_members verification failed for physio booking {family_member_id}: {fm_err}")
+                raise PhysioServiceError("Could not verify selected family member. Please retry.", status_code=503)
             if not fm_rows:
                 raise ForbiddenPhysioError("Selected family member does not belong to your account.")
-            fm = fm_rows[0]
-            if fm.get("lat") is not None and fm.get("lng") is not None:
-                resolved_lat, resolved_lng = float(fm["lat"]), float(fm["lng"])
-            if fm.get("address"):
-                resolved_addr = fm["address"]
-            if fm.get("city"):
-                resolved_city = fm["city"]
-            if fm.get("district"):
-                resolved_district = fm["district"]
+
+            # Decoupled optional address lookup — never overwrite freshly pinned doorstep coords/address
+            if not has_req_coords or not resolved_addr or not resolved_city or not resolved_district:
+                try:
+                    fm_addr_rows = _rows(
+                        supabase.table("family_members")
+                        .select("address, city, district, lat, lng")
+                        .eq("id", family_member_id)
+                        .eq("account_user_id", patient_id)
+                        .limit(1)
+                        .execute()
+                    )
+                    fm = fm_addr_rows[0] if fm_addr_rows else {}
+                    if not has_req_coords and fm.get("lat") is not None and fm.get("lng") is not None:
+                        fm_lat, fm_lng = float(fm["lat"]), float(fm["lng"])
+                        if not (fm_lat == 0.0 and fm_lng == 0.0):
+                            resolved_lat, resolved_lng = fm_lat, fm_lng
+                    if not resolved_addr and fm.get("address"):
+                        resolved_addr = str(fm["address"]).strip()
+                    if not resolved_city and fm.get("city"):
+                        resolved_city = str(fm["city"]).strip()
+                    if not resolved_district and fm.get("district"):
+                        resolved_district = str(fm["district"]).strip()
+                except Exception as fm_addr_err:
+                    logger.warning(f"Optional family_members address lookup skipped for physio {family_member_id}: {fm_addr_err}")
 
         if norm_mode == "home_visit" and (not resolved_addr or resolved_lat is None or resolved_lng is None):
             try:

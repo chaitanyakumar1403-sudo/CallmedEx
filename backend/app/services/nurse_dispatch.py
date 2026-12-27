@@ -14,6 +14,8 @@ Handles:
 import asyncio
 import logging
 import math
+import re
+import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -158,6 +160,74 @@ def get_nursing_catalog() -> List[Dict[str, Any]]:
     return out
 
 
+MAX_SYNC_GEOCODES_PER_LOAD = 2
+_GEOCODE_MISS_TTL_SECONDS = 600
+_GEOCODE_MISS_CACHE: Dict[str, float] = {}
+
+
+def _iso_to_ist_date(val: Any) -> str:
+    """Convert an ISO UTC/offset timestamp to IST YYYY-MM-DD (preserving plain dates)."""
+    if not val:
+        return ""
+    s = str(val).strip()
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        return s
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(IST).strftime("%Y-%m-%d")
+    except Exception:
+        return s[:10]
+
+
+def _format_address_details_tag(details: Optional[dict]) -> str:
+    """Format doorstep details (house/floor/landmark) into a readable note line."""
+    if not isinstance(details, dict):
+        return ""
+    parts = []
+    for key, label in (("house", "House"), ("floor", "Floor"), ("landmark", "Landmark")):
+        val = str(details.get(key) or "").strip()
+        if val:
+            parts.append(f"{label}: {val}")
+    return f"\nDoorstep details: {', '.join(parts)}" if parts else ""
+
+
+def extract_address_details_from_notes(notes: Optional[str]) -> Dict[str, str]:
+    """Recover structured doorstep details persisted in booking notes."""
+    out: Dict[str, str] = {}
+    if not notes:
+        return out
+    for line in str(notes).splitlines():
+        if not line.strip().startswith("Doorstep details:"):
+            continue
+        raw = line.split("Doorstep details:", 1)[1].strip()
+        for segment in raw.split(","):
+            if ":" not in segment:
+                continue
+            k, v = segment.split(":", 1)
+            kl = k.strip().lower()
+            if kl in ("house", "floor", "landmark") and v.strip():
+                out[kl] = v.strip()
+        break
+    return out
+
+
+def _is_valid_nonzero_coords(lat_val: Any, lng_val: Any) -> bool:
+    try:
+        fl_lat = float(lat_val)
+        fl_lng = float(lng_val)
+    except (TypeError, ValueError):
+        return False
+    return (
+        math.isfinite(fl_lat)
+        and math.isfinite(fl_lng)
+        and -90.0 <= fl_lat <= 90.0
+        and -180.0 <= fl_lng <= 180.0
+        and not (fl_lat == 0.0 and fl_lng == 0.0)
+    )
+
+
 def resolve_nursing_service(service_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """Resolve canonical or legacy nursing service ID to catalog item."""
     if not service_id:
@@ -172,10 +242,12 @@ def resolve_nursing_service(service_id: Optional[str]) -> Optional[Dict[str, Any
         base["requested_alias"] = key
         base["duration_minutes"] = alias.get("duration_minutes", base["duration_minutes"])
         return base
-    # Partial name match fallback
-    for item in catalog.values():
-        if key in item["service_name"].lower():
-            return item
+    # Token/word-boundary fallback only for sufficiently specific keys (avoid short noise matches)
+    if len(key) >= 4:
+        pattern = re.compile(rf"\b{re.escape(key)}\b")
+        for item in catalog.values():
+            if pattern.search((item.get("service_name") or "").lower()):
+                return item
     return None
 
 
@@ -273,16 +345,20 @@ def _load_verified_nurses() -> List[dict]:
     rating_map = _ratings.get_summaries(uids, db=supabase)
 
     enriched: List[dict] = []
+    geocode_attempts = 0
+    now_mono = time.monotonic()
     for n in nurse_rows:
         uid = n.get("user_id")
         if not uid or uid in unlisted:
             continue
-        u = users_by_id.get(uid) or {}
-        if u and u.get("is_active") is False:
+        u = users_by_id.get(uid)
+        if not u:
             continue
-        if u and (u.get("registration_status") or "").lower() == "suspended":
+        if u.get("is_active") is False:
             continue
-        if u and (u.get("role") or "").lower() not in ("", "nurse"):
+        if (u.get("registration_status") or "").lower() == "suspended":
+            continue
+        if (u.get("role") or "").lower() not in ("", "nurse"):
             continue
         if is_test_persona(u) or is_test_persona(n):
             continue
@@ -299,17 +375,26 @@ def _load_verified_nurses() -> List[dict]:
             lng = n.get("base_lng")
             location_source = "base"
 
-        # Best-effort geocode if nurse has no coordinates saved yet
-        if (lat is None or lng is None) and (u.get("city") or u.get("address")):
+        # Best-effort geocode with per-run cap and miss cooldown so coverage lookups stay fast
+        if (
+            (lat is None or lng is None)
+            and (u.get("city") or u.get("address"))
+            and geocode_attempts < MAX_SYNC_GEOCODES_PER_LOAD
+            and (now_mono - _GEOCODE_MISS_CACHE.get(uid, -_GEOCODE_MISS_TTL_SECONDS)) >= _GEOCODE_MISS_TTL_SECONDS
+        ):
+            geocode_attempts += 1
             glat, glng = UniversalDispatchEngine._geocode_registered_address(uid)
             if glat is not None and glng is not None:
                 lat, lng = glat, glng
                 location_source = "base"
-                # Cache asynchronously/safely so subsequent lookups are instant
+                # Cache safely so subsequent lookups are instant
                 try:
                     supabase.table("nurses").update({"base_lat": float(lat), "base_lng": float(lng)}).eq("user_id", uid).execute()
                 except Exception:
                     pass
+            else:
+                _GEOCODE_MISS_CACHE[uid] = now_mono
+                logger.debug(f"Nurse {uid} registered address could not be geocoded; skipping for cooldown window.")
 
         n_type = (n.get("nurse_type") or "part_time").lower()
         if n_type not in ("full_time", "part_time"):
@@ -388,8 +473,8 @@ def _load_nurse_busy_windows(uids: List[str], target_date: str) -> Tuple[Dict[st
             if s_for and s_for != target_date:
                 continue
             if not s_for:
-                c_at = str(dr.get("created_at") or "")[:10]
-                if c_at != target_date:
+                c_ist_date = _iso_to_ist_date(dr.get("created_at"))
+                if c_ist_date != target_date:
                     continue
             hhmm = _extract_slot_hhmm(dr)
             start_min = _parse_hhmm_to_minutes(hhmm) if hhmm else None
@@ -424,7 +509,7 @@ def _load_nurse_busy_windows(uids: List[str], target_date: str) -> Tuple[Dict[st
                 continue
             b_date = str(b.get("collection_date") or "")[:10]
             if not b_date and b.get("slot_start"):
-                b_date = str(b["slot_start"])[:10]
+                b_date = _iso_to_ist_date(b["slot_start"])
             if b_date != target_date:
                 continue
             uid = b.get("provider_id")
@@ -837,20 +922,23 @@ class NurseDispatchService:
                 raise NurseServiceError("Please pin your actual doorstep location on the map.", status_code=422)
             return fl_lat, fl_lng
 
-        # Validate patient-submitted coordinates immediately
-        resolved_lat, resolved_lng = _validate_coords(patient_lat, patient_lng)
-        resolved_addr = patient_address
-        resolved_city = city or (patient_address_details or {}).get("city") or ""
-        resolved_district = district or ""
+        # Preserve caller-submitted doorstep coords/address; only fall back to saved family_members values when omitted
+        has_req_coords = _is_valid_nonzero_coords(patient_lat, patient_lng)
+        resolved_lat: Optional[float] = float(patient_lat) if has_req_coords else None
+        resolved_lng: Optional[float] = float(patient_lng) if has_req_coords else None
+        resolved_addr = (patient_address or "").strip()
+        resolved_city = (city or (patient_address_details or {}).get("city") or "").strip()
+        resolved_district = (district or "").strip()
 
-        # Verify family_member_id belongs strictly to patient_id (fail closed with 403/503)
+        # Verify family_member_id belongs strictly to patient_id via real column account_user_id (fail closed 403/503)
+        verified_family_member_id: Optional[str] = None
         if family_member_id:
             try:
                 fm = _rows(
                     supabase.table("family_members")
-                    .select("id, user_id, address, city, district, lat, lng")
+                    .select("id, account_user_id")
                     .eq("id", family_member_id)
-                    .eq("user_id", patient_id)
+                    .eq("account_user_id", patient_id)
                     .limit(1)
                     .execute()
                 )
@@ -859,17 +947,34 @@ class NurseDispatchService:
                 raise NurseServiceError("Could not verify selected family member. Please retry.", status_code=503)
             if not fm:
                 raise NurseServiceError("Selected family member does not belong to your account.", status_code=403)
-            fm_row = fm[0]
-            if fm_row.get("lat") is not None and fm_row.get("lng") is not None:
-                fm_lat, fm_lng = float(fm_row["lat"]), float(fm_row["lng"])
-                if fm_lat != 0.0 or fm_lng != 0.0:
-                    resolved_lat, resolved_lng = _validate_coords(fm_lat, fm_lng)
-            if fm_row.get("address"):
-                resolved_addr = fm_row["address"]
-            if fm_row.get("city"):
-                resolved_city = fm_row["city"]
-            if fm_row.get("district"):
-                resolved_district = fm_row["district"]
+            verified_family_member_id = fm[0]["id"]
+
+            # Decoupled optional address fallback (never overwrite freshly pinned Step 2 doorstep data)
+            if not has_req_coords or not resolved_addr or not resolved_city or not resolved_district:
+                try:
+                    fm_addr_rows = _rows(
+                        supabase.table("family_members")
+                        .select("address, city, district, lat, lng")
+                        .eq("id", verified_family_member_id)
+                        .eq("account_user_id", patient_id)
+                        .limit(1)
+                        .execute()
+                    )
+                    fm_row = fm_addr_rows[0] if fm_addr_rows else {}
+                    if not has_req_coords and _is_valid_nonzero_coords(fm_row.get("lat"), fm_row.get("lng")):
+                        resolved_lat = float(fm_row["lat"])
+                        resolved_lng = float(fm_row["lng"])
+                    if not resolved_addr and fm_row.get("address"):
+                        resolved_addr = str(fm_row["address"]).strip()
+                    if not resolved_city and fm_row.get("city"):
+                        resolved_city = str(fm_row["city"]).strip()
+                    if not resolved_district and fm_row.get("district"):
+                        resolved_district = str(fm_row["district"]).strip()
+                except Exception as fm_addr_err:
+                    logger.warning(f"Optional family_members address lookup skipped for {verified_family_member_id}: {fm_addr_err}")
+
+        # Validate final resolved doorstep coordinates (rejects missing, NaN, out-of-range, or (0,0))
+        resolved_lat, resolved_lng = _validate_coords(resolved_lat, resolved_lng)
 
         # Hard-lock test_bypass OFF in production before touching coverage/DB
         from app.services.payment_controls import PaymentControlsService, is_production_env
@@ -946,36 +1051,108 @@ class NurseDispatchService:
                 day_is_urgent = (idx == 0 and is_urgent)
                 day_hhmm = effective_hhmm if not day_is_urgent else now_ist.strftime("%H:%M")
 
-                slot_id = f"nurse|{visit_date}|{'NOW' if day_is_urgent else day_hhmm}|{svc['id']}"
+                fm_suffix = f"|{verified_family_member_id[:8]}" if verified_family_member_id else ""
+                if day_is_urgent:
+                    slot_id = f"nurse|{visit_date}|NOW|{day_hhmm}|{svc['id']}{fm_suffix}"
+                else:
+                    slot_id = f"nurse|{visit_date}|{day_hhmm}|{svc['id']}{fm_suffix}"
                 slot_start_iso = f"{visit_date}T{day_hhmm}:00+05:30"
                 end_dt = datetime.fromisoformat(slot_start_iso) + timedelta(minutes=dur_mins)
                 slot_end_iso = end_dt.isoformat()
 
-                # Duplicate guard: identical patient + live nurse slot + service (ignore expired & stale holds)
+                # Duplicate guard scoped by family_member_id (booking_subjects).
+                # For urgent "NOW" visits, suppress only rapid double-submits (within 15 min)
+                # for the same subject + service so another family member or a visit hours later succeeds.
                 try:
-                    dup = _rows(
-                        supabase.table("bookings")
-                        .select("*")
-                        .eq("patient_id", patient_id)
-                        .eq("slot_id", slot_id)
-                        .eq("service_type", "nurse_visit")
-                        .not_.in_("status", ["cancelled", "slot_rejected", "expired", "completed"])
-                        .limit(1)
-                        .execute()
-                    )
-                    if dup and not _is_stale_pending_payment(dup[0], now_utc):
+                    if day_is_urgent:
+                        cand_rows = _rows(
+                            supabase.table("bookings")
+                            .select("*")
+                            .eq("patient_id", patient_id)
+                            .eq("service_type", "nurse_visit")
+                            .eq("service_subtype", svc["id"])
+                            .eq("collection_date", visit_date)
+                            .eq("priority", "urgent")
+                            .not_.in_("status", ["cancelled", "slot_rejected", "expired", "completed"])
+                            .execute()
+                        )
+                        recent_cands = []
+                        for c in cand_rows:
+                            if _is_stale_pending_payment(c, now_utc):
+                                continue
+                            c_ts = c.get("created_at")
+                            if not c_ts:
+                                continue
+                            try:
+                                c_dt = datetime.fromisoformat(str(c_ts).replace("Z", "+00:00"))
+                                if c_dt.tzinfo is None:
+                                    c_dt = c_dt.replace(tzinfo=timezone.utc)
+                                if (now_utc - c_dt).total_seconds() <= PENDING_PAYMENT_HOLD_MINUTES * 60:
+                                    recent_cands.append(c)
+                            except Exception:
+                                continue
+                    else:
+                        recent_cands = [
+                            c for c in _rows(
+                                supabase.table("bookings")
+                                .select("*")
+                                .eq("patient_id", patient_id)
+                                .eq("slot_id", slot_id)
+                                .eq("service_type", "nurse_visit")
+                                .not_.in_("status", ["cancelled", "slot_rejected", "expired", "completed"])
+                                .execute()
+                            )
+                            if not _is_stale_pending_payment(c, now_utc)
+                        ]
+
+                    dup_row = None
+                    if recent_cands:
+                        subj_by_booking: Dict[str, set] = {}
+                        try:
+                            s_rows = _rows(
+                                supabase.table("booking_subjects")
+                                .select("booking_id, family_member_id")
+                                .in_("booking_id", [c["id"] for c in recent_cands if c.get("id")])
+                                .execute()
+                            )
+                            for sr in s_rows:
+                                if sr.get("booking_id") and sr.get("family_member_id"):
+                                    subj_by_booking.setdefault(sr["booking_id"], set()).add(sr["family_member_id"])
+                        except Exception:
+                            subj_by_booking = {}
+
+                        for c in recent_cands:
+                            c_subjs = subj_by_booking.get(c.get("id") or "")
+                            if verified_family_member_id:
+                                # Only collide when subject matches this family member (or legacy row has matching slot_id suffix without subject table)
+                                if c_subjs is not None:
+                                    if verified_family_member_id not in c_subjs:
+                                        continue
+                                elif not day_is_urgent and not str(c.get("slot_id") or "").endswith(fm_suffix):
+                                    continue
+                                elif day_is_urgent:
+                                    # Without booking_subjects rows, check embedded slot suffix rather than colliding across members
+                                    if not str(c.get("slot_id") or "").endswith(fm_suffix):
+                                        continue
+                            else:
+                                if c_subjs:
+                                    continue
+                            dup_row = c
+                            break
+
+                    if dup_row:
                         if idx == 0:
                             is_hold = (
-                                dup[0].get("status") in ("pending_payment", "pending")
-                                and (dup[0].get("payment_status") or "").lower() == "pending"
+                                dup_row.get("status") in ("pending_payment", "pending")
+                                and (dup_row.get("payment_status") or "").lower() == "pending"
                             )
                             return {
                                 "success": True,
                                 "duplicate_suppressed": True,
                                 "message": "You already have an active nursing booking for this time slot.",
-                                "booking_id": dup[0]["id"],
-                                "booking_ids": [dup[0]["id"]],
-                                "status": dup[0].get("status"),
+                                "booking_id": dup_row["id"],
+                                "booking_ids": [dup_row["id"]],
+                                "status": dup_row.get("status"),
                                 "total_amount": total_amount,
                                 "payment_method": payment_method,
                                 "requires_payment": is_hold,
@@ -986,8 +1163,9 @@ class NurseDispatchService:
 
                 b_id = str(uuid.uuid4())
                 addr_tag = f"\nCollection address: {resolved_addr}" if resolved_addr else ""
+                details_tag = _format_address_details_tag(patient_address_details)
                 series_tag = f" (Day {idx + 1} of {days_count})" if days_count > 1 else ""
-                full_notes = f"{svc['service_name']}{series_tag}" + (f" — {notes}" if notes else "") + addr_tag
+                full_notes = f"{svc['service_name']}{series_tag}" + (f" — {notes}" if notes else "") + addr_tag + details_tag
 
                 booking_row = {
                     "id": b_id,
@@ -1024,6 +1202,18 @@ class NurseDispatchService:
 
                 inserted = await asyncio.to_thread(_safe_insert_booking, booking_row)
                 created_bookings.append(inserted)
+
+                # Persist verified subject linkage in booking_subjects (non-fatal for legacy mocks/duplicates)
+                if verified_family_member_id and inserted.get("id"):
+                    try:
+                        supabase.table("booking_subjects").insert({
+                            "id": str(uuid.uuid4()),
+                            "booking_id": inserted["id"],
+                            "family_member_id": verified_family_member_id,
+                        }).execute()
+                    except Exception as bs_err:
+                        if "23505" not in str(bs_err) and "duplicate" not in str(bs_err).lower():
+                            logger.warning(f"booking_subjects insert skipped for nurse booking {inserted['id']}: {bs_err}")
         except Exception as ins_err:
             # Compensating rollback: remove or cancel Sessions 1..k-1 so no orphan series rows linger
             for prev_b in created_bookings:
@@ -1287,15 +1477,34 @@ class NurseDispatchService:
             if not to_dispatch:
                 return
 
+            # Guard against missing or (0,0) coordinates — never dispatch nurses to Null Island
+            raw_lat = primary.get("collection_lat")
+            raw_lng = primary.get("collection_lng")
+            if not _is_valid_nonzero_coords(raw_lat, raw_lng):
+                logger.error(f"activate_paid_nurse_bookings skipped for {booking_id}: missing/invalid doorstep coords ({raw_lat}, {raw_lng})")
+                try:
+                    from app.services.ops_alerts import OpsAlertService
+                    OpsAlertService.create_alert(
+                        alert_type="nurse_booking_missing_coords",
+                        entity_type="booking",
+                        entity_id=booking_id,
+                        severity="warning",
+                        details={"booking_id": booking_id, "lat": raw_lat, "lng": raw_lng},
+                    )
+                except Exception:
+                    pass
+                return
+
+            recovered_details = extract_address_details_from_notes(primary.get("notes"))
             svc = resolve_nursing_service(primary.get("service_subtype")) or get_nursing_catalog()[0]
             await NurseDispatchService.dispatch_bookings(
                 created_bookings=to_dispatch,
                 patient_id=primary.get("patient_id"),
                 svc=svc,
-                patient_lat=float(primary.get("collection_lat") or 0),
-                patient_lng=float(primary.get("collection_lng") or 0),
+                patient_lat=float(raw_lat),
+                patient_lng=float(raw_lng),
                 patient_address=primary.get("collection_address") or "",
-                address_details={},
+                address_details=recovered_details,
                 city=primary.get("collection_city") or "",
                 district=primary.get("collection_district") or "",
                 is_first_urgent=(primary.get("priority") == "urgent"),
@@ -1321,6 +1530,11 @@ class NurseDispatchService:
         dr = rows[0]
         if dr.get("provider_type") != "nurse":
             return {"reassigned": False}
+
+        # Refuse to reassign a visit once a nurse is already travelling, arrived, in session, or closed
+        cur_status = (dr.get("status") or "").lower()
+        if cur_status in ("en_route", "arrived", "in_progress", "completed", "cancelled"):
+            return {"reassigned": False, "skipped": True, "reason": f"status:{cur_status}"}
 
         booking_id = dr.get("booking_id")
         visit_date = str(dr.get("scheduled_for") or datetime.now(IST).strftime("%Y-%m-%d"))[:10]
@@ -1354,9 +1568,15 @@ class NurseDispatchService:
         patient_lng = float(dr.get("patient_lng") or 0)
         b_city = ""
         if booking_id:
-            b_res = _rows(supabase.table("bookings").select("collection_city").eq("id", booking_id).limit(1).execute())
+            b_res = _rows(
+                supabase.table("bookings")
+                .select("collection_city, collection_district")
+                .eq("id", booking_id)
+                .limit(1)
+                .execute()
+            )
             if b_res:
-                b_city = b_res[0].get("collection_city") or ""
+                b_city = b_res[0].get("collection_city") or b_res[0].get("collection_district") or ""
 
         all_verified = await asyncio.to_thread(_load_verified_nurses)
         strict_local, city_fb = _match_local_and_city_nurses(
@@ -1451,9 +1671,6 @@ def _safe_insert_booking(row: dict) -> dict:
             bad = _unknown_column(err_str, payload)
             if bad:
                 payload.pop(bad, None)
-                continue
-            if "provider_id" in err_str.lower() and payload.get("provider_id") is None:
-                payload["provider_id"] = payload.get("patient_id")
                 continue
             # A database whose booking_kind check predates nurse visits
             # (database/nurse_booking_kind.sql not applied) rejects

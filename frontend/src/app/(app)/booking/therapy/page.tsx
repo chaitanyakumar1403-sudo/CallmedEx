@@ -45,11 +45,11 @@ import LocationPicker from '@/components/LocationPicker';
 import StateDistrictPicker from '@/components/StateDistrictPicker';
 import {
   PaymentModeSelector,
-  defaultLiveMethod,
   type SelectedPaymentMethod,
   settleBookingPayment,
   usePaymentConfig,
 } from '@/components/PaymentModeSelector';
+import { resolvePaymentMethodForConfig } from '@/lib/nurseBookingHelpers.mjs';
 import {
   APIError,
   discoveryAPI,
@@ -310,11 +310,8 @@ function TherapyBookingInner() {
   }, [error]);
 
   useEffect(() => {
-    if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
-      setPaymentMethod(defaultLiveMethod(payConfig));
-    } else if (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured) {
-      setPaymentMethod('test_bypass');
-    }
+    if (!payConfig.loaded) return;
+    setPaymentMethod((prev) => resolvePaymentMethodForConfig(prev, payConfig, 'therapy') as SelectedPaymentMethod);
   }, [payConfig]);
 
   // Load family members once when authenticated

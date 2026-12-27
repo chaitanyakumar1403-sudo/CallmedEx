@@ -327,8 +327,8 @@ def _base_seed():
         "physio_exercise_plans": [],
         "booking_history": [],
         "family_members": [
-            {"id": "fm-own", "user_id": pat_id, "full_name": "Asha Mom", "relationship": "Mother", "address": "99 Lawson Bay", "city": "Visakhapatnam", "district": "Visakhapatnam", "lat": 17.734, "lng": 83.324},
-            {"id": "fm-other", "user_id": "99999999-9999-9999-9999-999999999999", "full_name": "Stranger", "address": "1 Far Lane", "city": "Visakhapatnam", "district": "Visakhapatnam", "lat": 17.734, "lng": 83.324},
+            {"id": "fm-own", "account_user_id": pat_id, "full_name": "Asha Mom", "relationship": "Mother", "address": "99 Lawson Bay", "city": "Visakhapatnam", "district": "Visakhapatnam", "lat": 17.734, "lng": 83.324},
+            {"id": "fm-other", "account_user_id": "99999999-9999-9999-9999-999999999999", "full_name": "Stranger", "address": "1 Far Lane", "city": "Visakhapatnam", "district": "Visakhapatnam", "lat": 17.734, "lng": 83.324},
         ],
         "consultation_fees": [],
         "provider_locations": [],

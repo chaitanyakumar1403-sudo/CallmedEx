@@ -16,17 +16,17 @@ import PrescriptionView, { PrescriptionData } from "@/app/(app)/consultation/com
 import RehabProtocolView from "@/app/(app)/consultation/components/RehabProtocolView";
 import {
   PaymentModeSelector,
-  defaultLiveMethod,
   settleBookingPayment,
   usePaymentConfig,
   type SelectedPaymentMethod,
 } from "@/components/PaymentModeSelector";
+import { resolvePaymentMethodForConfig } from "@/lib/nurseBookingHelpers.mjs";
 import { customConfirm } from "@/lib/customConfirm";
 import { parseBookingNotes, bookingKindLabel, formatINR, formatSlot } from "@/lib/bookingDisplay.mjs";
 import { getPatientPaymentBadge, resolvePaymentServiceKey } from "@/lib/qrPaymentHelpers.mjs";
 import DashboardShell from "../../components/DashboardShell";
 import {
-  Calendar, Video, FlaskConical, Stethoscope,
+  Activity, Bike, Calendar, Video, FlaskConical, Stethoscope,
   Clock, CheckCircle2, XCircle, ArrowLeft, MapPin, FileText, Star, RefreshCw, CreditCard,
 } from "lucide-react";
 
@@ -104,6 +104,14 @@ export default function BookingsHistoryPage() {
     error: string;
   }>({ open: false, booking: null, stars: 5, comment: "", submitting: false, error: "" });
 
+  const [nurseLogsModal, setNurseLogsModal] = useState<{
+    open: boolean;
+    booking: BookingRow | null;
+    logs: Array<Record<string, unknown>>;
+    loading: boolean;
+    error: string;
+  }>({ open: false, booking: null, logs: [], loading: false, error: "" });
+
   const payConfig = usePaymentConfig();
   const [payRetryModal, setPayRetryModal] = useState<{
     open: boolean;
@@ -114,12 +122,15 @@ export default function BookingsHistoryPage() {
   }>({ open: false, booking: null, method: "razorpay", submitting: false, error: "" });
 
   useEffect(() => {
-    if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
-      setPayRetryModal((p) => ({ ...p, method: defaultLiveMethod(payConfig) }));
-    } else if (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured) {
-      setPayRetryModal((p) => ({ ...p, method: "test_bypass" }));
-    }
-  }, [payConfig]);
+    if (!payConfig.loaded) return;
+    const svcKey = payRetryModal.booking
+      ? resolvePaymentServiceKey(payRetryModal.booking.service_type)
+      : "nurse_visit";
+    setPayRetryModal((p) => ({
+      ...p,
+      method: resolvePaymentMethodForConfig(p.method, payConfig, svcKey) as SelectedPaymentMethod,
+    }));
+  }, [payConfig, payRetryModal.booking]);
 
   const fetchBookings = async () => {
     const token = localStorage.getItem("token");
@@ -150,6 +161,47 @@ export default function BookingsHistoryPage() {
     b.service_type === "physiotherapy" ||
     String(b.service_type || "").startsWith("physio") ||
     b.provider_type === "physiotherapist";
+
+  const isNurseBooking = (b: BookingRow) =>
+    b.service_type === "nurse_visit" || b.provider_type === "nurse";
+
+  const openNurseLogs = async (booking: BookingRow) => {
+    setNurseLogsModal({ open: true, booking, logs: [], loading: true, error: "" });
+    try {
+      const token = localStorage.getItem("token") || "";
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/nurse/visits/${encodeURIComponent(booking.id)}/logs`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setNurseLogsModal({ open: true, booking, logs: Array.isArray(data.logs) ? data.logs : [], loading: false, error: "" });
+      } else {
+        setNurseLogsModal({ open: true, booking, logs: [], loading: false, error: data.detail || "Could not load bedside care logs." });
+      }
+    } catch {
+      setNurseLogsModal({ open: true, booking, logs: [], loading: false, error: "Network error loading bedside care logs." });
+    }
+  };
+
+  const handleTrackNurse = async (booking: BookingRow) => {
+    try {
+      const token = localStorage.getItem("token") || "";
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/dispatch/for-booking/${encodeURIComponent(booking.id)}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && data.dispatch_id) {
+        localStorage.setItem("activeDispatchId", data.dispatch_id);
+        router.push("/dashboard/patient");
+        return;
+      }
+      toast.info("No active nurse dispatch yet — tracking will appear once dispatch begins.");
+    } catch {
+      toast.error("Could not load live nurse tracking right now.");
+    }
+  };
 
   const handleCancelBooking = async (booking: BookingRow) => {
     if (isPhysioBooking(booking)) {
@@ -298,10 +350,26 @@ export default function BookingsHistoryPage() {
     if (!ratingModal.booking) return;
     setRatingModal((p) => ({ ...p, submitting: true, error: "" }));
     try {
-      await physioAPI.rateBooking(ratingModal.booking.id, {
-        stars: ratingModal.stars,
-        comment: ratingModal.comment.trim(),
-      });
+      if (isNurseBooking(ratingModal.booking)) {
+        const token = localStorage.getItem("token") || "";
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/nurse/bookings/${encodeURIComponent(ratingModal.booking.id)}/rate`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ stars: ratingModal.stars, comment: ratingModal.comment.trim() }),
+          },
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          throw new Error(data.detail || "Could not submit rating.");
+        }
+      } else {
+        await physioAPI.rateBooking(ratingModal.booking.id, {
+          stars: ratingModal.stars,
+          comment: ratingModal.comment.trim(),
+        });
+      }
       toast.success("Thanks — your rating has been saved.");
       setRatingModal({ open: false, booking: null, stars: 5, comment: "", submitting: false, error: "" });
     } catch (err) {
@@ -374,6 +442,7 @@ export default function BookingsHistoryPage() {
         ) : bookings.length > 0 ? (
           bookings.map((booking) => {
             const isPhysio = isPhysioBooking(booking);
+            const isNurse = isNurseBooking(booking);
             const shown = parseBookingNotes(booking.notes, booking.service_type, booking.provider_type);
             const isExpired = booking.status === "cancelled" && shown.autoExpired;
             const isCancelled = booking.status === "cancelled" || booking.status === "slot_rejected";
@@ -488,6 +557,25 @@ export default function BookingsHistoryPage() {
                         className="cm-pbk-btn cm-pbk-btn--primary"
                       >
                         <Video size={14} /> {booking.status === "in_progress" ? "Rejoin Video Call" : "Join / Upload Reports"}
+                      </button>
+                    )}
+                    {isNurse && !CLOSED.includes(booking.status) && !isPast && (
+                      <button type="button" onClick={() => handleTrackNurse(booking)} className="cm-pbk-btn">
+                        <Bike size={14} /> Track Nurse
+                      </button>
+                    )}
+                    {isNurse && (
+                      <button type="button" onClick={() => openNurseLogs(booking)} className="cm-pbk-btn">
+                        <Activity size={14} /> Care Logs
+                      </button>
+                    )}
+                    {isNurse && isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => setRatingModal({ open: true, booking, stars: 5, comment: "", submitting: false, error: "" })}
+                        className="cm-pbk-btn"
+                      >
+                        <Star size={14} /> Rate Nurse
                       </button>
                     )}
                     {isPhysio && (
@@ -663,7 +751,11 @@ export default function BookingsHistoryPage() {
         <div className="cm-pt-modal-backdrop" onClick={() => setRatingModal((p) => ({ ...p, open: false }))}>
           <div className="cm-pt-modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="cm-rehab-body">
-              <h3 className="cm-nb-card__title">Rate Your Physiotherapy Session</h3>
+              <h3 className="cm-nb-card__title">
+                {ratingModal.booking && isNurseBooking(ratingModal.booking)
+                  ? "Rate Your Nursing Visit"
+                  : "Rate Your Physiotherapy Session"}
+              </h3>
               <div className="cm-pt-stars">
                 {[1, 2, 3, 4, 5].map((s) => (
                   <button
@@ -727,6 +819,70 @@ export default function BookingsHistoryPage() {
                   onClick={handleRetryPayment}
                 >
                   {payRetryModal.submitting ? "Processing…" : "Pay Now"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Nurse Bedside Care Logs Modal */}
+      {nurseLogsModal.open && (
+        <div className="cm-pt-modal-backdrop" onClick={() => setNurseLogsModal({ open: false, booking: null, logs: [], loading: false, error: "" })}>
+          <div className="cm-pt-modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="cm-rehab-body">
+              <h3 className="cm-nb-card__title">Bedside Nursing Vitals &amp; Care Logs</h3>
+              {nurseLogsModal.loading ? (
+                <p className="cm-pt-option__sub">Loading care logs…</p>
+              ) : nurseLogsModal.error ? (
+                <div className="cm-pt-banner cm-pt-banner--error">{nurseLogsModal.error}</div>
+              ) : nurseLogsModal.logs.length === 0 ? (
+                <p className="cm-pt-option__sub">
+                  No vitals or wound care entries logged yet for this visit.
+                </p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {nurseLogsModal.logs.map((log, idx) => {
+                    const v = (log.vitals && typeof log.vitals === "object" ? log.vitals : {}) as Record<string, unknown>;
+                    const bpSys = log.bp_systolic ?? v.bp_systolic;
+                    const bpDia = log.bp_diastolic ?? v.bp_diastolic;
+                    const pulseVal = log.pulse ?? v.heart_rate ?? v.pulse;
+                    const spo2Val = log.spo2 ?? v.spo2;
+                    const tempVal = log.temperature ?? v.temperature_f;
+                    const sugarVal = log.blood_sugar ?? v.blood_glucose;
+                    const ts = String(log.created_at || log.recorded_at || "");
+                    return (
+                      <div key={String(log.id || idx)} className="cm-pbk-card cm-pbk-card--muted">
+                        <div className="cm-pbk-card__meta">
+                          Entry #{nurseLogsModal.logs.length - idx}{ts ? ` · ${new Date(ts).toLocaleString("en-IN")}` : ""}
+                        </div>
+                        <div className="cm-pbk-card__note">
+                          {[
+                            bpSys ? `BP: ${String(bpSys)}/${String(bpDia || "—")}` : null,
+                            pulseVal ? `Pulse: ${String(pulseVal)} bpm` : null,
+                            spo2Val ? `SpO2: ${String(spo2Val)}%` : null,
+                            tempVal ? `Temp: ${String(tempVal)}°F` : null,
+                            sugarVal ? `Sugar: ${String(sugarVal)} mg/dL` : null,
+                          ].filter(Boolean).join(" · ")}
+                        </div>
+                        {Boolean(log.wound_care_notes) && (
+                          <div className="cm-pbk-card__note">Wound Care: {String(log.wound_care_notes)}</div>
+                        )}
+                        {Boolean(log.procedure_notes) && (
+                          <div className="cm-pbk-card__note">Procedure: {String(log.procedure_notes)}</div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="cm-pt-actions-row">
+                <button
+                  type="button"
+                  className="cm-btn cm-btn--secondary cm-btn--sm"
+                  onClick={() => setNurseLogsModal({ open: false, booking: null, logs: [], loading: false, error: "" })}
+                >
+                  Close
                 </button>
               </div>
             </div>

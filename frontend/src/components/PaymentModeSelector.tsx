@@ -33,15 +33,17 @@ export interface PlatformPaymentConfig {
   cashfree_configured?: boolean;
   phonepe_configured?: boolean;
   require_upfront_payment?: Record<string, boolean>;
+  loaded?: boolean;
 }
 
 const DEFAULT_CFG: PlatformPaymentConfig = {
   payments_enabled: true,
-  testing_bypass_enabled: true,
+  testing_bypass_enabled: false,
   online_razorpay_enabled: true,
   cash_on_visit_enabled: true,
   show_payment_options: true,
   show_price_breakdown: true,
+  loaded: false,
 };
 
 export function usePaymentConfig(): PlatformPaymentConfig {
@@ -50,9 +52,15 @@ export function usePaymentConfig(): PlatformPaymentConfig {
     fetch(`${API_BASE}/api/payments/config`)
       .then((r) => r.json())
       .then((d) => {
-        if (d?.success) setCfg(d);
+        if (d?.success) {
+          setCfg({ ...d, loaded: true });
+        } else {
+          setCfg((prev) => ({ ...prev, loaded: true }));
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        setCfg((prev) => ({ ...prev, loaded: true }));
+      });
   }, []);
   return cfg;
 }

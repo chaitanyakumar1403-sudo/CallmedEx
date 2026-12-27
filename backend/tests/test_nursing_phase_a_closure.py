@@ -288,7 +288,7 @@ def test_vitals_rejects_patient_and_wrong_service_and_validates_ranges(monkeypat
     assert ok.status_code == 200
     body = ok.json()
     assert body["biomarkers_saved"] == 0
-    assert len(body["warnings"]) == 2
+    assert len(body["warnings"]) == 4  # SPO2, HEART_RATE, BP_SYSTOLIC, BP_DIASTOLIC
 
 
 def test_roster_availability_and_logs_return_503_on_db_error(monkeypatch):
@@ -350,7 +350,7 @@ def test_load_verified_nurses_filters_unlisted_suspended_test_and_fails_closed(m
 @pytest.mark.asyncio
 async def test_production_blocks_test_bypass_and_booking_guards(monkeypatch):
     mem = _MemDB(_seed_base_nurse_env())
-    mem.db["family_members"].append({"id": "fm-other", "user_id": "someone-else", "address": "X"})
+    mem.db["family_members"].append({"id": "fm-other", "account_user_id": "someone-else", "address": "X"})
     monkeypatch.setattr(nd_mod, "supabase", mem)
 
     future_day = (datetime.now(IST).date() + timedelta(days=2)).isoformat()

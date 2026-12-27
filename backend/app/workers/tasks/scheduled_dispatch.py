@@ -189,7 +189,7 @@ def _trigger_upcoming_nurse_dispatches(window_start: str, window_end: str) -> in
             .select(
                 "id, patient_id, service_subtype, collection_lat, collection_lng, "
                 "collection_city, collection_district, collection_address, notes, "
-                "slot_start, slot_id, priority, series_id"
+                "slot_start, slot_id, priority, series_id, payment_method, payment_status, status"
             )
             .eq("service_type", "nurse_visit")
             .eq("status", "confirmed")
@@ -204,23 +204,33 @@ def _trigger_upcoming_nurse_dispatches(window_start: str, window_end: str) -> in
     if not nurse_bookings:
         return 0
 
-    from app.services.nurse_dispatch import NurseDispatchService, resolve_nursing_service, get_nursing_catalog
+    from app.services.nurse_dispatch import (
+        NurseDispatchService,
+        extract_address_details_from_notes,
+        get_nursing_catalog,
+        resolve_nursing_service,
+    )
+    from app.services.payment_controls import is_booking_payment_access_allowed
     from app.services.roster import ensure_collection_coords
 
     dispatched = 0
     for b in nurse_bookings:
         b_id = b["id"]
         try:
+            pay_ok, _ = is_booking_payment_access_allowed(b)
+            if not pay_ok:
+                continue
+
             existing = _rows(
                 supabase.table("dispatch_requests")
-                .select("id, status, assignment_mode")
+                .select("id, status, assignment_mode, created_at")
                 .eq("booking_id", b_id)
                 .execute()
             )
-            # Already accepted, en_route, arrived, in_progress, or completed -> skip
+            # Already accepted/in-flight/completed OR an active urgent radar search/offer already exists -> skip
             if any(
                 r.get("status") in ("provider_accepted", "en_route", "arrived", "in_progress", "completed")
-                or (r.get("assignment_mode") == "urgent" and r.get("status") == "provider_notified")
+                or (r.get("assignment_mode") == "urgent" and r.get("status") in ("searching", "provider_notified"))
                 for r in existing
             ):
                 continue
@@ -230,6 +240,7 @@ def _trigger_upcoming_nurse_dispatches(window_start: str, window_end: str) -> in
 
             svc = resolve_nursing_service(b.get("service_subtype")) or get_nursing_catalog()[0]
             addr = b.get("collection_address") or ", ".join(filter(None, [b.get("collection_city"), b.get("collection_district")]))
+            addr_details = extract_address_details_from_notes(b.get("notes"))
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
@@ -241,7 +252,7 @@ def _trigger_upcoming_nurse_dispatches(window_start: str, window_end: str) -> in
                         patient_lat=float(b["collection_lat"]),
                         patient_lng=float(b["collection_lng"]),
                         patient_address=addr,
-                        address_details={},
+                        address_details=addr_details,
                         city=b.get("collection_city") or "",
                         district=b.get("collection_district") or "",
                         is_first_urgent=True,

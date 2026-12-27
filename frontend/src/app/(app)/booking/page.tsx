@@ -6,11 +6,11 @@ import LocationPicker from "../../../components/LocationPicker";
 import StateDistrictPicker from "@/components/StateDistrictPicker";
 import {
   PaymentModeSelector,
-  defaultLiveMethod,
   SelectedPaymentMethod,
   settleBookingPayment,
   usePaymentConfig,
 } from "@/components/PaymentModeSelector";
+import { resolvePaymentMethodForConfig } from "@/lib/nurseBookingHelpers.mjs";
 import labTestCatalog from "@/data/lab-test-prices.json";
 import healthPackagesCatalog from "@/data/health-packages.json";
 import masterCatalog from "@/data/callmedex_master_catalog.json";
@@ -243,14 +243,11 @@ function BookingPageContent() {
   const [orgCatalog, setOrgCatalog] = useState<any>(null);
   const [orgCatalogLoading, setOrgCatalogLoading] = useState(false);
   const payConfig = usePaymentConfig();
-  const [paymentMethod, setPaymentMethod] = useState<SelectedPaymentMethod>("test_bypass");
+  const [paymentMethod, setPaymentMethod] = useState<SelectedPaymentMethod>("razorpay");
 
   useEffect(() => {
-    if (payConfig.payments_enabled && !payConfig.testing_bypass_enabled) {
-      setPaymentMethod(defaultLiveMethod(payConfig));
-    } else if (payConfig.testing_bypass_enabled) {
-      setPaymentMethod("test_bypass");
-    }
+    if (!payConfig.loaded) return;
+    setPaymentMethod((prev) => resolvePaymentMethodForConfig(prev, payConfig, "lab_test") as SelectedPaymentMethod);
   }, [payConfig]);
 
   // Multi-test toggle helper

@@ -399,14 +399,21 @@ async def get_dispatch_for_booking(
 
     active = _rows(
         supabase.table("dispatch_requests")
-        .select("id")
+        .select("id, assignment_mode, status")
         .eq("booking_id", booking_id)
         .in_("status", ["searching", "provider_notified", "provider_accepted", "en_route", "arrived", "in_progress"])
         .order("created_at", desc=True)
         .limit(1)
         .execute()
     )
-    return {"success": True, "dispatch_id": active[0]["id"] if active else None}
+    if not active:
+        return {"success": True, "dispatch_id": None, "assignment_mode": None, "status": None}
+    return {
+        "success": True,
+        "dispatch_id": active[0]["id"],
+        "assignment_mode": active[0].get("assignment_mode"),
+        "status": active[0].get("status"),
+    }
 
 
 # What a patient may see about a provider who has not accepted their job yet.
@@ -1129,20 +1136,47 @@ async def update_task_status_lifecycle(
     try:
         current = (
             supabase.table("dispatch_requests")
-            .select("status")
+            .select("status, provider_type, booking_id")
             .eq("id", dispatch_id)
             .eq("assigned_provider_id", current_user["sub"])
             .execute()
         )
         if not current.data:
             raise HTTPException(404, "Dispatch not found or not assigned to you")
-        current_status = current.data[0].get("status")
+        dr_row = current.data[0]
+        current_status = dr_row.get("status")
         if current_status not in PREREQUISITE_STATUS.get(body.status, set()):
             raise HTTPException(
                 409,
                 f"Cannot move to '{body.status}' from '{current_status}'."
                 + (" OTP verification is required first." if body.status == "completed" else ""),
             )
+
+        # Nursing visits must complete via POST /api/nurse/sessions/{booking_id}/complete
+        # so 80/20 wallet accrual, cash-on-visit commission receivables, and clinical logs
+        # can never be bypassed by generic status updates.
+        if body.status == "completed":
+            is_nurse_dispatch = (dr_row.get("provider_type") or "").lower() == "nurse"
+            linked_booking_id = dr_row.get("booking_id")
+            if not is_nurse_dispatch and linked_booking_id:
+                try:
+                    b_check = (
+                        supabase.table("bookings")
+                        .select("service_type")
+                        .eq("id", linked_booking_id)
+                        .limit(1)
+                        .execute()
+                    ).data or []
+                    is_nurse_dispatch = bool(
+                        b_check and (b_check[0].get("service_type") or "").lower() == "nurse_visit"
+                    )
+                except Exception:
+                    pass
+            if is_nurse_dispatch and linked_booking_id:
+                raise HTTPException(
+                    409,
+                    f"Home nursing visits must be completed via /api/nurse/sessions/{linked_booking_id}/complete so payout settlement and clinical logs are recorded.",
+                )
 
         # The engine owns the write: timestamps, arrival OTP, booking sync and
         # the patient's "on the way / arrived / completed" notifications. This

@@ -287,11 +287,29 @@ export default function PatientDashboard() {
   const handleSubmitPhysioRating = async () => {
     if (!ratingModal.booking?.id) return;
     setRatingModal((prev) => ({ ...prev, submitting: true, error: "" }));
+    const b = ratingModal.booking as { id: string; service_type?: string; provider_type?: string };
+    const isNurse = b.service_type === "nurse_visit" || b.provider_type === "nurse";
     try {
-      await physioAPI.rateBooking(ratingModal.booking.id, {
-        stars: ratingModal.stars,
-        comment: ratingModal.comment.trim(),
-      });
+      if (isNurse) {
+        const token = localStorage.getItem("token") || "";
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/nurse/bookings/${encodeURIComponent(b.id)}/rate`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ stars: ratingModal.stars, comment: ratingModal.comment.trim() }),
+          },
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          throw new Error(data.detail || "Could not save your rating.");
+        }
+      } else {
+        await physioAPI.rateBooking(b.id, {
+          stars: ratingModal.stars,
+          comment: ratingModal.comment.trim(),
+        });
+      }
       toast.success("Thank you! Your session rating has been saved.");
       setRatingModal({ open: false, booking: null, stars: 5, comment: "", submitting: false, error: "" });
     } catch (err) {
@@ -2091,6 +2109,15 @@ export default function PatientDashboard() {
                         <Activity size={14} /> Care Logs
                       </button>
                     )}
+                    {(booking.service_type === "nurse_visit" || booking.provider_type === "nurse") && booking.status === "completed" && (
+                      <button
+                        type="button"
+                        onClick={() => setRatingModal({ open: true, booking, stars: 5, comment: "", submitting: false, error: "" })}
+                        className="cm-pbk-btn"
+                      >
+                        <Star size={14} /> Rate Nurse
+                      </button>
+                    )}
                     {trackNotice === booking.id && (() => {
                       const noticeRoleKey = resolveTrackingRoleKey(booking.provider_type, booking.service_type);
                       const noticeCopy = t.trackingRoles[noticeRoleKey];
@@ -2423,7 +2450,12 @@ export default function PatientDashboard() {
         <div className="cm-pt-modal-backdrop" onClick={() => setRatingModal((p) => ({ ...p, open: false }))}>
           <div className="cm-pt-modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="cm-rehab-body">
-              <h3 className="cm-nb-card__title">Rate Your Physiotherapy Session</h3>
+              <h3 className="cm-nb-card__title">
+                {(ratingModal.booking as { service_type?: string; provider_type?: string } | null)?.service_type === "nurse_visit" ||
+                (ratingModal.booking as { service_type?: string; provider_type?: string } | null)?.provider_type === "nurse"
+                  ? "Rate Your Nursing Visit"
+                  : "Rate Your Physiotherapy Session"}
+              </h3>
               <div className="cm-pt-stars">
                 {[1, 2, 3, 4, 5].map((s) => (
                   <button

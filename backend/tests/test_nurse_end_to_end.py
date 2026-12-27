@@ -563,7 +563,9 @@ async def test_nurse_vitals_auth_fix_and_clean_empty_jobs():
         )
         assert ok_res["success"] is True
         assert len(db.store["nurse_visit_logs"]) == 1
-        assert len(db.store["patient_biomarkers"]) == 2  # spo2 & heart_rate
+        assert {r["observation_code"] for r in db.store["patient_biomarkers"]} == {
+            "SPO2", "HEART_RATE", "BP_SYSTOLIC", "BP_DIASTOLIC",
+        }
 
         # Unrelated nurse trying to log vitals -> 403 Forbidden
         from fastapi import HTTPException

@@ -33,7 +33,6 @@ import {
   Wallet,
 } from "@/components/ui/icons";
 import { Banner, Modal } from "@/components/ui";
-import { walletAPI, type WalletSummaryResponse } from "@/lib/api";
 import { catalogToProcedures, mergeSavedScope, toScopePayload, splitFee } from "./nurseScope.mjs";
 
 import ProviderDispatchTracker from "../components/ProviderDispatchTracker";
@@ -62,80 +61,135 @@ interface NursingProcedure {
 
 const DEFAULT_EXCEL_PROCEDURES: NursingProcedure[] = [
   {
-    code: "NUR-01",
-    name: "IM / IV Injection & Vitals Check",
-    category: "Basic Nursing",
+    code: "nurse_vitals",
+    name: "Vital Signs Monitoring (BP, PR, SpO2, Temp, RR) & Health Charting",
+    category: "Basic Nursing Procedures",
     standard_fee: 300,
     nurse_net: 240,
     platform_fee: 60,
-    duration: "20 min",
+    duration: "Per Visit (30 min)",
+    supplies: "BP cuff, pulse oximeter, thermometer, charting sheet",
+    enabled: true,
+  },
+  {
+    code: "nurse_injection",
+    name: "Subcutaneous / Intramuscular (IM/SC) Injection Administration",
+    category: "Basic Nursing Procedures",
+    standard_fee: 250,
+    nurse_net: 200,
+    platform_fee: 50,
+    duration: "Per Visit",
     supplies: "Syringe, spirit swab, disposal kit",
     enabled: true,
   },
   {
-    code: "NUR-02",
-    name: "Aseptic Wound Dressing (Minor / Post-Op)",
-    category: "Wound Care",
-    standard_fee: 350,
-    nurse_net: 280,
-    platform_fee: 70,
-    duration: "30 min",
-    supplies: "Sterile gauze, povidone-iodine, surgical tape",
-    enabled: true,
-  },
-  {
-    code: "NUR-03",
-    name: "IV Fluid Infusion & Cannulation",
-    category: "Critical Bedside",
-    standard_fee: 400,
-    nurse_net: 320,
-    platform_fee: 80,
-    duration: "45 min",
+    code: "nurse_iv_cannulation",
+    name: "Intravenous (IV) Cannulation & Saline Infusion Setup",
+    category: "Basic Nursing Procedures",
+    standard_fee: 450,
+    nurse_net: 360,
+    platform_fee: 90,
+    duration: "Per Procedure",
     supplies: "IV cannula, infusion set, micro-pore tape",
     enabled: true,
   },
   {
-    code: "NUR-04",
-    name: "Urinary Catheterization (Foley's)",
-    category: "Specialized Care",
-    standard_fee: 500,
-    nurse_net: 400,
-    platform_fee: 100,
-    duration: "40 min",
-    supplies: "Foley catheter, uro-bag, sterile lignocaine jelly",
+    code: "nurse_rbs_monitoring",
+    name: "Random Blood Glucose (RBS / GRBS) Monitoring with Glucometer",
+    category: "Basic Nursing Procedures",
+    standard_fee: 200,
+    nurse_net: 160,
+    platform_fee: 40,
+    duration: "Per Visit",
+    supplies: "Glucometer, test strips, lancet, spirit swab",
     enabled: true,
   },
   {
-    code: "NUR-05",
-    name: "Ryle's Tube Insertion & Enteral Feeding",
-    category: "Specialized Care",
-    standard_fee: 500,
-    nurse_net: 400,
-    platform_fee: 100,
-    duration: "40 min",
-    supplies: "Ryle's tube, lubricant, feeding syringe",
+    code: "nurse_minor_dressing",
+    name: "Simple Aseptic Wound Dressing (Minor cuts, clean stitches, abrasions)",
+    category: "Wound & Surgical Care",
+    standard_fee: 350,
+    nurse_net: 280,
+    platform_fee: 70,
+    duration: "Per Dressing",
+    supplies: "Sterile gauze, povidone-iodine, surgical tape",
     enabled: true,
   },
   {
-    code: "NUR-06",
-    name: "Tracheostomy Tube Care & Suctioning",
-    category: "Respiratory",
+    code: "nurse_complex_dressing",
+    name: "Complex / Post-Surgical Incision & Bed Sore Care (Stages I & II)",
+    category: "Wound & Surgical Care",
+    standard_fee: 800,
+    nurse_net: 640,
+    platform_fee: 160,
+    duration: "Per Dressing",
+    supplies: "Specialized alginate/foam dressings, sterile kit",
+    enabled: false,
+  },
+  {
+    code: "nurse_suture_removal",
+    name: "Suture / Surgical Staple Removal with Antiseptic Dressing",
+    category: "Wound & Surgical Care",
+    standard_fee: 400,
+    nurse_net: 320,
+    platform_fee: 80,
+    duration: "Per Procedure",
+    supplies: "Suture removal kit, antiseptic, protective pad",
+    enabled: false,
+  },
+  {
+    code: "nurse_catheter",
+    name: "Urinary Catheterization (Foley's insertion / replacement / removal)",
+    category: "Device & Tube Management",
     standard_fee: 600,
     nurse_net: 480,
     platform_fee: 120,
-    duration: "45 min",
+    duration: "Per Procedure",
+    supplies: "Foley catheter, uro-bag, sterile lignocaine jelly",
+    enabled: false,
+  },
+  {
+    code: "nurse_ryles_tube",
+    name: "Ryle's Tube (Nasogastric / NG Tube) Insertion & Aspiration Check",
+    category: "Device & Tube Management",
+    standard_fee: 700,
+    nurse_net: 560,
+    platform_fee: 140,
+    duration: "Per Procedure",
+    supplies: "Ryle's tube, lubricant, feeding syringe",
+    enabled: false,
+  },
+  {
+    code: "nurse_tracheostomy",
+    name: "Tracheostomy Tube Suctioning, Cleaning & Cannula Hygiene",
+    category: "Device & Tube Management",
+    standard_fee: 850,
+    nurse_net: 680,
+    platform_fee: 170,
+    duration: "Per Visit",
     supplies: "Suction catheter, sterile saline, tracheostomy bib",
     enabled: false,
   },
   {
-    code: "NUR-07",
-    name: "12-Hour Critical Bedside Nursing Care",
-    category: "Continuous Attendant",
-    standard_fee: 1500,
-    nurse_net: 1200,
-    platform_fee: 300,
-    duration: "12 Hours",
+    code: "nurse_shift_12hr",
+    name: "Skilled General Nursing Duty (Continuous Bedside Monitoring - 12 Hours)",
+    category: "Shift & Continuous Care",
+    standard_fee: 1600,
+    nurse_net: 1280,
+    platform_fee: 320,
+    duration: "12 Hours Shift",
     supplies: "Complete bedside monitoring & medication chart",
+    enabled: false,
+  },
+  {
+    code: "nurse_shift_24hr",
+    name: "24-Hour Residential Skilled Nursing Care (Dual-Shift / Stay)",
+    category: "Shift & Continuous Care",
+    standard_fee: 3000,
+    nurse_net: 2400,
+    platform_fee: 600,
+    duration: "24 Hours Shift",
+    supplies: "Round-the-clock bedside monitoring chart",
     enabled: false,
   },
 ];
@@ -239,6 +293,11 @@ export default function NurseDashboard() {
   const [dutyUpdating, setDutyUpdating] = useState(false);
   const [rosterMap, setRosterMap] = useState<Record<string, RosterEntry>>({});
   const [rosterNotice, setRosterNotice] = useState<string | null>(null);
+  const [rosterError, setRosterError] = useState<string>("");
+  const [dutyError, setDutyError] = useState<string>("");
+  const [scheduleError, setScheduleError] = useState<string>("");
+  const [catalogError, setCatalogError] = useState<string>("");
+  const [procSaveError, setProcSaveError] = useState<string>("");
   const [scheduleActionNotice, setScheduleActionNotice] = useState<string | null>(null);
 
   // Procedure Catalog State
@@ -277,10 +336,7 @@ export default function NurseDashboard() {
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  // Wallet & Cash-on-Visit Commission Receivables State
-  const [wallet, setWallet] = useState<WalletSummaryResponse | null>(null);
-  const [walletLoading, setWalletLoading] = useState(false);
-  const [walletError, setWalletError] = useState("");
+  // Cash-on-Visit Commission Receivables State (ProviderWalletPanel loads wallet summary)
   const [receivables, setReceivables] = useState<NurseCommissionReceivable[]>([]);
   const [receivablesPendingTotal, setReceivablesPendingTotal] = useState<number | null>(null);
   const [receivablesPendingCount, setReceivablesPendingCount] = useState(0);
@@ -326,15 +382,23 @@ export default function NurseDashboard() {
             }),
           ]);
           const catalog = catRes.ok ? catalogToProcedures((await catRes.json()).data?.catalog) : [];
+          if (!catRes.ok || catalog.length === 0) {
+            setCatalogError("Could not load the live CallMedex nursing catalog. Showing canonical defaults — retry before updating tariffs.");
+          } else {
+            setCatalogError("");
+          }
           const defaults = catalog.length > 0 ? catalog : DEFAULT_EXCEL_PROCEDURES;
           let savedList: unknown[] = [];
           if (scopeRes.ok) {
             const scopeData = await scopeRes.json();
             if (Array.isArray(scopeData.data?.scope_of_services)) savedList = scopeData.data.scope_of_services;
+          } else {
+            setCatalogError("Could not load your saved service scope from the server. Please retry before saving changes.");
           }
           setProcedures(savedList.length > 0 ? mergeSavedScope(defaults, savedList) : defaults);
         } catch (err) {
           console.error("Could not fetch provider scope:", err);
+          setCatalogError("Network error loading nursing catalog and saved scope. Please retry.");
         }
       } catch (e) {
         console.error(e);
@@ -350,6 +414,7 @@ export default function NurseDashboard() {
     const token = getToken();
     if (!token) return;
     setScheduleLoading(true);
+    setScheduleError("");
     try {
       const res = await fetch(`${apiBase}/api/nurse/jobs?timeframe=${scheduleTimeframe}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -363,9 +428,13 @@ export default function NurseDashboard() {
           if (first.booking_id) setActiveBookingId(first.booking_id);
           setVitalsPatient(`${first.patient_name || "Patient"}${first.patient_age_gender ? ` (${first.patient_age_gender})` : ""}`);
         }
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setScheduleError(d?.detail || `Could not load scheduled visits (${res.status}).`);
       }
     } catch (e) {
       console.error("Failed to load nurse jobs:", e);
+      setScheduleError("Network error loading scheduled visits. Please retry.");
     } finally {
       setScheduleLoading(false);
     }
@@ -379,6 +448,7 @@ export default function NurseDashboard() {
   const fetchRoster = useCallback(async () => {
     const token = getToken();
     if (!token || rosterDates.length === 0) return;
+    setRosterError("");
     try {
       const res = await fetch(
         `${apiBase}/api/nurse/roster?from_date=${rosterDates[0]}&to_date=${rosterDates[rosterDates.length - 1]}`,
@@ -391,54 +461,36 @@ export default function NurseDashboard() {
           map[r.roster_date] = r;
         }
         setRosterMap(map);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setRosterError(d?.detail || `Could not load 14-day roster (${res.status}).`);
       }
     } catch {
-      // Ignore transient roster fetch error
+      setRosterError("Network error loading your 14-day roster. Please retry.");
     }
   }, [rosterDates]);
 
   const loadWallet = useCallback(async () => {
     const token = getToken();
     if (!token) return;
-    setWalletLoading(true);
-    setWalletError("");
     setReceivablesError("");
     try {
-      const [walletRes, recvRes] = await Promise.allSettled([
-        walletAPI.getSummary(),
-        fetch(`${apiBase}/api/nurse/commission-receivables`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }).then(async (r) => {
-          const d = await r.json().catch(() => ({}));
-          if (!r.ok) {
-            throw new Error(d?.detail || `Could not load commission receivables (${r.status}).`);
-          }
-          return d;
-        }),
-      ]);
-      if (walletRes.status === "fulfilled") {
-        setWallet(walletRes.value);
-      } else {
-        setWallet(null);
-        setWalletError(
-          walletRes.reason instanceof Error ? walletRes.reason.message : "Could not load wallet summary."
-        );
+      const r = await fetch(`${apiBase}/api/nurse/commission-receivables`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d?.success) {
+        throw new Error(d?.detail || `Could not load commission receivables (${r.status}).`);
       }
-      if (recvRes.status === "fulfilled" && recvRes.value?.success) {
-        setReceivables(Array.isArray(recvRes.value.receivables) ? recvRes.value.receivables : []);
-        setReceivablesPendingTotal(Number(recvRes.value.pending_total ?? 0));
-        setReceivablesPendingCount(Number(recvRes.value.pending_count ?? 0));
-      } else {
-        setReceivables([]);
-        setReceivablesPendingTotal(null);
-        setReceivablesError(
-          recvRes.status === "rejected" && recvRes.reason instanceof Error
-            ? recvRes.reason.message
-            : "Could not load cash-on-visit commission receivables."
-        );
-      }
-    } finally {
-      setWalletLoading(false);
+      setReceivables(Array.isArray(d.receivables) ? d.receivables : []);
+      setReceivablesPendingTotal(Number(d.pending_total ?? 0));
+      setReceivablesPendingCount(Number(d.pending_count ?? 0));
+    } catch (err) {
+      setReceivables([]);
+      setReceivablesPendingTotal(null);
+      setReceivablesError(
+        err instanceof Error ? err.message : "Could not load cash-on-visit commission receivables."
+      );
     }
   }, []);
 
@@ -453,6 +505,7 @@ export default function NurseDashboard() {
     if (!token || dutyUpdating) return;
     const nextDuty = !onDuty;
     setDutyUpdating(true);
+    setDutyError("");
     setOnDuty(nextDuty);
     try {
       const res = await fetch(`${apiBase}/api/dispatch/toggle-duty`, {
@@ -464,10 +517,13 @@ export default function NurseDashboard() {
         body: JSON.stringify({ is_online: nextDuty }),
       });
       if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
         setOnDuty(!nextDuty);
+        setDutyError(d?.detail || "Could not update your on-duty status. Please retry.");
       }
     } catch {
       setOnDuty(!nextDuty);
+      setDutyError("Network error updating on-duty status. Please retry.");
     } finally {
       setDutyUpdating(false);
     }
@@ -477,6 +533,7 @@ export default function NurseDashboard() {
     const token = getToken();
     if (!token) return;
     setRosterNotice(null);
+    setRosterError("");
     const status = selection.startsWith("half_day:") ? "half_day" : selection;
     const shift_window = selection === "half_day:morning"
       ? "morning"
@@ -492,7 +549,7 @@ export default function NurseDashboard() {
         },
         body: JSON.stringify({ date: dateStr, status, shift_window }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         setRosterMap((prev) => ({
           ...prev,
@@ -504,9 +561,11 @@ export default function NurseDashboard() {
         } else {
           setRosterNotice(`Updated availability for ${dateStr} to ${selection.replace(":", " ")}.`);
         }
+      } else {
+        setRosterError(data?.detail || `Could not save availability for ${dateStr}. Please retry.`);
       }
     } catch {
-      setRosterNotice("Failed to update roster availability.");
+      setRosterError("Network error updating roster availability. Please retry.");
     }
   };
 
@@ -592,6 +651,7 @@ export default function NurseDashboard() {
   const saveProceduresToBackend = async (updatedList: NursingProcedure[]) => {
     const token = getToken();
     if (!token) return;
+    setProcSaveError("");
     setProcSaveStatus("Syncing tariffs & scope with CallMedex...");
     try {
       const payload = { scope_of_services: toScopePayload(updatedList) };
@@ -609,12 +669,13 @@ export default function NurseDashboard() {
         setProcSaveStatus("Nursing procedures & tariff schedule updated successfully.");
         setTimeout(() => setProcSaveStatus(null), 3000);
       } else {
-        setProcSaveStatus("Notice: Tariff preferences saved locally.");
-        setTimeout(() => setProcSaveStatus(null), 3000);
+        const d = await res.json().catch(() => ({}));
+        setProcSaveStatus(null);
+        setProcSaveError(d?.detail || `Could not save procedures to server (${res.status}). Changes are NOT persisted.`);
       }
     } catch {
-      setProcSaveStatus("Notice: Tariff preferences saved locally.");
-      setTimeout(() => setProcSaveStatus(null), 3000);
+      setProcSaveStatus(null);
+      setProcSaveError("Network error saving procedures to server. Changes are NOT persisted.");
     }
   };
 
@@ -913,6 +974,12 @@ export default function NurseDashboard() {
         </div>
       </div>
 
+      {dutyError && (
+        <Banner tone="urgent">
+          {dutyError}
+        </Banner>
+      )}
+
       {/* ─── Nursing KPI Strip ─── */}
       <div className="cm-nurse-kpi-grid cm-fld-nurse-chrome">
         <div
@@ -1060,6 +1127,18 @@ export default function NurseDashboard() {
               ))}
             </div>
           </section>
+
+          {catalogError && (
+            <Banner tone="urgent">
+              {catalogError}
+            </Banner>
+          )}
+
+          {procSaveError && (
+            <Banner tone="urgent">
+              {procSaveError}
+            </Banner>
+          )}
 
           {procSaveStatus && (
             <div className="cm-nurse-sync-box" role="status">
@@ -1563,6 +1642,15 @@ export default function NurseDashboard() {
               })}
             </div>
 
+            {rosterError && (
+              <Banner tone="urgent">
+                {rosterError}{" "}
+                <button type="button" onClick={fetchRoster} className="cm-nsvc-btn cm-nsvc-btn--ghost">
+                  Retry
+                </button>
+              </Banner>
+            )}
+
             {rosterNotice && (
               <div className="cm-nurse-roster-notice" role="status">
                 {rosterNotice}
@@ -1624,6 +1712,15 @@ export default function NurseDashboard() {
               </span>
             </div>
           </div>
+
+          {scheduleError && (
+            <Banner tone="urgent">
+              {scheduleError}{" "}
+              <button type="button" onClick={fetchNurseJobs} className="cm-nsvc-btn cm-nsvc-btn--ghost">
+                Retry
+              </button>
+            </Banner>
+          )}
 
           {scheduleLoading ? (
             <SkeletonRows rows={3} />

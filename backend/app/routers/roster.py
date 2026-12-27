@@ -6,7 +6,7 @@ roster_cutoff. A phlebotomist sees their advance list this evening and may
 decline, which reassigns rather than cancels.
 """
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -306,7 +306,10 @@ async def my_nurse_jobs(
                         supabase.table("dispatch_requests").select("*")
                         .in_("id", list(pending_offers_by_dispatch.keys()))
                         .eq("provider_type", "nurse")
-                        .not_.in_("status", ["cancelled", "declined"])
+                        .not_.in_("status", [
+                            "cancelled", "completed", "expired", "no_provider",
+                            "needs_manual_assignment", "no_show", "slot_rejected",
+                        ])
                         .execute()
                     )
                     for odr in offered_drs:
@@ -323,10 +326,14 @@ async def my_nurse_jobs(
                         if odr.get("booking_id"):
                             seen_booking_ids.add(odr["booking_id"])
 
+            closed_nurse_statuses = [
+                "cancelled", "completed", "expired", "no_provider",
+                "needs_manual_assignment", "no_show", "slot_rejected",
+            ]
             query = (
                 supabase.table("dispatch_requests").select("*")
                 .eq("provider_type", "nurse")
-                .not_.in_("status", ["cancelled", "declined"])
+                .not_.in_("status", closed_nurse_statuses)
             )
             if role != "admin":
                 query = query.eq("assigned_provider_id", uid)
@@ -346,25 +353,25 @@ async def my_nurse_jobs(
         except Exception as e:
             logger.warning(f"Error querying nurse dispatch_requests: {e}")
 
-        # 2. Also query bookings assigned to this nurse
+        # 2. Also query bookings assigned directly to this nurse (real schema columns only)
         try:
             b_query = (
                 supabase.table("bookings").select("*")
                 .in_("service_type", ["nurse_visit", "nurse", "home_nurse", "home_nursing"])
-                .not_.in_("status", ["cancelled", "completed"])
+                .not_.in_("status", ["cancelled", "completed", "expired", "no_show", "slot_rejected"])
             )
             if role != "admin":
-                b_query = b_query.or_(f"provider_id.eq.{uid},assigned_nurse_id.eq.{uid}")
+                b_query = b_query.eq("provider_id", uid)
             if target_date:
-                b_query = b_query.or_(f"collection_date.eq.{target_date},scheduled_date.eq.{target_date}")
+                b_query = b_query.eq("collection_date", target_date)
             elif is_upcoming:
-                b_query = b_query.or_(f"collection_date.gte.{today_str},scheduled_date.gte.{today_str}")
+                b_query = b_query.gte("collection_date", today_str)
 
             direct_bookings = _rows(b_query.execute())
             for db in direct_bookings:
                 if db["id"] not in seen_booking_ids:
                     seen_booking_ids.add(db["id"])
-                    sched_date = db.get("collection_date") or db.get("scheduled_date") or target_date or today_str
+                    sched_date = db.get("collection_date") or target_date or today_str
                     raw_jobs.append({
                         "id": f"dr-{db['id'][:8]}",
                         "booking_id": db["id"],
@@ -372,7 +379,7 @@ async def my_nurse_jobs(
                         "scheduled_for": sched_date,
                         "status": db.get("status") or "confirmed",
                         "priority": db.get("priority") or "normal",
-                        "patient_address": db.get("patient_address") or (db.get("notes") or "").split("Address:")[-1].strip() if "Address:" in (db.get("notes") or "") else db.get("collection_city", ""),
+                        "patient_address": db.get("collection_address") or db.get("patient_address") or (db.get("notes") or "").split("Address:")[-1].strip() if "Address:" in (db.get("notes") or "") else db.get("collection_city", ""),
                         "patient_lat": db.get("collection_lat") or db.get("patient_lat"),
                         "patient_lng": db.get("collection_lng") or db.get("patient_lng"),
                         "service_subtype": db.get("service_subtype") or "Wound Dressing & Vitals Check",
@@ -397,18 +404,66 @@ async def my_nurse_jobs(
         pat_name = "Patient"
         pat_phone = ""
         pat_age_gender = ""
-        if pat_id and supabase:
+
+        # Resolve actual patient subject (booking_subjects -> family_members) before falling back to account holder
+        subject_resolved = False
+        if b_id and supabase:
+            try:
+                subj_rows = _rows(
+                    supabase.table("booking_subjects")
+                    .select("family_member_id")
+                    .eq("booking_id", b_id)
+                    .limit(1)
+                    .execute()
+                )
+                fm_id = subj_rows[0].get("family_member_id") if subj_rows else None
+                if fm_id:
+                    fm_rows = _rows(
+                        supabase.table("family_members")
+                        .select("full_name, gender, date_of_birth, mobile")
+                        .eq("id", fm_id)
+                        .limit(1)
+                        .execute()
+                    )
+                    if fm_rows:
+                        fm_row = fm_rows[0]
+                        if fm_row.get("full_name"):
+                            pat_name = fm_row["full_name"]
+                            subject_resolved = True
+                        if fm_row.get("mobile"):
+                            pat_phone = fm_row["mobile"]
+                        age = None
+                        if fm_row.get("date_of_birth"):
+                            try:
+                                dob = date.fromisoformat(str(fm_row["date_of_birth"])[:10])
+                                today_d = datetime.now(IST).date()
+                                age = today_d.year - dob.year - ((today_d.month, today_d.day) < (dob.month, dob.day))
+                            except Exception:
+                                age = None
+                        gender = fm_row.get("gender") or ""
+                        if age is not None and gender:
+                            pat_age_gender = f"{age} Yrs / {gender[0].upper()}"
+                        elif age is not None:
+                            pat_age_gender = f"{age} Yrs"
+                        elif gender:
+                            pat_age_gender = gender
+            except Exception:
+                pass
+
+        if pat_id and supabase and (not subject_resolved or not pat_phone):
             try:
                 u_res = _rows(supabase.table("users").select("full_name, mobile, address, age, gender").eq("id", pat_id).limit(1).execute())
                 if u_res:
-                    pat_name = u_res[0].get("full_name") or pat_name
-                    pat_phone = u_res[0].get("mobile") or u_res[0].get("phone") or ""
-                    age = u_res[0].get("age")
-                    gender = u_res[0].get("gender")
-                    if age and gender:
-                        pat_age_gender = f"{age} Yrs / {gender[0].upper()}"
-                    elif age:
-                        pat_age_gender = f"{age} Yrs"
+                    if not subject_resolved:
+                        pat_name = u_res[0].get("full_name") or pat_name
+                        age = u_res[0].get("age")
+                        gender = u_res[0].get("gender")
+                        if age and gender:
+                            pat_age_gender = f"{age} Yrs / {gender[0].upper()}"
+                        elif age:
+                            pat_age_gender = f"{age} Yrs"
+                    if not pat_phone:
+                        pat_phone = u_res[0].get("mobile") or u_res[0].get("phone") or ""
             except Exception:
                 pass
 
@@ -453,7 +508,7 @@ async def my_nurse_jobs(
             "total_price": b_data.get("total_price") or 0,
             "dispatch_id": job.get("id"),
             "offer_id": job.get("_offer_id"),
-            "awaiting_confirmation": bool(job.get("_awaiting_confirmation") or job.get("status") in ("searching", "notified")),
+            "awaiting_confirmation": bool(job.get("_awaiting_confirmation") or job.get("status") in ("searching", "provider_notified")),
             "assignment_mode": job.get("assignment_mode") or "realtime",
             "series_id": job.get("series_id") or b_data.get("series_id"),
             "series_day": b_data.get("series_day"),
@@ -508,17 +563,30 @@ async def confirm_nurse_job(dispatch_id: str, user: dict = Depends(get_current_u
     if user.get("role") != "admin" and dr.get("assigned_provider_id") != uid:
         raise HTTPException(status_code=403, detail="You are not assigned to this visit.")
 
-    if dr.get("status") in ("searching", "notified", "accepted"):
-        supabase.table("dispatch_requests").update({
-            "status": "accepted",
-            "assigned_provider_id": uid,
-            "accepted_at": datetime.now(timezone.utc).isoformat(),
-        }).eq("id", dispatch_id).execute()
+    if dr.get("status") in ("searching", "provider_notified", "provider_accepted"):
+        now_iso = datetime.now(timezone.utc).isoformat()
+        upd_res = _rows(
+            supabase.table("dispatch_requests")
+            .update({
+                "status": "provider_accepted",
+                "assigned_provider_id": uid,
+                "accepted_at": now_iso,
+                "updated_at": now_iso,
+            })
+            .eq("id", dispatch_id)
+            .in_("status", ["searching", "provider_notified", "provider_accepted"])
+            .execute()
+        )
+        if not upd_res:
+            raise HTTPException(status_code=409, detail="Visit dispatch status changed concurrently. Please refresh.")
+    else:
+        raise HTTPException(status_code=409, detail=f"Cannot confirm a visit in status '{dr.get('status')}'.")
 
     if dr.get("booking_id"):
         supabase.table("bookings").update({
             "status": "confirmed",
             "provider_id": uid,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
         }).eq("id", dr["booking_id"]).execute()
 
     return {"confirmed": True, "dispatch_id": dispatch_id}

@@ -269,7 +269,7 @@ async def test_full_phlebo_pc_patient_lifecycle_e2e(monkeypatch):
             "phleb_type": "part_time",
             "per_collection_rate": 150.0,
         }],
-        "family_members": [{"id": fm_id, "full_name": "Kiran Rao", "relationship": "self"}],
+        "family_members": [{"id": fm_id, "account_user_id": patient_id, "full_name": "Kiran Rao", "relationship": "self"}],
         "home_services": [{"id": hs_id, "code": "CBC", "name": "Complete Blood Count", "base_price": 450, "is_active": True}],
         "home_service_tubes": [{"home_service_id": hs_id, "tube_type_code": "edta_lavender"}],
         "tube_types": [{"code": "edta_lavender", "name": "EDTA Lavender", "cap_colour": "lavender", "is_active": True}],

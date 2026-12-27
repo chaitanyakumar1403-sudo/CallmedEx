@@ -21,11 +21,14 @@ import {
 
 import {
   PaymentModeSelector,
-  defaultLiveMethod,
   settleBookingPayment,
   usePaymentConfig,
   type SelectedPaymentMethod,
 } from "@/components/PaymentModeSelector";
+import {
+  getNurseSubmitLabel,
+  resolvePaymentMethodForConfig,
+} from "@/lib/nurseBookingHelpers.mjs";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -272,6 +275,7 @@ export default function NurseBookingPage() {
   const [addressDetails, setAddressDetails] = useState({ house: "", landmark: "", floor: "" });
   const [coverage, setCoverage] = useState<CoverageResponse | null>(null);
   const [coverageLoading, setCoverageLoading] = useState(false);
+  const [coverageError, setCoverageError] = useState("");
 
   // Step 3: Schedule, Auto-Urgency & Multi-Day Series
   const todayStr = useMemo(() => getISTDateString(0), []);
@@ -301,15 +305,9 @@ export default function NurseBookingPage() {
   const [patientOtp, setPatientOtp] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!payConfig.payments_enabled) return;
-    if (payConfig.testing_bypass_enabled && !payConfig.razorpay_configured) {
-      setPaymentMethod((prev) => (prev === "razorpay" ? "test_bypass" : prev));
-      return;
-    }
-    if (!payConfig.testing_bypass_enabled && (!payConfig.online_razorpay_enabled || payConfig.razorpay_configured === false) && paymentMethod === "razorpay") {
-      setPaymentMethod(defaultLiveMethod(payConfig));
-    }
-  }, [payConfig, paymentMethod]);
+    if (!payConfig.loaded) return;
+    setPaymentMethod((prev) => resolvePaymentMethodForConfig(prev, payConfig, "nurse_visit") as SelectedPaymentMethod);
+  }, [payConfig]);
 
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -346,6 +344,7 @@ export default function NurseBookingPage() {
   const fetchCoverage = useCallback(
     async (lat: number, lng: number, dateStr: string, city?: string, serviceId?: string) => {
       setCoverageLoading(true);
+      setCoverageError("");
       try {
         const params = new URLSearchParams({
           lat: String(lat),
@@ -358,6 +357,7 @@ export default function NurseBookingPage() {
         if (res.ok) {
           const data: CoverageResponse = await res.json();
           setCoverage(data);
+          setCoverageError("");
           if (dateStr === todayStr && data.immediate_free_count > 0) {
             setBookingMode("now_urgent");
           } else {
@@ -372,9 +372,16 @@ export default function NurseBookingPage() {
               setSelectedSlot("");
             }
           }
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          setCoverage(null);
+          setSelectedSlot("");
+          setCoverageError(errData?.detail || "Could not check nurse availability for this location. Please retry.");
         }
       } catch {
-        // Ignore transient errors while user picks location
+        setCoverage(null);
+        setSelectedSlot("");
+        setCoverageError("Network error checking nurse availability. Please retry.");
       } finally {
         setCoverageLoading(false);
       }
@@ -491,7 +498,7 @@ export default function NurseBookingPage() {
   );
 
   const handleConfirmAndBook = async () => {
-    if (!selectedService || !location) return;
+    if (!selectedService || !location || !payConfig.loaded) return;
     const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
     if (!token) {
       router.push("/auth/login");
@@ -883,7 +890,7 @@ export default function NurseBookingPage() {
                 {location && (
                   <div
                     className={
-                      coverage?.coverage_status === "no_coverage"
+                      coverage?.coverage_status === "no_coverage" || coverageError
                         ? "cm-nb-coverage cm-nb-coverage--empty"
                         : "cm-nb-coverage"
                     }
@@ -891,6 +898,10 @@ export default function NurseBookingPage() {
                     {coverageLoading ? (
                       <p className="cm-nb-card__sub">
                         Checking verified nurses registered around {location.city || "your locality"}…
+                      </p>
+                    ) : coverageError ? (
+                      <p className="cm-nb-card__sub" role="alert">
+                        <AlertTriangle size={14} /> {coverageError}
                       </p>
                     ) : coverage ? (
                       <>
@@ -1222,18 +1233,12 @@ export default function NurseBookingPage() {
                   {!unpaidHold && (
                     <button
                       type="button"
-                      disabled={submitting}
+                      disabled={submitting || !payConfig.loaded}
                       onClick={handleConfirmAndBook}
                       className="cm-btn cm-btn--primary"
                     >
                       <Bell size={16} />
-                      {submitting
-                        ? "Confirming & Dispatching…"
-                        : !payConfig.payments_enabled || paymentMethod === "test_bypass"
-                        ? "Confirm Test Booking & Dispatch Nurse"
-                        : paymentMethod === "cash"
-                        ? "Confirm & Dispatch Nurse"
-                        : `Pay ₹${totalAmount} & Dispatch Nurse`}
+                      {getNurseSubmitLabel({ submitting, payConfig, paymentMethod, totalAmount })}
                     </button>
                   )}
                 </div>
@@ -1246,10 +1251,13 @@ export default function NurseBookingPage() {
                 <div className="cm-nb-card__head">
                   <div>
                     <h2 className="cm-nb-card__title">
-                      <CheckCircle2 size={20} />{" "}
-                      {bookingResult.dispatch_mode === "urgent_radar"
-                        ? "Urgent Nurse Radar Live!"
-                        : "Home Nursing Visit Scheduled!"}
+                      {bookingResult.payment_status === "qr_submitted_unverified" && bookingResult.status === "pending_payment" ? (
+                        <><Clock size={20} /> Payment Submitted — Bank Verification Pending</>
+                      ) : bookingResult.dispatch_mode === "urgent_radar" ? (
+                        <><CheckCircle2 size={20} /> Urgent Nurse Radar Live!</>
+                      ) : (
+                        <><CheckCircle2 size={20} /> Home Nursing Visit Scheduled!</>
+                      )}
                     </h2>
                     <p className="cm-nb-card__sub">{bookingResult.message}</p>
                   </div>
@@ -1363,6 +1371,9 @@ export default function NurseBookingPage() {
                       setBookingResult(null);
                       setTrackingData(null);
                       setPatientOtp(null);
+                      setError("");
+                      setUnpaidHold(null);
+                      setBookingMode("now_urgent");
                     }}
                     className="cm-btn cm-btn--secondary cm-btn--sm"
                   >

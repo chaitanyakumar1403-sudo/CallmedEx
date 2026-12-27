@@ -9,6 +9,7 @@ import math
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List
+from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -438,6 +439,13 @@ async def check_nurse_coverage(
     Real-time locality coverage check & available nurse time slots.
     Zero nurse PII is exposed before acceptance.
     """
+    if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+        raise HTTPException(status_code=422, detail="Coordinates must be finite values within valid latitude/longitude bounds.")
+    if target_date:
+        try:
+            date.fromisoformat(target_date.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid target_date format. Use YYYY-MM-DD.")
     try:
         return await NurseDispatchService.check_coverage_and_slots(
             patient_lat=lat,
@@ -543,8 +551,14 @@ async def complete_nurse_session(
     assigned_uid = booking.get("provider_id") or booking.get("assigned_nurse_id") or booking.get("assigned_provider_id")
     if not assigned_uid:
         raise HTTPException(status_code=409, detail="No nurse is assigned to this booking.")
+    if assigned_uid == booking.get("patient_id"):
+        raise HTTPException(status_code=409, detail="Invalid nurse assignment (provider cannot equal patient).")
     if caller_role != "admin" and caller_uid != assigned_uid:
         raise HTTPException(status_code=403, detail="Only the assigned nurse can complete this visit.")
+
+    # Validate clinical payload upfront before mutating booking state
+    validated_vitals = _validate_vitals_ranges(req.vitals or {})
+    validated_attachment_url = _validate_attachment_url(req.attachment_url)
 
     prev_status = (booking.get("status") or "").lower()
     if prev_status in ("cancelled", "expired", "slot_rejected"):
@@ -597,7 +611,7 @@ async def complete_nurse_session(
             supabase.table("bookings")
             .update(booking_updates)
             .eq("id", booking_id)
-            .neq("status", "completed")
+            .not_.in_("status", ["completed", "cancelled", "expired", "slot_rejected"])
             .execute()
         )
         if not _rows(upd_res):
@@ -789,12 +803,42 @@ async def complete_nurse_session(
             except Exception as ne:
                 logger.warning(f"Nurse completion notification failed for {booking_id}: {ne}")
 
+    # Persist clinical vitals, wound/IV/procedure notes & sync all 6 biomarkers via shared helper
+    log_result: Dict[str, Any] = {"log_id": None, "biomarkers_saved": 0, "warnings": []}
+    has_clinical_payload = bool(
+        validated_vitals
+        or (req.wound_care_notes or "").strip()
+        or req.iv_logs
+        or (req.procedure_notes or "").strip()
+        or validated_attachment_url
+    )
+    if has_clinical_payload:
+        try:
+            log_result = _persist_nurse_visit_log(
+                booking_id=booking_id,
+                patient_id=booking.get("patient_id"),
+                nurse_id=caller_uid,
+                parsed_vitals=validated_vitals,
+                wound_care_notes=req.wound_care_notes,
+                iv_logs=req.iv_logs,
+                procedure_notes=req.procedure_notes,
+                attachment_url=validated_attachment_url,
+                now_iso=now_iso,
+                dedupe=True,
+            )
+        except Exception as log_exc:
+            logger.warning(f"Failed saving nurse_visit_logs during completion for {booking_id}: {log_exc}")
+            log_result["warnings"].append("Visit completed, but clinical care log could not be saved. Please retry saving notes.")
+
     return {
         "success": True,
         "booking_id": booking_id,
         "status": "completed",
         "already_completed": already_completed,
         "payout": payout_summary,
+        "log_id": log_result.get("log_id"),
+        "biomarkers_saved": log_result.get("biomarkers_saved", 0),
+        "warnings": log_result.get("warnings", []),
     }
 
 
@@ -989,6 +1033,77 @@ async def set_nurse_availability(
         except Exception as r_err:
             logger.warning(f"Failed auto-reassigning nurse leave jobs: {r_err}")
 
+        # Also detect direct-assigned nurse bookings lacking any dispatch_requests row
+        try:
+            direct_b = _rows(
+                supabase.table("bookings")
+                .select("id, patient_id, collection_date, slot_id, slot_start, status")
+                .eq("service_type", "nurse_visit")
+                .eq("provider_id", uid)
+                .eq("collection_date", body.date)
+                .not_.in_("status", ["cancelled", "completed", "expired", "no_show", "slot_rejected"])
+                .execute()
+            )
+            for db in direct_b:
+                if body.status == "half_day":
+                    hhmm = _extract_slot_hhmm(db)
+                    slot_min = _parse_hhmm_to_minutes(hhmm)
+                    if slot_min is not None:
+                        if effective_shift == "morning" and slot_min < 13 * 60 + 30:
+                            continue
+                        if effective_shift == "evening" and slot_min >= 13 * 60 + 30:
+                            continue
+                has_dr = _rows(
+                    supabase.table("dispatch_requests")
+                    .select("id")
+                    .eq("booking_id", db["id"])
+                    .not_.in_("status", list(CLOSED_DISPATCH_STATUSES))
+                    .limit(1)
+                    .execute()
+                )
+                if has_dr:
+                    continue
+                escalated.append({
+                    "booking_id": db["id"],
+                    "dispatch_id": None,
+                    "direct_booking_conflict": True,
+                })
+                try:
+                    from app.services.ops_alerts import OpsAlertService
+                    OpsAlertService.create_alert(
+                        alert_type="nurse_direct_booking_conflict",
+                        entity_type="booking",
+                        entity_id=db["id"],
+                        severity="warning",
+                        details={"date": body.date, "nurse_user_id": uid, "booking_id": db["id"]},
+                    )
+                except Exception:
+                    pass
+                patient_id = db.get("patient_id")
+                if patient_id:
+                    try:
+                        from app.services.notification_engine import NotificationEngine
+                        from app.services.push import CHANNEL_APPOINTMENTS
+                        await NotificationEngine.send_multi(
+                            user_id=patient_id,
+                            channels=["in_app", "push"],
+                            title="Nurse Reassignment In Progress",
+                            body=(
+                                f"Your assigned nurse became unavailable for your visit on {body.date}. "
+                                "Our operations team has been alerted and is finding a replacement."
+                            ),
+                            data={
+                                "type": "nurse_reassignment_escalated",
+                                "booking_id": db["id"],
+                                "action_url": "/dashboard/patient",
+                                "channel_id": CHANNEL_APPOINTMENTS,
+                            },
+                        )
+                    except Exception as n_err:
+                        logger.warning(f"Failed notifying patient {patient_id} of direct nurse conflict: {n_err}")
+        except Exception as db_err:
+            logger.warning(f"Failed checking direct nurse booking conflicts: {db_err}")
+
     warning_parts = []
     if reassigned:
         warning_parts.append(f"{len(reassigned)} scheduled nursing visit(s) on {body.date} have been reassigned to nearby nurses.")
@@ -1104,6 +1219,118 @@ def _load_visit_booking(booking_id: str) -> dict:
     return booking
 
 
+def _validate_attachment_url(url: Optional[str]) -> Optional[str]:
+    """Allow only http:// or https:// attachment URLs (reject javascript:, data:, etc.)."""
+    if url is None:
+        return None
+    cleaned = str(url).strip()
+    if not cleaned:
+        return None
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(
+            status_code=422,
+            detail="Attachment URL must start with http:// or https://.",
+        )
+    return cleaned
+
+
+def _persist_nurse_visit_log(
+    *,
+    booking_id: str,
+    patient_id: Optional[str],
+    nurse_id: str,
+    parsed_vitals: Dict[str, float],
+    wound_care_notes: Optional[str],
+    iv_logs: Optional[Dict[str, Any]],
+    procedure_notes: Optional[str],
+    attachment_url: Optional[str],
+    now_iso: str,
+    dedupe: bool = False,
+) -> Dict[str, Any]:
+    """Persist validated nurse_visit_logs row and sync all 6 biomarkers to patient_biomarkers."""
+    clean_wound = (wound_care_notes or "").strip() or None
+    clean_proc = (procedure_notes or "").strip() or None
+
+    if dedupe:
+        try:
+            existing_logs = _rows(
+                supabase.table("nurse_visit_logs")
+                .select("id, vitals, wound_care_notes, iv_logs, procedure_notes, attachment_url")
+                .eq("booking_id", booking_id)
+                .execute()
+            )
+            for ex in existing_logs:
+                if (
+                    (ex.get("vitals") or {}) == parsed_vitals
+                    and ((ex.get("wound_care_notes") or "").strip() or None) == clean_wound
+                    and (ex.get("iv_logs") or None) == (iv_logs or None)
+                    and ((ex.get("procedure_notes") or "").strip() or None) == clean_proc
+                    and (ex.get("attachment_url") or None) == attachment_url
+                ):
+                    return {
+                        "log_id": ex.get("id"),
+                        "biomarkers_saved": 0,
+                        "warnings": [],
+                        "deduplicated": True,
+                    }
+        except Exception:
+            pass
+
+    ins = supabase.table("nurse_visit_logs").insert({
+        "booking_id": booking_id,
+        "patient_id": patient_id,
+        "nurse_id": nurse_id,
+        "vitals": parsed_vitals,
+        "wound_care_notes": clean_wound,
+        "iv_logs": iv_logs,
+        "procedure_notes": clean_proc,
+        "attachment_url": attachment_url,
+        "created_at": now_iso,
+    }).execute()
+    log_id = ins.data[0]["id"] if ins.data else None
+
+    biomarkers_saved = 0
+    warnings: List[str] = []
+    if patient_id and parsed_vitals:
+        biomarker_entries = []
+        if "spo2" in parsed_vitals:
+            biomarker_entries.append({"code": "SPO2", "name": "Oxygen Saturation (SpO2)", "val": parsed_vitals["spo2"], "unit": "%"})
+        if "heart_rate" in parsed_vitals or "pulse" in parsed_vitals:
+            hr_val = parsed_vitals.get("heart_rate", parsed_vitals.get("pulse"))
+            biomarker_entries.append({"code": "HEART_RATE", "name": "Pulse Rate", "val": hr_val, "unit": "bpm"})
+        if "blood_glucose" in parsed_vitals:
+            biomarker_entries.append({"code": "GLUCOSE_RANDOM", "name": "Random Blood Glucose", "val": parsed_vitals["blood_glucose"], "unit": "mg/dL"})
+        if "bp_systolic" in parsed_vitals:
+            biomarker_entries.append({"code": "BP_SYSTOLIC", "name": "Systolic Blood Pressure", "val": parsed_vitals["bp_systolic"], "unit": "mmHg"})
+        if "bp_diastolic" in parsed_vitals:
+            biomarker_entries.append({"code": "BP_DIASTOLIC", "name": "Diastolic Blood Pressure", "val": parsed_vitals["bp_diastolic"], "unit": "mmHg"})
+        if "temperature_f" in parsed_vitals:
+            biomarker_entries.append({"code": "TEMPERATURE_F", "name": "Body Temperature", "val": parsed_vitals["temperature_f"], "unit": "°F"})
+
+        for be in biomarker_entries:
+            try:
+                supabase.table("patient_biomarkers").insert({
+                    "patient_id": patient_id,
+                    "observation_code": be["code"],
+                    "observation_name": be["name"],
+                    "value_number": be["val"],
+                    "unit": be["unit"],
+                    "recorded_at": now_iso,
+                }).execute()
+                biomarkers_saved += 1
+            except Exception as bm_err:
+                logger.warning(f"Failed writing patient_biomarkers {be['code']} for booking {booking_id}: {bm_err}")
+                warnings.append(f"Could not sync biomarker {be['code']} to patient timeline.")
+
+    return {
+        "log_id": log_id,
+        "biomarkers_saved": biomarkers_saved,
+        "warnings": warnings,
+        "deduplicated": False,
+    }
+
+
 @router.post("/{booking_id}/vitals")
 async def record_nurse_visit_vitals(
     booking_id: str,
@@ -1126,60 +1353,34 @@ async def record_nurse_visit_vitals(
 
     _require_visit_writer(booking, nurse_id, role, "log vitals for")
     parsed_vitals = _validate_vitals_ranges(payload.vitals or {})
+    validated_attachment_url = _validate_attachment_url(payload.attachment_url)
 
     patient_id = booking.get("patient_id")
     now = datetime.now(timezone.utc).isoformat()
 
     try:
-        ins = supabase.table("nurse_visit_logs").insert({
-            "booking_id": booking_id,
-            "patient_id": patient_id,
-            "nurse_id": nurse_id,
-            "vitals": payload.vitals,
-            "wound_care_notes": payload.wound_care_notes,
-            "iv_logs": payload.iv_logs,
-            "procedure_notes": payload.procedure_notes,
-            "attachment_url": payload.attachment_url,
-            "created_at": now,
-        }).execute()
-        log_id = ins.data[0]["id"] if ins.data else None
+        saved = _persist_nurse_visit_log(
+            booking_id=booking_id,
+            patient_id=patient_id,
+            nurse_id=nurse_id,
+            parsed_vitals=parsed_vitals,
+            wound_care_notes=payload.wound_care_notes,
+            iv_logs=payload.iv_logs,
+            procedure_notes=payload.procedure_notes,
+            attachment_url=validated_attachment_url,
+            now_iso=now,
+            dedupe=False,
+        )
     except Exception as exc:
         logger.error(f"Failed to record nurse visit log: {exc}")
         raise HTTPException(500, "Failed to save visit vitals.")
 
-    # Extract validated vitals into patient_biomarkers and surface any write failures honestly
-    biomarkers_saved = 0
-    warnings: List[str] = []
-    if patient_id:
-        biomarker_entries = []
-        if "spo2" in parsed_vitals:
-            biomarker_entries.append({"code": "SPO2", "name": "Oxygen Saturation (SpO2)", "val": parsed_vitals["spo2"], "unit": "%"})
-        if "heart_rate" in parsed_vitals or "pulse" in parsed_vitals:
-            hr_val = parsed_vitals.get("heart_rate", parsed_vitals.get("pulse"))
-            biomarker_entries.append({"code": "HEART_RATE", "name": "Pulse Rate", "val": hr_val, "unit": "bpm"})
-        if "blood_glucose" in parsed_vitals:
-            biomarker_entries.append({"code": "GLUCOSE_RANDOM", "name": "Random Blood Glucose", "val": parsed_vitals["blood_glucose"], "unit": "mg/dL"})
-
-        for be in biomarker_entries:
-            try:
-                supabase.table("patient_biomarkers").insert({
-                    "patient_id": patient_id,
-                    "observation_code": be["code"],
-                    "observation_name": be["name"],
-                    "value_number": be["val"],
-                    "unit": be["unit"],
-                    "recorded_at": now,
-                }).execute()
-                biomarkers_saved += 1
-            except Exception as bm_err:
-                logger.warning(f"Failed writing patient_biomarkers {be['code']} for booking {booking_id}: {bm_err}")
-                warnings.append(f"Could not sync biomarker {be['code']} to patient timeline.")
-
+    warnings = saved["warnings"]
     return {
         "success": True,
-        "log_id": log_id,
+        "log_id": saved["log_id"],
         "booking_id": booking_id,
-        "biomarkers_saved": biomarkers_saved,
+        "biomarkers_saved": saved["biomarkers_saved"],
         "warnings": warnings,
         "message": (
             "Nursing vitals saved, with biomarker sync warnings."

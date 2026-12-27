@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Field, Modal, TextArea, TextInput } from "@/components/ui";
+import { Banner, Button, Field, Modal, TextArea, TextInput } from "@/components/ui";
 
 export interface Vitals {
   bp: string;
@@ -26,6 +26,7 @@ export function VitalsModal({
   onNotesChange,
   onSubmit,
   loading,
+  error = "",
   isCashOnVisit = false,
   payableAmount = null,
   cashCollected = false,
@@ -39,6 +40,7 @@ export function VitalsModal({
   onNotesChange: (value: string) => void;
   onSubmit: () => void;
   loading: boolean;
+  error?: string;
   isCashOnVisit?: boolean;
   payableAmount?: number | null;
   cashCollected?: boolean;
@@ -64,7 +66,7 @@ export function VitalsModal({
     >
       <div className="cm-vitals-grid">
         <Field label="Blood pressure (mmHg)" id="vitals-bp">
-          <TextInput value={vitals.bp} onChange={(e) => onChange({ ...vitals, bp: e.target.value })} />
+          <TextInput value={vitals.bp} placeholder="120/80" onChange={(e) => onChange({ ...vitals, bp: e.target.value })} />
         </Field>
         <Field label="Pulse rate (bpm)" id="vitals-pulse">
           <TextInput value={vitals.pulse} onChange={(e) => onChange({ ...vitals, pulse: e.target.value })} />
@@ -107,6 +109,9 @@ export function VitalsModal({
             Check only after receiving payment at the doorstep. Platform commission will be recorded in your receivables ledger.
           </p>
         </fieldset>
+      )}
+      {error && (
+        <Banner tone="urgent">{error}</Banner>
       )}
     </Modal>
   );
