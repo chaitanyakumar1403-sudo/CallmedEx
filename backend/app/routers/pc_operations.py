@@ -2044,7 +2044,7 @@ def _release_unstarted_jobs(user_id: str) -> int:
     jobs = _rows(
         supabase.table("dispatch_requests").select("id, scheduled_for, status")
         .eq("assigned_provider_id", user_id)
-        .in_("status", ["provider_accepted", "assigned"])
+        .in_("status", ["provider_accepted"])
         .execute()
     )
     released = 0

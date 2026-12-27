@@ -1032,7 +1032,7 @@ async def accept_task(
                 "updated_at": now,
             })
             .eq("id", dispatch_id)
-            .in_("status", ["pending", "searching", "provider_notified"])
+            .in_("status", ["searching", "provider_notified"])
             .execute()
         )
         if result.data:

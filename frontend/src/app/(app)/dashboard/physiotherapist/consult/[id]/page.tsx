@@ -488,7 +488,11 @@ export default function PhysiotherapistConsultRoom({
             if (a.id) seenAttachmentIdsRef.current.add(a.id);
           });
         }
-        if (ctx.active_room) {
+        if (ctx.payment_blocked) {
+          setVideoUrl('');
+          setMeetingToken(null);
+          setCtxError(String(ctx.payment_block_reason || 'Payment must be verified before starting this video session.'));
+        } else if (ctx.active_room) {
           setConsultationId(String(ctx.active_room.consultation_id || ''));
           setVideoUrl(String(ctx.active_room.video_url || ''));
           setMeetingToken(ctx.active_room.meeting_token || null);

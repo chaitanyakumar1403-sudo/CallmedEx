@@ -1772,6 +1772,24 @@ export default function DoctorDashboard() {
                       <span className={`cm-pill ${b.status === "waiting" ? "cm-pill--urgent" : "cm-pill--active"}`}>
                         {b.status || "Scheduled"}
                       </span>
+                      {(() => {
+                        const ps = String(b.payment_status || "").toLowerCase();
+                        if (!ps) return null;
+                        const map: Record<string, { label: string; cls: string }> = {
+                          paid: { label: "Paid", cls: "cm-pill--done" },
+                          captured: { label: "Paid", cls: "cm-pill--done" },
+                          qr_submitted_unverified: { label: "QR Pending Verification", cls: "cm-pill--waiting" },
+                          payment_rejected: { label: "Payment Rejected", cls: "cm-pill--urgent" },
+                          pending: { label: "Payment Pending", cls: "cm-pill--waiting" },
+                          pay_on_visit: { label: "Pay on Visit", cls: "cm-pill--active" },
+                          cash_pending: { label: "Cash Pending", cls: "cm-pill--waiting" },
+                          cash_collected: { label: "Cash Collected", cls: "cm-pill--done" },
+                          test_bypass: { label: "Test Mode", cls: "cm-pill--waiting" },
+                          waived: { label: "Waived", cls: "cm-pill--done" },
+                        };
+                        const info = map[ps];
+                        return info ? <span className={`cm-pill ${info.cls}`}>{info.label}</span> : null;
+                      })()}
                       <span style={{ color: "var(--cm-active)", fontSize: "var(--cm-text-xs)", fontWeight: 600 }}>
                         Slot: {b.slot_time}
                       </span>

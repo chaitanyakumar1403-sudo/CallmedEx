@@ -452,7 +452,7 @@ async def get_sample_timeline(
     booking = {}
     b_id = sample.get("booking_id")
     if b_id:
-        booking = _first(supabase.table("bookings").select("id, created_at, scheduled_date, status").eq("id", b_id).limit(1).execute())
+        booking = _first(supabase.table("bookings").select("id, created_at, collection_date, slot_start, status").eq("id", b_id).limit(1).execute())
 
     # 3. Fetch report job details
     report_job = _first(supabase.table("report_jobs").select("id, status, created_at, updated_at").eq("sample_id", sample_id).limit(1).execute())

@@ -118,7 +118,13 @@ async def my_jobs(
     query = (
         supabase.table("dispatch_requests").select("*")
         .eq("assigned_provider_id", uid)
-        .not_.in_("status", ["cancelled", "declined"])
+        .not_.in_("status", [
+            "cancelled",
+            "completed",
+            "samples_delivered_to_lab",
+            "no_provider",
+            "needs_manual_assignment",
+        ])
     )
     if target_date:
         query = query.eq("scheduled_for", target_date)
@@ -133,7 +139,7 @@ async def my_jobs(
         supabase.table("bookings").select("*")
         .eq("provider_id", uid)
         .eq("booking_kind", "home_collection")
-        .not_.in_("status", ["cancelled", "completed"])
+        .not_.in_("status", ["cancelled", "completed", "expired", "no_show", "slot_rejected"])
     )
     if target_date:
         b_query = b_query.eq("collection_date", target_date)

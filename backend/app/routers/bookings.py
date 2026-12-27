@@ -3510,6 +3510,17 @@ async def complete_booking(
         )
         return APIResponse(success=True, message="Physiotherapy session completed", data=physio_out)
 
+    # Delegate home nursing completion so OTP checks, optimistic lock,
+    # dispatch sync, 80% wallet credit, and cash_on_visit receivables stay consistent.
+    if (existing_bk.get("service_type") or "").lower() == "nurse_visit":
+        from app.routers.nurse_visits import complete_nurse_session
+        nurse_out = await complete_nurse_session(
+            booking_id=booking_id,
+            body=None,
+            current_user=current_user,
+        )
+        return APIResponse(success=True, message="Home nursing visit completed", data=nurse_out)
+
     try:
         result = (
             supabase.table("bookings")

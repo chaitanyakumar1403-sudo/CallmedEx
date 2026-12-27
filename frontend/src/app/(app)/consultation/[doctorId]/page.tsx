@@ -204,9 +204,17 @@ function VideoCallPageContent({ params }: { params: Promise<{ doctorId: string }
         setRoomName(ctx.active_room.room_name || '');
         setMeetingToken(ctx.active_room.meeting_token || null);
         setVideoProvider(ctx.active_room.provider || 'daily');
+      } else {
+        setRoomUrl('');
+        setMeetingToken(null);
       }
 
-      if (t.can_join_now === false && t.window_status === 'too_early') {
+      if (ctx?.payment_blocked) {
+        setBookingBlocked(true);
+        setError(ctx.payment_block_reason || 'Payment must be confirmed before joining this video consultation.');
+        setPhase('consent');
+      } else if (t.can_join_now === false && t.window_status === 'too_early') {
+        setBookingBlocked(false);
         setPhase('waiting_window');
       } else {
         setBookingBlocked(false);

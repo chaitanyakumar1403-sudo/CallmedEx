@@ -595,8 +595,13 @@ async def get_booking_consult_context(
         except Exception:
             pass
 
+    from app.services.payment_controls import is_booking_payment_access_allowed
+    pay_ok, pay_reason = is_booking_payment_access_allowed(booking)
+    payment_blocked = not pay_ok
+    payment_block_reason = pay_reason if payment_blocked else ""
+
     active_room = None
-    if existing:
+    if existing and pay_ok:
         room_info = await TelemedicineService.ensure_room_active(existing)
         token = await TelemedicineService.generate_daily_meeting_token(
             room_name=room_info["room_name"],
@@ -644,7 +649,11 @@ async def get_booking_consult_context(
             "slot_end": booking.get("slot_end"),
             "notes": booking.get("notes"),
             "total_price": booking.get("total_price") or booking.get("final_amount") or 0,
+            "payment_status": booking.get("payment_status"),
+            "payment_method": booking.get("payment_method"),
         },
+        "payment_blocked": payment_blocked,
+        "payment_block_reason": payment_block_reason,
         "provider_role": provider_role,
         "consultation_kind": consultation_kind,
         "is_provider": is_provider,
@@ -699,6 +708,13 @@ async def get_room_details(
         consultation.get("consultation_kind")
         or TelemedicineService._consultation_kind_for_role(provider_role)
     )
+
+    booking = _load_booking_for_consult(consultation.get("booking_id"))
+    if booking:
+        from app.services.payment_controls import is_booking_payment_access_allowed
+        pay_ok, pay_reason = is_booking_payment_access_allowed(booking)
+        if not pay_ok:
+            raise HTTPException(status_code=402, detail=pay_reason)
 
     room_info = await TelemedicineService.ensure_room_active(consultation)
     is_provider = (user_id == doctor_uid or user_id == consultation.get("doctor_id") or current_user.get("role") == "admin")
@@ -816,7 +832,13 @@ async def join_consultation(
     current_user: dict = Depends(get_current_user),
 ):
     """Mark that a user has joined the video room."""
-    await _require_participant(consultation_id, current_user)
+    consultation = await _require_participant(consultation_id, current_user)
+    booking = _load_booking_for_consult(consultation.get("booking_id"))
+    if booking:
+        from app.services.payment_controls import is_booking_payment_access_allowed
+        pay_ok, pay_reason = is_booking_payment_access_allowed(booking)
+        if not pay_ok:
+            raise HTTPException(status_code=402, detail=pay_reason)
     result = await TelemedicineService.join_room(consultation_id, current_user["sub"])
 
     if not result.get("success"):
@@ -834,7 +856,10 @@ async def end_consultation(
     patient leaving — or dropping off a flaky mobile connection — must not
     close the room on the doctor, so for the patient this is just "left"."""
     consultation = await _require_participant(req.consultation_id, current_user)
-    doctor_uid = TelemedicineService._normalize_doctor_user_id(consultation.get("doctor_id") or "")
+    doctor_uid = TelemedicineService._normalize_provider_user_id(
+        consultation.get("doctor_id") or "",
+        expected_role=consultation.get("provider_role") or None,
+    )
     is_doctor_side = current_user.get("role") == "admin" or current_user["sub"] in (
         consultation.get("doctor_id"), doctor_uid,
     )
@@ -862,7 +887,10 @@ async def finalize_consultation(
     (enriched by AI when available) and marks consultation + booking completed.
     """
     consultation = await _require_participant(req.consultation_id, current_user)
-    doctor_uid = TelemedicineService._normalize_doctor_user_id(consultation.get("doctor_id") or "")
+    doctor_uid = TelemedicineService._normalize_provider_user_id(
+        consultation.get("doctor_id") or "",
+        expected_role=consultation.get("provider_role") or None,
+    )
     role = current_user.get("role") or ""
     if (
         role != "admin"
@@ -1421,6 +1449,13 @@ async def get_daily_meeting_token(
     ):
         if current_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Access denied")
+
+    booking = _load_booking_for_consult(consultation.get("booking_id"))
+    if booking:
+        from app.services.payment_controls import is_booking_payment_access_allowed
+        pay_ok, pay_reason = is_booking_payment_access_allowed(booking)
+        if not pay_ok:
+            raise HTTPException(status_code=402, detail=pay_reason)
 
     # Moderator privileges follow THIS consultation's doctor/provider, not the caller's
     # role — an unrelated doctor or physio must not get owner rights on someone's call.
